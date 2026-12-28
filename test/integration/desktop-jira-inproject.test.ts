@@ -59,7 +59,9 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     await svc.call('jira.run', { key: 'ABC-61', source: inProject(local), mode: 'manual' });
     const sid = await until(async () => (await view('ABC-61')).session, 60_000, 'the conversation');
     await turnsDone(sid, 1);
-    assert.equal((await session(sid)).project, local, 'the conversation works in the folder itself');
+    const s = await session(sid);
+    assert.deepEqual([s.project, s.tree], [local, undefined], 'the conversation works in the folder itself');
+    assert.deepEqual(lines(s.turns[0].log).filter((l) => /changed in/.test(l)), ['1 file changed in your folder – Discard puts it back src/dial.js +1/-0']);
     // while it is worked on: in the folder, on dev – no branch yet
     assert.equal(readFileSync(join(local, 'src', 'dial.js'), 'utf8'), 'export const dial = 2;\n');
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
@@ -72,6 +74,8 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.equal((await panel.request()).ok, true);
     const v = await view('ABC-61');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.match(lines(v.log).join('\n'), /committed in your folder 1 time/);
+    assert.doesNotMatch(lines(v.log).join('\n'), /in the work tree/);
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-61', 'the branch is made in the folder, which stays on it');
     assert.deepEqual(git(bare, 'diff', '--name-only', 'dev...kurultay/ABC-61').split('\n'), ['src/dial.js']);
     assert.deepEqual(theirs(local), ['?? mine.txt', 'M DEV.md'], 'what was left out stays, not committed');

@@ -25,7 +25,7 @@ process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 type Item = { id: string; iid: number; group: string; running: boolean; userNotes: number; review?: { status: string; findings: number; drafts: number; error?: string } };
 type List = { error?: string; items: Item[]; more: boolean };
-type Detail = { mr: { id: string; title: string; sha: string }; group: string; running: boolean; error?: string; review?: ReviewState; discussions: Array<{ path?: string; line?: number; kurultay: boolean; notes: Array<{ body: string }> }> };
+type Detail = { mr: { id: string; title: string; sha: string }; group: string; running: boolean; error?: string; review?: ReviewState; discussions: Array<{ id: string; path?: string; line?: number; kurultay: boolean; notes: Array<{ body: string }> }> };
 type Queue = { running?: string; paused: boolean; items: Array<{ key: string; state: string; review?: string }>; history: Array<{ key: string; status: string; review?: string; error?: string }> };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -57,17 +57,17 @@ const FILES = {
   '.kurultay/skills/team-python/SKILL.md': '---\nname: team-python\ndescription: The team\'s Python rules\ntag: review\nlanguages: [python]\n---\n# Team Python\nType hints.\n',
 };
 
-/** the first six scenarios (part 1) or the rest (part 2) */
-export type EdgesPart = 1 | 2;
-const FIRST_PART = 6;
+/** the last scenario of part 1, and of part 2 */
+export type EdgesPart = 1 | 2 | 3;
+const LAST = [6, 13];
 
 /**
- * the suite on one git server, in two parts: each in a test file of its own, so that each stays well
+ * the suite on one git server, in three parts: each in a test file of its own, so that each stays well
  * within a file's two minutes on Windows (a fake server's git runs there cost much more)
  */
 export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   let n = 0;
-  const it: typeof test = ((...args: Parameters<typeof test>) => ((++n <= FIRST_PART) === (part === 1) ? test(...args) : undefined)) as typeof test;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n > (LAST[part - 2] ?? 0) && n <= (LAST[part - 1] ?? Infinity) ? test(...args) : undefined)) as typeof test;
   describe(`desktop service: merge request reviews, the less common ways (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;
@@ -75,6 +75,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   /** what the model answers when it is asked to choose the skills (undefined: nothing useful) */
   let chooses: string[] | undefined;
   const choices: string[] = [];
+  /** what the second look answers for each finding (none: that it is right) */
+  let looks: ((finding: string) => Record<string, unknown>) | undefined;
   const briefs: Array<{ system: string; task: string }> = [];
   const svcs: DesktopService[] = [];
   const service = () => {
@@ -129,6 +131,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
             choices.push(text);
             return { content: chooses ? JSON.stringify({ skills: chooses }) : 'I cannot say.' };
           }
+          const brief = String(r.messages.findLast((m) => m.role === 'user')?.content ?? '');
+          if (looks && brief.startsWith('You check the findings of a code review')) return { content: JSON.stringify({ findings: [...brief.matchAll(/^(F\d+), .*$/gm)].map((m) => ({ id: m[1], ...looks!(m[0]) })) }) };
           return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
         },
       },
@@ -602,6 +606,139 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     // … but what it found closed is taken away after it
     await until(async () => !existsSync(tree(3)), 10_000, 'the tree of the merge request closed meanwhile to go');
     assert.deepEqual(asked, [tree(2), tree(3)]);
+  });
+
+  it('a fix for the head of a method that a line further down cannot work with – one the merge request does not show – is no suggestion: the reviewer is told, and gives one that fits', async () => {
+    const svc = service();
+    const rows = Array.from({ length: 8 }, (_, i) => `    # step ${i + 1}`).join('\n');
+    const stats = (head: string) => `def best(rows):\n    return best_of(rows, [])\n\n\n${head}\n${rows}\n    for r in rows:\n        found.append(r)\n    return found\n`;
+    gl.commit('stats/base', { 'src/stats.py': stats('def best_of(rows, found):') }, 'Stats');
+    gl.commit('stats/default', { 'src/stats.py': stats('def best_of(rows, found=[]):') }, 'A default', 'stats/base');
+    gl.open({ iid: 20, title: 'A default', author: 'ali', branch: 'stats/default', target: 'stats/base' });
+    await setup(svc);
+    await list(svc);
+    const told: string[] = [];
+    script = (step, r) => {
+      if (step > 0) told.push(String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? ''));
+      const say = (suggestion: string) => comment('src/stats.py', 5, 'blocker', 'One list for all calls.', { suggestion });
+      return [say('def best_of(rows, found=None):'), say('def best_of(rows):'), comment('src/stats.py', 5, 'blocker', 'One list for all calls.'), say('def best_of(rows, found=None):\n    found = [] if found is None else found'), finish('One.')][step];
+    };
+    const st = await review(svc, 20);
+    const why = (what: string) => `Its suggestion was left out: with it found ${what}, and line 15, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 15 still works with (it may have several lines), or with none.`;
+    assert.deepEqual(told, [`Taken: src/stats.py:5. ${why('may be empty')}`, `You already gave this comment on this line. ${why('is gone')}`, 'Taken: src/stats.py:5, without a suggestion.', 'Taken: the suggestion for src/stats.py:5.']);
+    assert.deepEqual(st.findings.map((f) => [f.line, f.body, f.suggestion]), [[5, 'One list for all calls.', 'def best_of(rows, found=None):\n    found = [] if found is None else found']]);
+  });
+
+  it('a name renamed in two comments, one for each of its lines: neither fix works alone, so none is published as one – nor when the second look takes out the one that brings the name in', async () => {
+    const svc = service();
+    gl.commit('pair/base', { 'src/store.py': 'pass\n' }, 'Store');
+    gl.commit('pair/get', { 'src/store.py': 'class Store:\n    def get(self, id):\n        return self.db.get(id)\n\n    def size(self):\n        n = len(self.db)\n        return 1\n' }, 'Get', 'pair/base');
+    gl.open({ iid: 24, title: 'Get', author: 'ali', branch: 'pair/get', target: 'pair/base' });
+    await setup(svc);
+    await list(svc);
+    let told = '';
+    script = (step, r) => {
+      if (step === 2) told ||= String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
+      return [
+        comment('src/store.py', 3, 'minor', 'The new name.', { suggestion: '        return self.db.get(order_id)' }),
+        comment('src/store.py', 2, 'minor', 'id hides one of Python.', { suggestion: '    def get(self, order_id):' }),
+        comment('src/store.py', 6, 'minor', 'A name that says it.', { suggestion: '        count = len(self.db)' }),
+        comment('src/store.py', 7, 'major', 'It counts nothing.', { suggestion: '        return count' }),
+        finish('Two.'),
+      ][step];
+    };
+    looks = (f) => (/A name that says it/.test(f) ? { verdict: 'wrong', why: 'All of Store has short names, as `get`.', proof: { path: 'src/store.py', line: 2, code: 'def get(self, id):' } } : { verdict: 'right' });
+    try {
+      const st = await review(svc, 24);
+      assert.match(told, /^Taken: src\/store\.py:2\. Its suggestion was left out: with it id is gone, .* So was the one for line 3: only this one brings in a name that is used there\.$/);
+      assert.deepEqual(st.findings.map((f) => [f.line, f.body.includes('```\n'), f.suggestion]).toSorted((a, b) => Number(a[0]) - Number(b[0])), [[2, true, undefined], [3, true, undefined], [7, true, undefined]]);
+      assert.deepEqual(st.leftOut?.map((f) => f.line), [6]);
+    } finally {
+      looks = undefined;
+    }
+  });
+
+  it('what Kurultay asked, or was answered, is not asked again some lines away in the same method, whatever the second look says of the two; a question on another method is asked', async () => {
+    const svc = service();
+    const cache = (load: string) => `class Cache:\n    def __init__(self):\n        self.store = {}\n\n    def load(self, key):\n        path = self.path_of(key)\n        data = ${load}\n        if not data:\n            return None\n        return data\n\n    def drop(self, key):\n        return self.store.pop(key)\n`;
+    gl.commit('cache/base', { 'src/cache.py': 'pass\n' }, 'Cache');
+    gl.commit('cache/load', { 'src/cache.py': cache('read(path)') }, 'Load', 'cache/base');
+    gl.open({ iid: 21, title: 'Load', author: 'ali', branch: 'cache/load', target: 'cache/base' });
+    // (the first as Kurultay publishes what it is not certain of, with the answer of its Fix with AI)
+    gl.say(21, 'ozkan', `**Soru:** \`load\` boş dosyada \`None\` dönüyor, bu bilerek mi?\n\n<sub>${REVIEW_MARK}</sub>`, { path: 'src/cache.py', line: 9 }, [['ozkan', `Değiştirilmedi: mevcut davranış böyle.\n\n<sub>${REVIEW_MARK}</sub>`]]);
+    await setup(svc);
+    await list(svc);
+    script = (step) => [
+      comment('src/cache.py', 7, 'major', 'Okunan veri boşsa çağıran bunu bilmiyor olabilir.'),
+      comment('src/cache.py', 6, 'major', 'Yol dışarı çıkabilir.'),
+      comment('src/cache.py', 13, 'minor', 'Anahtar yoksa hata verir.'),
+      finish('Önbellek.'),
+    ][step];
+    looks = (f) => (/Yol dışarı/.test(f) ? { verdict: 'right' } : { verdict: 'unsure', question: 'Bu bilerek mi?' });
+    try {
+      const st = await review(svc, 21);
+      assert.match(briefs.at(-1)!.task, /- src\/cache\.py:9 – [^:]+: \*\*Soru:\*\* .*bu bilerek mi\?.* \(answered: Değiştirilmedi: mevcut davranış böyle\.\)/);
+      assert.deepEqual(st.findings.map((f) => [f.line, f.unsure ?? false, f.body]), [[6, false, 'Yol dışarı çıkabilir.'], [13, true, 'Bu bilerek mi?\n\nAnahtar yoksa hata verir.']]);
+      assert.deepEqual(st.leftOut?.map((f) => [f.line, f.body, f.why]), [[7, 'Okunan veri boşsa çağıran bunu bilmiyor olabilir.', 'bu konu src/cache.py:9 yorumunda zaten konuşuluyor, yeni bir soru sorulmadı']]);
+    } finally {
+      looks = undefined;
+    }
+  });
+
+  it('after a push that moved the lines and renamed the file: what was asked and answered is not asked again, also when its thread is closed; what was done since, or deleted, is asked', async () => {
+    const svc = service();
+    const method = (name: string) => `    def ${name}(self, key):\n${Array.from({ length: 11 }, (_, i) => `        self.${name}_${i}(key)`).join('\n')}\n\n`;
+    const names = ['load', 'save', 'drop', 'move'];
+    const cache = (all: string[]) => `class Cache:\n${all.map(method).join('')}`;
+    /** the line of the n-th step of a method */
+    const line = (all: string[], name: string, n: number) => cache(all).split('\n').indexOf(`        self.${name}_${n}(key)`) + 1;
+    gl.commit('store/base', { 'src/cache.py': 'pass\n' }, 'Cache');
+    gl.commit('store/all', { 'src/cache.py': cache(names) }, 'All', 'store/base');
+    gl.open({ iid: 22, title: 'Store', author: 'ali', branch: 'store/all', target: 'store/base' });
+    await setup(svc);
+    await list(svc);
+    looks = () => ({ verdict: 'unsure', question: 'Bu bilerek mi?' });
+    try {
+      script = (step) => [...names.map((x) => comment('src/cache.py', line(names, x, 5), 'major', `${x} boş anahtarı kabul ediyor.`)), finish('Önbellek.')][step];
+      const first = await review(svc, 22);
+      assert.deepEqual(first.findings.map((f) => f.unsure), [true, true, true, true]);
+      assert.equal(((await svc.call('reviews.publish', { id: id(22) })) as ReviewState).status, 'published');
+      // load: answered and closed; save: done, and thanked for; drop: answered; move: deleted by a person
+      // (a look shows what is known while the server takes its time)
+      const threads = await until(async () => { const { discussions } = await get(svc, id(22)); return names.every((x) => discussions.some((d) => d.notes[0]!.body.includes(`${x} boş`))) ? discussions : undefined; }, 60_000, 'the comments');
+      const thread = (x: string) => threads.find((d) => d.notes[0]!.body.includes(`${x} boş`))!.id;
+      gl.reply(22, thread('load'), 'ali', 'Evet, böyle istendi.');
+      gl.resolve(22, thread('load'));
+      gl.reply(22, thread('save'), 'ozkan', 'Yapıldı (1234567890): artık bakılıyor.\n\n— Kurultay');
+      gl.reply(22, thread('save'), 'ali', 'Teşekkürler!');
+      gl.reply(22, thread('drop'), 'ali', 'Evet, bilerek.');
+      gl.unsay(22, threads.findIndex((d) => d.id === thread('move')));
+
+      // two methods above, in a file of another name
+      const now = ['find', 'peek', ...names];
+      gl.commit('store/all', { 'src/cache.py': null, 'src/store.py': cache(now) }, 'Two more');
+      gl.sync(22);
+      const say = (x: string, n: number, text: string) => comment('src/store.py', line(now, x, n), 'major', text);
+      script = (step) => [
+        say('find', 4, 'find dosyayı kapatmıyor.'),
+        ...names.map((x) => say(x, 7, `${x} için anahtar hiç denetlenmiyor.`)),
+        finish('Taşındı.'),
+      ][step];
+      const second = await review(svc, 22);
+      assert.deepEqual(second.findings.map((f) => f.body.split('\n\n')[1]), ['find dosyayı kapatmıyor.', 'save için anahtar hiç denetlenmiyor.', 'move için anahtar hiç denetlenmiyor.']);
+      assert.deepEqual(second.leftOut?.map((f) => [f.body, f.why]), ['load', 'drop'].map((x) => [`${x} için anahtar hiç denetlenmiyor.`, `bu konu src/store.py:${line(now, x, 5)} yorumunda zaten konuşuluyor, yeni bir soru sorulmadı`]));
+      assert.match(briefs.at(-1)!.task, /load boş anahtarı kabul ediyor\..* \(answered: Evet, böyle istendi\.\) \(settled since\)/);
+
+      // the server does not give the comments this time: what Kurultay asked is in its own record
+      await svc.call('reviews.discard', { id: id(22) });
+      gl.fail({ discussions: 500 });
+      const third = await review(svc, 22);
+      assert.deepEqual(third.findings.map((f) => f.body.split('\n\n')[1]), ['find dosyayı kapatmıyor.']);
+      assert.deepEqual(third.leftOut?.map((f) => f.body), names.map((x) => `${x} için anahtar hiç denetlenmiyor.`));
+    } finally {
+      looks = undefined;
+      gl.fail(undefined);
+    }
   });
 });
 }

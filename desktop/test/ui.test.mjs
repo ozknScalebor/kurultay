@@ -2936,6 +2936,8 @@ test('a commit the agent or a terminal made in a work tree: Push asks on which b
   await w.evaluate(([repo, t]) => window.kurultay.call('jira.run', { key: 'ABC-12', source: { kind: 'git', repo, target: t }, mode: 'manual' }), [pathToFileURL(bare).href, target]);
   await issueIn('ABC-12', ['yours'], 60_000);
   await go('#/jira/ABC-12');
+  // Kurultay's own copy: the person's folder has nothing of it
+  await w.locator('.issuemid').getByText(/^Changed in the work tree: 1 file, \+1 \/ −0 lines\.$/).waitFor({ timeout: 30_000 });
   await sideTab('Git');
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 30_000 });
   // nothing is committed yet: Push is off
@@ -3028,6 +3030,7 @@ test('a paused Jira issue done In project, the folder on another branch meanwhil
   git(dir, 'commit', '-q', '-m', 'the other work');
   writeFileSync(join(dir, 'other-2.txt'), 'other\n');
   await go('#/jira/ABC-21');
+  await w.locator('.issuemid').getByText(/^Changed in your folder: /).waitFor({ timeout: 20_000 });
   await sideTab('Git');
   const card = w.locator('aside.details .scard');
   await card.locator('[data-issue-branch]').waitFor({ timeout: 20_000 });
@@ -5069,7 +5072,7 @@ test('a note while an Auto issue works: the turn stopped for it says so (not "No
   const first = w.locator('.issuemid .turn').first();
   const handed = first.locator('.result.handed');
   await handed.waitFor({ timeout: 30_000 });
-  assert.match(await handed.locator('.txt').textContent(), /^Stopped here to give the agent your note – it goes on with it in the next turn; 1 file.* changed in your folder until then\.$/);
+  assert.match(await handed.locator('.txt').textContent(), /^Stopped here to give the agent your note – it goes on with it in the next turn; 1 file.* changed in the work tree until then\.$/);
   assert.equal(await handed.getByRole('button', { name: 'View diff' }).count(), 1);
   assert.equal(await first.getByText(/No change/).count(), 0);
   await w.locator('.issuemid .turn').nth(1).locator('.bubble', { hasText: 'Also write mid2.txt' }).waitFor();
@@ -7064,7 +7067,7 @@ test('Stop while something does not come back: a Jira that is silent when the ap
       assert.equal(await its((s) => s.stopping), true);
       await issueBox.press('Enter');
       await until(() => its((s) => !!s.doing && !s.stopping), 'the next work');
-      await does.getByText('Getting the work tree ready …').waitFor({ timeout: 3000 });
+      await does.getByText('Getting your folder ready …').waitFor({ timeout: 3000 });
       assert.equal(await does.getByRole('button', { name: 'Stop' }).isEnabled(), true);
       await snap('stop-17-stopped-and-sent-again');
       await does.getByRole('button', { name: 'Stop' }).click();

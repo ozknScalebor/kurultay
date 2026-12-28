@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
-import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type Asked, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import type { Asked } from '../../src/agents/summary.js';
 import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
@@ -79,7 +80,7 @@ describe('LLM gateway', () => {
     const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: 'What did we do so far?' }, { role: 'assistant', content: 'A summary' }, { role: 'user', content: 'Continue' }];
     const got = await ask(short);
     assert.deepEqual([got[0], ...got.slice(2)], [short[0], ...short.slice(2)], 'the rest is as it was');
-    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*in their own words.*\n\nOnly a plan\.$/s);
+    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*what was asked, word for word, .*\n\nOnly a plan\.$/s);
     // (its parts are one text for a model that takes no pictures)
     assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: 'What did we do so far?' }] }]))[0].content, got[1].content);
     const there = [...short, { role: 'user', content: `${sent}\nmore` }];
@@ -87,15 +88,25 @@ describe('LLM gateway', () => {
     assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
     assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
     assert.deepEqual(await ask([short[0]]), [short[0]]);
+    // what OpenCode writes itself to go on is no message of the person's, though it has their words
+    for (const own of ['Continue', 'try again', '?', 'What did we do so far?']) {
+      holds = [{ sent, words, over: true }, { sent: own, words: own }];
+      const goes = 'explain that the attachments were too large to process and suggest they try again with smaller or fewer files.\n\nContinue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.';
+      assert.match(String((await ask([...short.slice(0, 3), { role: 'user', content: goes }]))[1].content), new RegExp(`This was asked before, [^\\n]*:\\n\\nOnly a plan\\.\\n\\n\\[Kurultay\\] This is what was asked, [^\\n]*:\\n\\n${own.replaceAll('?', '\\?')}$`));
+    }
+    // the same words once more, after a stop: they are not over, also where the message itself is still there
+    holds = [{ sent, words, over: true }, { sent: words, words }];
+    assert.deepEqual(await ask([...short, { role: 'user', content: words }]), [...short, { role: 'user', content: words }]);
     // of several messages that hold (an issue, a note on it) those that are gone
     holds = [{ sent: 'the rules\n\nThe issue.', words: 'The issue.' }, { sent, words }, { sent: 'A note.', words: 'A note.' }];
-    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /sets:\n\nThe issue\.\n\nA note\.$/);
+    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /otherwise:\n\nThe issue\.\n\nA note\.$/);
     // a long one: its beginning and its end, in a small part of the window
     holds = undefined;
     words = `START ${'x'.repeat(50_000)} END`;
     const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
     assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
-    assert.ok(long.length < 2500, `${long.length} characters`);
+    assert.ok(long.length > 3500 && long.length < 4200, `${long.length} characters`);
+    assert.doesNotMatch(long, /word for word/);
   });
 
   describe('a file larger than the window, which OpenCode reads in parts of 50 KB', () => {

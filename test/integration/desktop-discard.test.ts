@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { stateDirFor } from '../../src/config.js';
+import { AgentRuntime } from '../../src/agents/driver.js';
 import { FolderSnapshot } from '../../src/agents/snapshot.js';
 import { WorkLog, type WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import type { MockReply } from '../../src/mock/server.js';
@@ -36,7 +37,7 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
   /** the message the agent got at the start of the last turn */
   const told = () => String(kit.turns.at(-1)!.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
 
-  it('a task changes the folder – with its tools and its commands; Discard puts it back and the next message tells the agent', async () => {
+  it('a task changes the folder – with its tools and its commands; Discard puts it back and the next message tells the agent', async (t) => {
     const root = kit.project({ 'a.txt': 'one\n', 'b.txt': 'two\n', 'c.txt': 'three\n' });
     kit.script = ({ step }) => [
       write('a.txt', 'ONE\n'),
@@ -71,8 +72,11 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     await assert.rejects(discard(id), /there are no changes to discard/);
 
     kit.script = () => undefined;
+    const prompt = t.mock.method(AgentRuntime.prototype, 'prompt');
     await svc.call('sessions.send', { id, text: 'Go on from where we are', mode: 'task' });
     await ended(id, 2);
+    // (told again when the conversation is shortened: the message before still holds then, but its work is gone)
+    assert.match(prompt.mock.calls[0]!.arguments[4]!, /^\[Kurultay\] The user DISCARDED [^\n]*\n\nGo on from where we are$/);
     assert.match(told(), /^\[Kurultay\] The user DISCARDED the changes of message 1 \("Implement the change in a\.txt"\) after it: [^\n]*a\.txt[^\n]* are back as before that message\. That change is NOT in the project any more – [^\n]*do not build on it\.\n\nGo on from where we are$/);
     assert.equal((await kit.session(svc, id)).notes, undefined, 'the note went with that message, once');
     // the agent kept the conversation: the first message is still in what it sends the model

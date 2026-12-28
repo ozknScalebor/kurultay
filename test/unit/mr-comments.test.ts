@@ -40,6 +40,7 @@ describe('merge request comments: the request to the agent', () => {
     ].join('\n\n'));
     assert.match(mrCommentText(d('b', [note(1, 'x')], { path: 'a.c', oldLine: 7 }), new Set(), '@kurultay'), /^## Comment 1 on a\.c \(a removed line, 7 before\)\n\nOzkan: x$/);
     assert.match(mrCommentText(d('c', [note(1, 'x', { username: 'rev', name: '' })]), new Set(), '@kurultay'), /^## Comment 1 on the merge request\n\nrev: x$/);
+    assert.match(mrCommentText(d('d', [note(1, 'x')], { path: 'a.c', line: 9, from: 4 }), new Set(), '@kurultay'), /^## Comment 1 on a\.c lines 4-9\n\nOzkan: x$/, 'one on several lines');
   });
 
   it('the code: three lines around the comment\'s line as they were at its commit, its line marked – else the file as it is; nothing for a line past the end, a removed line or a file not there', () => {
@@ -54,6 +55,7 @@ describe('merge request comments: the request to the agent', () => {
     writeFileSync(join(dir, 'f.c'), 'changed\n');
     assert.equal(codeAt(dir, { path: 'f.c', line: 10, sha }), ['   7 | line 7', '   8 | line 8', '   9 | line 9', '» 10 | line 10', '  11 | line 11', '  12 | line 12', '  13 | '].join('\n'));
     assert.equal(codeAt(dir, { path: 'f.c', line: 1, sha }), ['» 1 | line 1', '  2 | line 2', '  3 | line 3', '  4 | line 4'].join('\n'));
+    assert.equal(codeAt(dir, { path: 'f.c', line: 5, from: 3, sha }), ['  1 | line 1', '  2 | line 2', '» 3 | line 3', '» 4 | line 4', '» 5 | line 5', '  6 | line 6', '  7 | line 7', '  8 | line 8'].join('\n'), 'all of its lines');
     // a commit that is not here: the file as it is
     assert.equal(codeAt(dir, { path: 'f.c', line: 1, sha: 'feedbeef' }), ['» 1 | changed', '  2 | '].join('\n'));
     assert.equal(codeAt(dir, { path: 'f.c', line: 1 }), ['» 1 | changed', '  2 | '].join('\n'));

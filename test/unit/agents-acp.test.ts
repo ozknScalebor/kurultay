@@ -354,15 +354,28 @@ describe('agent runtime', () => {
     assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 16_384 });
   });
 
-  it('resuming a session replays its history as user and text events', async () => {
+  it('resuming a session replays its history as user and text events; what was asked in it is not lost with the process before', async (t) => {
     const rt = runtime();
+    t.after(() => rt.close());
     await rt.start();
     assert.equal(rt.canLoad, true);
     const evs: AgentEvent[] = [];
     rt.on('event', (_sid, e) => evs.push(e));
     await rt.loadSession('s-2', '/w');
-    assert.deepEqual(evs, [{ type: 'user', text: 'earlier question' }, { type: 'text', text: 'earlier answer' }]);
-    await rt.close();
+    assert.deepEqual(evs, [{ type: 'user', text: 'earlier question' }, { type: 'text', text: 'earlier answer' }, { type: 'user', text: 'Continue if you have next steps' }]);
+    await rt.prompt('s-2', 'hello', undefined, undefined, 'hello');
+    assert.deepEqual(rt.askedIn('s-2'), [{ sent: 'earlier question', words: 'earlier question', over: true }, { sent: 'hello', words: 'hello' }], 'not what the agent told itself');
+    // what the person wrote, without the rules of the project that stood beside it: those are never over
+    await rt.loadSession('s-3', '/w', [], ['question', 'earlier question']);
+    await rt.loadSession('s-4', '/w', [], ['question']);
+    await rt.loadSession('s-5', '/w', [], ['quest', '', 'later\nquestion']);
+    assert.deepEqual(['s-3', 's-4', 's-5'].map((x) => rt.askedIn(x)), Array.from({ length: 3 }, () => [{ sent: 'earlier question', words: 'earlier question' }]), 'a part of it is no message');
+    process.env.FAKE_RULES = 'Instructions: run the check after each change.\n\n';
+    const again = runtime();
+    t.after(() => { delete process.env.FAKE_RULES; return again.close(); });
+    await again.start();
+    await again.loadSession('s-2', '/w', [], ['question', 'earlier question', 'another']);
+    assert.deepEqual(again.askedIn('s-2'), [{ sent: `${process.env.FAKE_RULES}earlier question`, words: 'earlier question' }]);
   });
 
   it('setModel sends the agent its own name for the gateway model', async () => {

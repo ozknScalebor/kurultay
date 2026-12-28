@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AzureCi, AzureDevOps, AzureError, azureBase, azureRepoOf, buildStatus, openPullRequest } from '../../src/integrations/azure.js';
+import { ciApi } from '../../src/integrations/git-host.js';
 import { CiUnavailable } from '../../src/integrations/gitlab-ci.js';
 import { GitError, type GitRepo } from '../../src/integrations/gitlab.js';
 
@@ -42,8 +43,25 @@ describe('Azure DevOps: repository addresses and the settings', () => {
     assert.deepEqual(azureRepoOf('ssh://tfs.local:22/tfs/DefaultCollection/Team/_git/App'), { collection: 'https://tfs.local/tfs/DefaultCollection', project: 'Team', repo: 'App' });
     assert.deepEqual(azureRepoOf('git@ssh.dev.azure.com:v3/org/Proj/Repo'), { collection: 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' });
     assert.deepEqual(azureRepoOf('git@ssh.dev.azure.com:v3/org/Proj/Repo', 'https://dev.azure.com/org/'), { collection: 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' });
+    // the older addresses of the services, and a name of the person's SSH settings
+    for (const url of ['https://org.visualstudio.com/Proj/_git/Repo', 'https://org.visualstudio.com/DefaultCollection/Proj/_git/Repo', 'org@vs-ssh.visualstudio.com:v3/org/Proj/Repo', 'work:v3/org/Proj/Repo']) {
+      for (const set of [undefined, 'https://dev.azure.com/org', 'https://org.visualstudio.com']) assert.deepEqual(azureRepoOf(url, set), { collection: set ?? 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' }, `${url} ${set}`);
+    }
+    assert.deepEqual(azureRepoOf('https://dev.azure.com/org/_git/Solo'), { collection: 'https://dev.azure.com/org', project: 'Solo', repo: 'Solo' });
     // a name that is not valid percent-encoding is kept as it is
     assert.equal(azureRepoOf('https://tfs.local/tfs/C/P/_git/100%-done').repo, '100%-done');
+  });
+
+  it('a repository of another organization or collection is refused: a project of the same name is there, too; the public address of the server is the same one', () => {
+    for (const [url, set] of [
+      ['https://dev.azure.com/other/Proj/_git/Repo', 'https://dev.azure.com/org'],
+      ['https://other.visualstudio.com/Proj/_git/Repo', 'https://dev.azure.com/org'],
+      ['git@ssh.dev.azure.com:v3/other/Proj/Repo', 'https://org.visualstudio.com'],
+      ['https://tfs.local/tfs/Archive/Team/_git/App', COLL],
+      ['https://github.com/team/_git/app', COLL],
+    ] as const) assert.throws(() => azureRepoOf(url, set), (e: unknown) => e instanceof AzureError && e.message.endsWith(`/${url.split('/').at(-1)} is not in ${set}, the collection of Settings › Git › Azure DevOps`), url);
+    assert.throws(() => azureRepoOf('https://me:s3cret@tfs.local/tfs/Archive/Team/_git/App', COLL), (e: Error) => !e.message.includes('s3cret'));
+    assert.deepEqual(azureRepoOf('https://ado.corp/DefaultCollection/Team/_git/App', COLL), { collection: COLL, project: 'Team', repo: 'App' });
   });
 
   it('addresses that are not a repository of Azure DevOps say why; the collection of the settings: its address, else the one of its repository, else none', () => {
@@ -72,10 +90,12 @@ describe('Azure DevOps: how the server answers', () => {
     assert.deepEqual(seen.map((s) => s.url), [`${COLL}/_apis/projects?$top=1&api-version=7.0`, `${COLL}/_apis/x?api-version=6.0`, 'https://other.local/_apis/y?api-version=7.0']);
   });
 
-  it('a token it does not take (401, or a sign-in page with 203); one that may not do this (403, with the server\'s words); any other failure with its status', async () => {
+  it('a token it does not take (401, or a sign-in page with 203 or 200); one that may not do this (403, with the server\'s words); any other failure with its status', async () => {
     for (const [r, re, status] of [
       [json({}, 401), /did not accept the token \(HTTP 401\)/, 401],
       [text('<html>sign in</html>', 203, 'text/html; charset=utf-8'), /did not accept the token/, 401],
+      [text('<html>sign in</html>', 200, 'text/html; charset=utf-8'), /did not accept the token/, 401],
+      [json({ $id: '1', innerException: null, message: 'TF401027: You need the Git \'PullRequestContribute\' permission.', typeName: 'x' }, 403), /it needs Code \(read & write\) – TF401027: You need the Git 'PullRequestContribute' permission\.$/, 403],
       [text('TF400813: not authorized', 403), /the token may not do this \(HTTP 403 for \/_apis\/thing\) – it needs Code \(read & write\) – TF400813: not authorized/, 403],
       [text('', 403), /HTTP 403 for \/_apis\/thing\) – it needs Code \(read & write\)$/, 403],
       [text('boom', 500), /^Azure DevOps: HTTP 500 for \/_apis\/thing – boom$/, 500],
@@ -119,32 +139,68 @@ describe('Azure DevOps: what it reads, with parts missing', () => {
     assert.deepEqual(await none.me(), { username: '', name: '' });
     const noName = api([[/connectionData/, () => json({ authenticatedUser: { properties: { Account: { $value: 'u1' } } } })]]).az;
     assert.deepEqual(await noName.me(), { username: 'u1', name: 'u1' });
+    // the server gives the account without its domain, a pull request's people with it: their id is what is the same
+    const id = api([[/connectionData/, () => json({ authenticatedUser: { id: 'g-1', providerDisplayName: 'Özkan E', properties: { Account: { $value: 'oz' } } } })]]).az;
+    assert.deepEqual(await id.me(), { username: 'oz', name: 'Özkan E', id: 'g-1' });
   });
 
-  it('the open pull requests of every project: newest first (the same date: the higher number), a project with no name skipped, 500 of one project means more; comments people wrote counted – deleted threads, system notes, empty and deleted comments not', async () => {
+  it('the open pull requests of every project: newest first (the same date: the higher number), a project with no name skipped, 500 of one project means more; how many comments each has is not in it (no thread is read for the list)', async () => {
     const pr = (id: number, date?: string, repo = 'r1') => ({ pullRequestId: id, ...(date ? { creationDate: date } : {}), repository: { id: repo, name: 'App', project: { name: 'Team' } } });
     const many = Array.from({ length: 500 }, (_, i) => pr(1000 + i, '2026-01-01'));
-    const { az } = api([
+    const { az, seen } = api([
       [/\/_apis\/projects/, () => json({ value: [{ name: 'Team' }, {}, { name: 'Big' }] })],
       [/^\/tfs\/DefaultCollection\/Team\/_apis\/git\/pullrequests/, () => json({ value: [pr(1, '2026-02-01'), pr(2, '2026-03-01'), pr(3, '2026-03-01'), { pullRequestId: 4 }] })],
       [/^\/tfs\/DefaultCollection\/Big\/_apis\/git\/pullrequests/, () => json({ value: many })],
-      [/pullRequests\/3\/threads/, () => json({ value: [
-        { id: 1, comments: [{ id: 1, content: 'real', commentType: 'text' }, { id: 2, content: 'sys', commentType: 'system' }, { id: 3, content: 'code 3', commentType: 3 }, { id: 4, content: '  ' }, { id: 5, content: 'gone', isDeleted: true }] },
-        { id: 2, isDeleted: true, comments: [{ id: 1, content: 'in a deleted thread' }] },
-        { id: 3, comments: [{ id: 1, content: 'no type is text' }] },
-        { id: 4 },
-      ] })],
-      [/pullRequests\/2\/threads/, () => json({}, 500)],
-      [/threads/, () => json({})],
     ]);
     const r = await az.open();
     assert.equal(r.more, true);
     assert.deepEqual(r.items.slice(0, 4).map((i) => i.iid), [3, 2, 1, 1499], 'newest first, the higher number first on the same date');
     assert.equal(r.items.at(-1)!.iid, 4, 'no date: last');
-    assert.equal(r.items.find((i) => i.iid === 3)!.userNotes, 2);
-    assert.equal(r.items.find((i) => i.iid === 2)!.userNotes, 0, 'threads that could not be read count none');
+    assert.equal(r.items.find((i) => i.iid === 3)!.userNotes, undefined, 'not said: not "0"');
+    assert.equal(seen.length, 3, 'the projects and one list of each');
     const bare = r.items.find((i) => i.iid === 4)!;
     assert.deepEqual([bare.id, bare.project, bare.title, bare.sourceBranch, bare.createdAt, bare.sha, bare.draft, bare.reviewers, bare.labels, bare.author], ['!4', '/', '', '', '', '', false, [], [], { username: '', name: '' }]);
+  });
+
+  it('one project of many that the server fails for is asked once more, then left out and said so; one this user may not see is left out silently; the server in trouble at every one, or a token it does not take: the error', async () => {
+    const pr = (id: number) => ({ pullRequestId: id, creationDate: '2026-01-01', repository: { id: 'r1', name: 'App', project: { name: 'Team' } } });
+    const of = (states: Record<string, number>) => {
+      const asked: Record<string, number> = {};
+      const { az } = api([
+        [/\/_apis\/projects/, () => json({ value: Object.keys(states).map((name) => ({ name })) })],
+        [/_apis\/git\/pullrequests/, (u) => {
+          const name = u.pathname.split('/')[3]!;
+          asked[name] = (asked[name] ?? 0) + 1;
+          return states[name] ? json({ message: 'TF400898: An Internal Error Occurred.' }, states[name]) : json({ value: [pr(name.charCodeAt(0))] });
+        }],
+      ]);
+      return { az, asked };
+    };
+    const one = of({ A: 0, B: 500, C: 0, D: 403, E: 404 });
+    const r = await one.az.open();
+    assert.deepEqual(r.items.map((i) => i.iid), [67, 65]);
+    assert.equal(r.more, true);
+    assert.match(r.missing!, /^1 project could not be read – Azure DevOps: HTTP 500 for \/B\/_apis\/git\/pullrequests/);
+    assert.deepEqual(one.asked, { A: 1, B: 2, C: 1, D: 1, E: 1 });
+    const hidden = await of({ A: 0, D: 403 }).az.open();
+    assert.deepEqual([hidden.items.length, hidden.more, hidden.missing], [1, false, undefined]);
+    await assert.rejects(of({ A: 500, B: 500 }).az.open(), /HTTP 500/);
+    await assert.rejects(of({ A: 0, B: 401 }).az.open(), /did not accept the token/);
+  });
+
+  it('a collection of more projects than one answer holds: the rest is asked for with the token the server gives', async () => {
+    const all = Array.from({ length: 1203 }, (_, i) => `P${i}`);
+    const { az, seen } = api([
+      [/\/_apis\/projects/, (u) => {
+        const from = Number(u.searchParams.get('continuationToken') ?? 0);
+        const top = Number(u.searchParams.get('$top'));
+        return json({ value: all.slice(from, from + top).map((name) => ({ name })) }, 200, from + top < all.length ? { 'x-ms-continuationtoken': String(from + top) } : {});
+      }],
+      [/\/P1202\/_apis\/git\/pullrequests/, () => json({ value: [{ pullRequestId: 9, repository: { id: 'r1', name: 'App', project: { name: 'P1202' } } }] })],
+      [/_apis\/git\/pullrequests/, () => json({ value: [] })],
+    ]);
+    assert.deepEqual((await az.open()).items.map((i) => i.iid), [9]);
+    assert.equal(seen.filter((s) => s.url.includes('/_apis/projects')).length, 3);
   });
 
   it('one pull request: its fields as GitLab\'s words (active, completed, abandoned, and one Azure adds later as it is), its head as diff refs – none without a head', async () => {
@@ -223,6 +279,17 @@ describe('Azure DevOps: the change of a pull request, file by file', () => {
     assert.deepEqual(await noEntries.diffs('r1', 5), []);
   });
 
+  it('only the files asked for are read (the comments of a pull request with hundreds of files show a few of them); a renamed one by either name', async () => {
+    const { az, seen } = api([
+      its([{ id: 1, sourceRefCommit: { commitId: 'h' }, commonRefCommit: { commitId: 'b' } }]),
+      [/iterations\/1\/changes/, () => json({ changeEntries: [{ changeType: 'edit', item: { path: '/a' } }, { changeType: 'edit', item: { path: '/b' } }, { changeType: 'rename, edit', item: { path: '/new' }, originalPath: '/old' }] })],
+      item({ '/a@b': '1\n', '/a@h': '2\n', '/b@b': '1\n', '/b@h': '2\n', '/old@b': '1\n', '/new@h': '2\n' }),
+    ]);
+    assert.deepEqual((await az.diffs('r1', 5, undefined, undefined, ['b', 'old'])).map((f) => f.path), ['b', 'new']);
+    assert.equal(seen.filter((s) => s.url.includes('/items?')).length, 4, 'both sides of the two');
+    assert.deepEqual(await az.diffs('r1', 5, undefined, undefined, ['elsewhere']), []);
+  });
+
   it('a file the server cannot give (not a 404): the error goes up – the change is not shown half', async () => {
     const { az } = api([its([{ id: 1, sourceRefCommit: { commitId: 'h' }, commonRefCommit: { commitId: 'b' } }]), [/changes/, () => json({ changeEntries: [{ changeType: 'edit', item: { path: '/a' } }] })], item({ '/a@b': 500, '/a@h': 'x' })]);
     await assert.rejects(az.diffs('r1', 1), /HTTP 500/);
@@ -263,6 +330,32 @@ describe('Azure DevOps: threads – read, written, answered, resolved', () => {
     assert.equal(by.get('8')!.sha, undefined, 'an iteration that is not there: no head');
     assert.equal(by.get('3')!.url, `${COLL}/Team/_git/App/pullrequest/5?discussionId=3`);
     assert.deepEqual(['3', '4', '5', '6', '7', '8', '9'].map((k) => [by.get(k)!.resolvable, by.get(k)!.resolved]), [[true, false], [true, true], [false, false], [false, false], [false, false], [true, true], [true, true]]);
+  });
+
+  it('a thread on several lines: its last line and where it begins (one that ends before the first character of a line ends on the line before); "Won\'t fix" and "By design" are an answer, not a fix; who is mentioned by name (the server writes their id)', async () => {
+    const mert = '7D8BC9A0-1111-2222-3333-444455556666';
+    const on = (id: number, status: unknown, right?: [number, number, number, number], left?: [number, number, number, number]) => {
+      const span = (s: [number, number, number, number] | undefined, side: string) => (s ? { [`${side}FileStart`]: { line: s[0], offset: s[1] }, [`${side}FileEnd`]: { line: s[2], offset: s[3] } } : {});
+      return { id, status, threadContext: { filePath: '/a.py', ...span(right, 'right'), ...span(left, 'left') }, comments: [{ id: 1, content: id === 1 ? `@<${mert.toLowerCase()}> see this, @<00000000-0000-0000-0000-000000000000>` : 'x', author: { id: 'u', displayName: 'Ali' } }], ...(id === 1 ? { identities: { 1: { id: mert, displayName: 'Mert K' } } } : {}) };
+    };
+    const { az } = api([[/\/threads/, () => json({ value: [on(1, 'active', [4, 1, 9, 12]), on(2, 'wontFix', [4, 1, 9, 1]), on(3, 'byDesign', [4, 1, 4, 30]), on(4, 3), on(5, 'fixed', undefined, [2, 1, 3, 5]), on(6, 'closed')] })], [/./, () => json({})]]);
+    const d = await az.discussions('r1', 5);
+    assert.deepEqual(d.map((t) => [t.from, t.line, t.oldLine]), [[4, 9, undefined], [4, 8, undefined], [undefined, 4, undefined], [undefined, undefined, undefined], [2, undefined, 3], [undefined, undefined, undefined]]);
+    assert.deepEqual(d.map((t) => [t.resolved, t.refused]), [[false, undefined], [true, 'Won\'t fix'], [true, 'By design'], [true, 'Won\'t fix'], [true, undefined], [true, undefined]]);
+    assert.equal(d[0]!.notes[0]!.body, '@Mert K see this, @<00000000-0000-0000-0000-000000000000>', 'one the server does not name stays');
+  });
+
+  it('a comment on a line of the commit that was reviewed: on its iteration although more was pushed since (the server follows the line); on the whole line, so that a suggestion takes its place; a commit no iteration ends on: the newest', async () => {
+    const { az, seen } = api([[/\/iterations(\?|$)/, () => json({ value: [{ id: 1, sourceRefCommit: { commitId: 'h1' } }, { id: 2, sourceRefCommit: { commitId: 'h2' } }] })], [/changes/, (u) => json({ changeEntries: [{ changeTrackingId: u.pathname.includes('/1/') ? 11 : 22, item: { path: '/a.py' } }] })], [/\/items\?.*version=h2/, () => json({ content: 'a\n\n\n\n\n\n  seven\r\n' })], [/\/threads/, () => json({ id: 5 })]]);
+    const posted = async (head_sha: string, text?: string) => {
+      await az.commentOnLine('r1', 5, { body: 'x', refs: { base_sha: '', start_sha: '', head_sha }, path: 'a.py', oldPath: 'a.py', line: 7, ...(text !== undefined ? { text } : {}) });
+      const b = seen.at(-1)!.body as { threadContext: { rightFileStart: unknown; rightFileEnd: unknown }; pullRequestThreadContext: { iterationContext: { secondComparingIteration: number }; changeTrackingId: number } };
+      return [b.pullRequestThreadContext.iterationContext.secondComparingIteration, b.pullRequestThreadContext.changeTrackingId, b.threadContext.rightFileStart, b.threadContext.rightFileEnd];
+    };
+    assert.deepEqual(await posted('h1', '    return a + b\r'), [1, 11, { line: 7, offset: 1 }, { line: 7, offset: 17 }]);
+    assert.deepEqual(await posted('h2', ''), [2, 22, { line: 7, offset: 1 }, { line: 7, offset: 1 }]);
+    assert.deepEqual(await posted('gone'), [2, 22, { line: 7, offset: 1 }, { line: 7, offset: 8 }], 'the line as the server has it');
+    assert.deepEqual(await posted('h1'), [1, 11, { line: 7, offset: 1 }, { line: 7, offset: 1 }], 'not to be read: at its beginning');
   });
 
   it('the repository cannot be read (its name for the link): the threads come without a link; the iterations cannot be read: without the head', async () => {
@@ -317,6 +410,7 @@ describe('Azure Pipelines: builds, failed jobs, logs', () => {
 
   it('no token: CI is not there to follow (said so, not an error); a server that answers 401, 403 or 404 for the builds: the same; another failure is an error', async () => {
     assert.throws(() => new AzureCi(`${COLL}/Team/_git/App`, { url: COLL }), CiUnavailable);
+    assert.throws(() => ciApi('azure', 'https://tfs.local/tfs/Archive/Team/_git/App', { url: COLL, token: 'pat' }), (e: unknown) => e instanceof CiUnavailable && /is not in /.test((e as Error).message), 'a repository of a collection that is not in the settings any more');
     for (const status of [401, 403, 404]) {
       const { c } = ci([[/_apis\/build\/builds\?/, () => json({}, status)]]);
       await assert.rejects(c.pipelineFor('abc'), (e: unknown) => e instanceof CiUnavailable && (e as Error).message === `Azure DevOps answered HTTP ${status} for /_apis/build/builds`);
@@ -336,6 +430,9 @@ describe('Azure Pipelines: builds, failed jobs, logs', () => {
       { id: 4, status: 'completed', result: 'failed', sourceVersion: 'other' },
     ] })]]);
     assert.deepEqual(await c.pipelineFor('abc'), { id: 5, status: 'running' });
+    // (a build the server queued for the pull request names its commit among its variables)
+    const queued = ci([[/_apis\/build\/builds\?/, () => json({ value: [{ id: 8, status: 'inProgress', sourceVersion: 'merge', triggerInfo: {}, parameters: JSON.stringify({ 'system.pullRequest.sourceCommitId': 'abc', 'system.pullRequest.pullRequestId': '4' }) }] })]]);
+    assert.deepEqual(await queued.c.pipelineFor('abc'), { id: 8, status: 'running' });
     assert.equal(await c.pipelineFor('nope'), undefined);
     const one = ci([[/_apis\/build\/builds\?/, () => json({ value: [{ id: 3, status: 'completed', result: 'succeeded', sourceVersion: 'abc', sourceBranch: 'refs/heads/f', _links: { web: { href: 'https://b/3' } } }] })]]);
     assert.deepEqual(await one.c.pipelineFor('abc'), { id: 3, status: 'success', web_url: 'https://b/3', ref: 'refs/heads/f' });

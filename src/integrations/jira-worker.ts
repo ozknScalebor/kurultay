@@ -19,7 +19,7 @@ import { cutAt, plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
 import { gitDirOf, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
-import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
+import { branchName, cloneFolder, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CI_FAILED, CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
@@ -272,6 +272,12 @@ export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfi
   const base = resolve(gitlab.workDir ?? join(home, 'jira-work'));
   const name = `${basename(dir).replace(/[^A-Za-z0-9._-]/g, '_')}-${createHash('sha256').update(resolve(dir)).digest('hex').slice(0, 8)}`;
   return join(base, 'local', name, key.replace(/[^A-Za-z0-9._-]/g, '_'));
+}
+
+/** an issue's work tree, by its name (`localWorkTree`, `issueWorkPaths`): also when the Clone folder of the settings is another one now */
+export function isIssueTree(dir: string, key: string): boolean {
+  const [name, of, local] = [dir, dirname(dir), dirname(dirname(dir))].map((d) => basename(d)) as [string, string, string];
+  return name === key.replace(/[^A-Za-z0-9._-]/g, '_') && (of.endsWith('.issues') || (local === 'local' && /-[0-9a-f]{8}$/.test(of)));
 }
 
 /** the address of a local repository's remote (origin, else the first one) – where its branch is pushed and its merge request goes */
@@ -855,14 +861,13 @@ ${mine[0].excerpt.slice(-1500)}
       await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it in the description, each on a line of its own – for example:\nrepo: https://gitlab.company.local/group/project.git\ntarget_branch: dev`);
       return finish({ status: 'no-repo' });
     }
-    const slug = repoSlug(url ?? local!);
-    const work = resolve(this.gitlab.workDir ?? join(this.home, 'jira-work'));
-    const shared = new GitRepo(local ?? join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
+    const copy = local ? undefined : issueWorkPaths(url!, issue.key, this.gitlab, this.home);
+    const shared = new GitRepo(local ?? copy!.clone, wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
     shared.merged = cur.merged?.sha;
     // a local folder is its own work tree, and its project folder is the one Kurultay keeps for it
-    const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
+    const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home, this.gitlab);
     // a local folder: the work is done in a work tree of its own repository (git worktree) – the person's folder and its branch stay as they are
-    const treeDir = local ? (inPlace ? resolve(local) : localWorkTree(local, issue.key, this.gitlab, this.home)) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    const treeDir = local ? (inPlace ? resolve(local) : localWorkTree(local, issue.key, this.gitlab, this.home)) : copy!.tree;
     // more than one issue in the same repository at once (Manual ones beside the one running by itself): each has
     // its own work tree and branch; what touches the repository itself (fetch, a new work tree, a push) waits its turn
     const repoKey = resolve(local ?? shared.dir).toLowerCase();
@@ -1066,13 +1071,13 @@ ${mine[0].excerpt.slice(-1500)}
       if (agentCommits > 0) {
         const type = commitHeader(issue.summary, work).split(':')[0];
         const renamed = await tree.reword(startHead, (msg) => conventionalMessage(msg, issue.key, type));
-        this.log(`${hand ? 'committed in the work tree' : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
+        this.log(`${hand ? `committed in ${inPlace ? 'your folder' : 'the work tree'}` : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
       }
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
       const all = await tree.changed();
       const subChanged = submodules.paths.filter((p) => all.some((f) => f === p || f.startsWith(`${p}/`)));
-      if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
+      if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${repoSlug(url ?? local!)} only`, 'warn');
       // only the work's own files are committed: what build/test commands left in the work tree
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
       const now = before.size ? await changedContents(tree.dir, this.opts.signal) : new Map<string, string>();
@@ -1107,7 +1112,7 @@ ${mine[0].excerpt.slice(-1500)}
       const asked = done.length ? done : undefined;
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
-        this.log(hand ? 'the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
+        this.log(hand ? `the commits made in ${inPlace ? 'your folder' : 'the work tree'} go to the merge request` : 'nothing left uncommitted – the agent committed its work itself', 'info');
       } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
@@ -1668,10 +1673,9 @@ ${mine[0].excerpt.slice(-1500)}
 
 /** Where an issue's local copy lives: the repository's shared clone and the issue's work tree. */
 export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): { clone: string; tree: string; trees: string; progress: string } {
-  const work = resolve(gitlab.workDir ?? join(home, 'jira-work'));
-  const slug = repoSlug(url);
+  const clone = cloneFolder(resolve(gitlab.workDir ?? join(home, 'jira-work')), url);
   const safeKey = key.replace(/[^A-Za-z0-9._-]/g, '_');
-  return { clone: join(work, slug), trees: join(work, `${slug}.issues`), tree: join(work, `${slug}.issues`, safeKey), progress: join(home, 'jira-progress', `${safeKey}.json`) };
+  return { clone, trees: `${clone}.issues`, tree: join(`${clone}.issues`, safeKey), progress: join(home, 'jira-progress', `${safeKey}.json`) };
 }
 
 /**
@@ -1682,6 +1686,7 @@ export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConf
  */
 export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome(), opts: { keepShared?: boolean } = {}): Promise<{ removed: string[]; failed: string[] }> {
   const p = issueWorkPaths(url, key, gitlab, home);
+  const project = projectFolder(url, home, gitlab);
   const removed: string[] = [];
   const failed: string[] = [];
   // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few
@@ -1709,7 +1714,7 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   if (!others) {
     await rm(p.clone);
     if (existsSync(p.trees)) await removeSoon(p.trees, home);
-    await rm(projectFolder(url, home));
+    await rm(project);
   } else if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
   // the folders that held them go when nothing else is left in them (jira-work, jira-progress)
   for (const dir of [dirname(p.clone), dirname(p.progress)]) {
@@ -1727,16 +1732,20 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
 
 /**
  * The folder of a repository's shared state – index, architecture analysis, skills, rules – that
- * every issue of the repository uses: ~/.kurultay/projects/<group_project>.
+ * every issue of the repository uses: ~/.kurultay/projects/<group_project>. A name that is too long
+ * is cut, and has the mark of the clone's folder at its end when that has one (see cloneFolder).
  */
-export function projectFolder(url: string, home = kurultayHome()): string {
+export function projectFolder(url: string, home = kurultayHome(), gitlab: Pick<GitLabConfig, 'workDir'> = {}): string {
   let name: string;
   try {
     name = projectOf(url).path.replace(/[\\/]+/g, '_');
   } catch {
     name = repoSlug(url);
   }
-  return join(home, 'projects', name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || repoSlug(url));
+  name = name.replace(/[^A-Za-z0-9._-]+/g, '_');
+  const slug = repoSlug(url);
+  const marked = name.length > 120 && basename(issueWorkPaths(url, '', gitlab, home).clone) === slug;
+  return join(home, 'projects', marked ? `${name.slice(0, 80)}${slug.slice(-11)}` : name.slice(0, 120) || slug);
 }
 
 const fmtWait = (ms: number) => (ms >= 60_000 ? plural(Math.round(ms / 60_000), 'minute') : plural(Math.round(ms / 1000), 'second'));
@@ -1944,7 +1953,7 @@ export const MR_REVIEW_NOTE = [
 
 /** A merge request comment as the agent gets it: its number, where it is, the code it is on and the whole thread. */
 export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: string, n = 1, code?: string): string {
-  const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
+  const where = d.path ? `on ${d.path}${d.line ? (d.from ? ` lines ${d.from}-${d.line}` : ` line ${d.line}`) : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
   const thread = d.notes.map((x) => `${mine.has(x.id) || isAnswer(x) ? 'Kurultay' : x.author.name || x.author.username || 'Reviewer'}: ${withoutMention(x.body, mention)}`).join('\n\n');
   return [
     `## Comment ${n} ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}`,
@@ -1954,7 +1963,7 @@ export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: strin
 }
 
 /** the lines around a comment's line (marked »), as they were at the comment's commit – or as they are now */
-export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine' | 'sha'>): string | undefined {
+export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine' | 'from' | 'sha'>): string | undefined {
   const line = d.line ?? d.oldLine;
   if (!d.path || !line) return undefined;
   const then = d.sha && d.line ? gitNow(dir, ['show', `${d.sha}:${d.path}`]) : undefined;
@@ -1970,11 +1979,12 @@ export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'old
   if (text === undefined) return undefined;
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   if (line > lines.length) return undefined;
-  const from = Math.max(1, line - 3);
+  const first = d.line && d.from ? Math.max(d.from, line - 60) : line;
+  const from = Math.max(1, first - 3);
   const to = Math.min(lines.length, line + 3);
   const w = String(to).length;
   const out: string[] = [];
-  for (let i = from; i <= to; i++) out.push(`${i === line ? '»' : ' '} ${String(i).padStart(w)} | ${lines[i - 1]}`);
+  for (let i = from; i <= to; i++) out.push(`${i >= first && i <= line ? '»' : ' '} ${String(i).padStart(w)} | ${lines[i - 1]}`);
   return out.join('\n');
 }
 

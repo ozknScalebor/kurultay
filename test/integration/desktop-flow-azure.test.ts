@@ -134,6 +134,44 @@ describe('one flow: Azure DevOps Server', () => {
     assert.deepEqual(host.az!.prs.filter((x) => x.branch === w.name).map((x) => x.status), ['completed', 'active']);
   });
 
+  it('a server that offers Windows sign-in (Negotiate, NTLM) and not Basic, as IIS does: Commit, Push and Create pull request go through with the token', async () => {
+    host.az!.challenge = ['Negotiate', 'NTLM'];
+    try {
+      const w = await begin('project session');
+      await w.commit('src/one.js', 'feat: one', { name: w.name });
+      const p = await w.act('git.push');
+      assert.equal(p.ok, true, p.error);
+      const r = await w.act('git.request');
+      assert.equal(r.ok, true, r.error);
+      assert.equal(prOf(w.name)?.sha, tip(w.name));
+    } finally {
+      host.az!.challenge = undefined;
+    }
+  });
+
+  it('a push the server\'s policy refuses: its reason is said, and nothing else', async () => {
+    const w = await begin('project session');
+    await w.commit('src/one.js', 'feat: one', { name: w.name });
+    host.az!.refusePush = 'TF402455: Pushes to this branch are not permitted; you must use a pull request to update this branch.';
+    try {
+      const p = await w.act('git.push');
+      assert.deepEqual([p.ok, p.error], [false, host.az!.refusePush]);
+    } finally {
+      host.az!.refusePush = undefined;
+    }
+  });
+
+  it('a repository in another collection of the server: the account is one of the whole server, its pull request is not opened in the one of the settings', async () => {
+    const w = await begin('project session');
+    git(w.root, 'remote', 'set-url', 'origin', host.repoUrl.replace('/Coll/', '/Other/'));
+    await w.commit('src/one.js', 'feat: one', { name: w.name });
+    const { create } = (await w.status()).flow;
+    assert.deepEqual([create?.on, create?.title], [false, `This repository is on ${host.url.replace('http://', '').replace('/Coll', '/Other')}, not on the server of Settings › Git (${host.url.replace('http://', '')}): open its pull request there.`]);
+    // (the stand-in has one collection only: what it is asked for is not there)
+    const p = await w.act('git.push');
+    assert.deepEqual([p.ok, p.auth], [false, undefined], p.error);
+  });
+
   it('no token in Settings › Git: the panel asks for the sign-in, and the page that opens the pull request comes up – each time, until it is known', async () => {
     // (its session compared the branch with the server's, signed in to with the token: taken out of the settings, it is not used any more)
     const w = await begin('project session');

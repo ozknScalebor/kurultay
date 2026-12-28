@@ -320,7 +320,7 @@ describe('desktop service: a local review', () => {
     g(root, 'commit', '-qm', 'base');
     const code = ['def f(a, b):', '    c = a / b', '    d = c * 2', '    return d', ''];
     for (const f of ['a.py', 'b.py']) writeFileSync(join(root, f), code.join('\n'));
-    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\nfor i in range(9):\n    t += v[i]\n');
+    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\nfor i in range(9):\n    t += 2\n');
     await svc.call('projects.add', { path: root });
     script = (step) =>
       [
@@ -417,6 +417,80 @@ describe('desktop service: a local review', () => {
     assert.deepEqual((await review())!.findings.slice(1, 2).map((f) => [f.body, f.suggestion]), [['The connection stays open.\n\n```\n    conn.close()\n```', undefined]]);
     await svc.call('local.applyAll', { root });
     assert.equal(readFileSync(join(root, 'stats.py'), 'utf8'), fixed.join('\n'));
+    await svc.call('projects.remove', { path: root });
+  });
+
+  it('a fix for the head of a method that a line further down cannot work with – one the change does not show – is no fix to apply: its code is read in the comment', async () => {
+    const stats = (head: string) => `${head}\n${Array.from({ length: 8 }, (_, i) => `    # step ${i + 1}`).join('\n')}\n    for r in rows:\n        found.append(r)\n    return found\n`;
+    const root = tmpProject({ 'stats.py': stats('def best(rows, found):') }, { prefix: 'k-local-review-head-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    writeFileSync(join(root, 'stats.py'), stats('def best(rows, found=[]):'));
+    await svc.call('projects.add', { path: root });
+    let steps: MockReply[] = [];
+    let said: string[] = [];
+    script = (step, req) => {
+      said[step] = String(req.messages.at(-1)?.content ?? '');
+      return steps[step];
+    };
+    const refused = comment('stats.py', 1, 'blocker', 'One list for all calls.', { suggestion: 'def best(rows, found=None):' });
+    const get = async () => ((await svc.call('local.get', { root })) as Get).review;
+    const review = async (...all: typeof steps) => {
+      steps = [...all, call('finish', { summary: 'one' })];
+      said = [];
+      await svc.call('local.start', { root });
+      return until(async () => { const x = await get(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    };
+    const r = await review(refused);
+    assert.match(said[1]!, /^Taken: stats\.py:1\. Its suggestion was left out: with it found may be empty, and line 11, which stays in the file, needs it: found\.append\(r\) – /);
+    const asCode = 'One list for all calls.\n\n```\ndef best(rows, found=None):\n```';
+    assert.deepEqual(r.findings.map((f) => [f.body, f.suggestion]), [[asCode, undefined]]);
+    await assert.rejects(svc.call('local.applyAll', { root }));
+    // (a review of an earlier Kurultay still has it as a fix to apply)
+    const kept = join(stateDirFor(root), 'local-review.json');
+    const st = JSON.parse(readFileSync(kept, 'utf8')) as LocalReviewState;
+    Object.assign(st.findings[0]!, { body: 'One list for all calls.', suggestion: 'def best(rows, found=None):' });
+    writeFileSync(kept, JSON.stringify(st));
+    assert.deepEqual((await get())!.findings.map((f) => [f.body, f.suggestion]), [[asCode, undefined]]);
+    // the reviewer takes it back, as it was told it may: the comment stands without that code; once more says nothing new
+    const plain = comment('stats.py', 1, 'blocker', 'One list for all calls.');
+    const back = await review(refused, plain, plain);
+    assert.deepEqual(said.slice(2), ['Taken: stats.py:1, without a suggestion.', 'You already gave this comment on this line.']);
+    assert.deepEqual(back.findings.map((f) => [f.body, f.suggestion]), [['One list for all calls.', undefined]]);
+    await svc.call('projects.remove', { path: root });
+  });
+
+  it('a name renamed in two comments, one for each of its lines: neither fix works alone, so none is one to apply – whichever came first, and in a review of an earlier Kurultay, too', async () => {
+    const root = tmpProject({ 'store.py': 'pass\n' }, { prefix: 'k-local-review-pair-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    writeFileSync(join(root, 'store.py'), 'class Store:\n    def get(self, id):\n        return self.db.get(id)\n');
+    await svc.call('projects.add', { path: root });
+    const fixes = ['    def get(self, order_id):', '        return self.db.get(order_id)'];
+    const [head, body] = fixes.map((suggestion, i) => comment('store.py', 2 + i, 'minor', `id hides Python's own (${i + 1}).`, { suggestion }));
+    const get = async () => ((await svc.call('local.get', { root })) as Get).review;
+    const as = [1, 2].map((i) => [i + 1, `id hides Python's own (${i}).\n\n\`\`\`\n${fixes[i - 1]}\n\`\`\``, undefined]);
+    for (const [first, second, told] of [
+      [head!, body!, /^Taken: store\.py:3\. Its suggestion was left out: it uses order_id, which only the suggestion for line 2 brings in, and that one was left out – /],
+      [body!, head!, /^Taken: store\.py:2\. Its suggestion was left out: with it id is gone, .*, or with none\. So was the one for line 3: only this one brings in a name that is used there\.$/],
+    ] as const) {
+      let said = '';
+      script = (step, req) => {
+        if (step === 2) said = String(req.messages.at(-1)?.content ?? '');
+        return [first, second, call('finish', { summary: 'two' })][step];
+      };
+      await svc.call('local.start', { root });
+      const r = await until(async () => { const x = await get(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+      assert.match(said, told);
+      assert.deepEqual(r.findings.map((f) => [f.line, f.body, f.suggestion]).toSorted((a, b) => Number(a[0]) - Number(b[0])), as);
+      const kept = join(stateDirFor(root), 'local-review.json');
+      const st = JSON.parse(readFileSync(kept, 'utf8')) as LocalReviewState;
+      for (const f of st.findings) Object.assign(f, { body: `id hides Python's own (${f.line - 1}).`, suggestion: fixes[f.line - 2] });
+      writeFileSync(kept, JSON.stringify(st));
+      assert.deepEqual((await get())!.findings.map((f) => [f.line, f.body, f.suggestion]).toSorted((a, b) => Number(a[0]) - Number(b[0])), as);
+    }
     await svc.call('projects.remove', { path: root });
   });
 

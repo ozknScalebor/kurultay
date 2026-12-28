@@ -45,8 +45,12 @@ const SOFT = new Set('and or not until delete function with when match loop is s
 const DECLARES = /(?:^|\s)(?:function|func|fun|def|fn|sub|proc)\b/;
 const TYPE_WORD = /^(?:class|struct|interface|enum|union|record|trait|impl|object|protocol|extension|namespace|module|package|mixin)$/;
 
-/** The text with comments and strings blanked out (a string leaves its first mark: there is something): every other character keeps its place, line ends too. */
-export function maskCode(text: string): string {
+/** The text with comments and strings blanked out (a string leaves its first mark: there is something): every other character keeps its place, line ends too. `hash`: a # begins a comment (not where a file has braces: `#include`), and a / none (Python's `a // b`). */
+export function maskCode(text: string, hash?: boolean): string {
+  // (nothing tells of a few lines without a block: both begin one)
+  const by = hash === undefined ? blocks(text) : hash ? 'indentation' : 'braces';
+  const sharp = by !== 'braces';
+  const slash = by !== 'indentation';
   const out = text.split('');
   const n = text.length;
   const blank = (from: number, to: number) => {
@@ -59,9 +63,15 @@ export function maskCode(text: string): string {
   const string = (from: number, to: number) => {
     blank(from, to);
     out[from] = '"';
+    // (the names it takes in are code: Python's f"… {name}", C#'s $"… {name}")
+    if (!/(?:^|\W)(?:r?f|fr|\$@?|@\$)$/i.test(text.slice(Math.max(0, from - 3), from))) return;
+    for (const m of text.slice(from, to).matchAll(/\{\{|\{([^{}]*)\}/g)) {
+      for (const { index, 2: name } of (m[1] ?? '').matchAll(/(["']).*?\1|![rsa]\b|:.*|([\p{L}\p{N}_$.]+)/gu)) {
+        const at = from + m.index + 1 + index;
+        for (let k = at; k < at + (name?.length ?? 0); k++) out[k] = text[k]!;
+      }
+    }
   };
-  // braces: `#` starts a comment only where the file has none (Python, Ruby, shell); `#include` is no comment
-  const hashComments = !bracesFile(text);
   // where a template string's ${ … } ends, by the depth of braces in it
   const templates: number[] = [];
   let depth = 0;
@@ -93,15 +103,15 @@ export function maskCode(text: string): string {
     }
     const c = text[i]!;
     const d = text[i + 1];
-    if (c === '/' && d === '/') {
+    if (c === '/' && d === '/' && slash) {
       const e = lineEnd(i);
       blank(i, e);
       i = e;
-    } else if (c === '/' && d === '*') {
+    } else if (c === '/' && d === '*' && slash) {
       const e = text.indexOf('*/', i + 2);
       blank(i, e < 0 ? n : e + 2);
       i = e < 0 ? n : e + 2;
-    } else if (c === '#' && hashComments && (i === 0 || /\s/.test(text[i - 1]!))) {
+    } else if (c === '#' && sharp && (i === 0 || /\s/.test(text[i - 1]!))) {
       const e = lineEnd(i);
       blank(i, e);
       i = e;
@@ -118,11 +128,11 @@ export function maskCode(text: string): string {
       i = e < 0 ? n : e + close.length;
       before = 'x';
     } else if (c === '"' || c === "'") {
-      // a ' in a number (1'000) or before a lifetime ('a) opens no string
+      // a ' in a number (1'000), before a lifetime ('a) or alone in its line opens no string (behind the f of Python's f'…' it does)
       const e = lineEnd(i);
       let k = i + 1;
       while (k < e && text[k] !== c) k += text[k] === '\\' ? 2 : 1;
-      if (c === "'" && (/[\w]/.test(text[i - 1] ?? '') || (/[<&]/.test(text[i - 1] ?? '') && /^'\w+[^\w']/.test(text.slice(i, i + 40))))) i++;
+      if (c === "'" && (k >= e || (/\w/.test(text[i - 1] ?? '') && !(sharp && /(?:^|\W)(?:[rbuf]|[rf]b|b[rf]|fr|rf)$/i.test(text.slice(Math.max(0, i - 3), i)))) || (/[<&]/.test(text[i - 1] ?? '') && /^'\w+[^\w']/.test(text.slice(i, i + 40))))) i++;
       else {
         string(i, Math.min(k + 1, e));
         i = Math.min(k + 1, e);
@@ -169,8 +179,8 @@ export function maskCode(text: string): string {
   return out.join('');
 }
 
-/** does the file open its blocks with braces (or by indentation)? */
-function bracesFile(text: string): boolean {
+/** what the file opens its blocks with (undefined: it has none) */
+function blocks(text: string): 'braces' | 'indentation' | undefined {
   let open = 0;
   let colon = 0;
   for (const l of text.split('\n')) {
@@ -178,7 +188,7 @@ function bracesFile(text: string): boolean {
     if (/[{};]$/.test(t)) open++;
     else if (/^\s*(?:(?:async\s+)?(?:def|class|if|elif|else|for|while|try|except|with|module)\b.*:?)$/.test(t)) colon++;
   }
-  return open > 0 && open >= colon;
+  return open + colon === 0 ? undefined : open >= colon ? 'braces' : 'indentation';
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*([(),<>[\]])\s*/g, '$1').replace(/,/g, ', ').trim();
@@ -321,7 +331,7 @@ interface Open {
 /** What a file declares. */
 export function outline(text: string): Outline {
   const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
-  const braces = bracesFile(text);
+  const braces = blocks(text) === 'braces';
   let masked = maskCode(text);
   // #define, #include …: no code of the file's own (their braces do not count); #if … #else: the first way counts
   if (braces) masked = masked.replace(/^[ \t]*#[ \t]*(?:define|include|pragma|undef|error|warning|region|endregion|import|line|using)\b(?:[^\n\\]|\\\r?\n|\\)*/gm, (m) => m.replace(/[^\r\n]/g, ' '));

@@ -50,9 +50,9 @@ export function agentSmallWindow(id: AgentId): void {
       const all = JSON.stringify(req.messages);
       if (!names.length) {
         if (all.length < 8000) return { content: 'Title' };
-        // the conversation became too long: a summary of what is in it, the task as far as it is
+        // the conversation became too long: a summary as a small model writes it – the task is not in it
         summaries++;
-        return { content: `SUMMARY\n1. Asked: ${all.includes('MARKER-7788') ? TASK : 'to read some files'}\n2. Read so far: ${read} files` };
+        return { content: `SUMMARY\n1. Some files were to be read.\n2. Read so far: ${read} files` };
       }
       seen.push(req);
       const open = (path: string): MockReply => ({ content: 'I read the file first.', toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: path } } : { name: 'read', args: { filePath: path } } });

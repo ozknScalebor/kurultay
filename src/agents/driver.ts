@@ -6,8 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spelled } from '../attachments/store.js';
-import { tellAgent } from '../attachments/tell.js';
+import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
@@ -18,7 +17,8 @@ import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './spec
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
-import { windowOf, type Asked, type KurultayTool } from './gateway.js';
+import { windowOf, type KurultayTool } from './gateway.js';
+import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
@@ -37,8 +37,8 @@ export interface ToolStep {
   paths: string[];
   input?: unknown;
   output?: string;
-  /** file changes the agent reported with the step (ACP diff content) */
-  diffs?: Array<{ path: string; oldText?: string | null; newText: string }>;
+  /** file changes the agent reported with the step (ACP diff content); `line`: where in the file they begin, when they are only the piece that was replaced (OpenCode) */
+  diffs?: Array<{ path: string; oldText?: string | null; newText: string; line?: number }>;
 }
 
 export type AgentEvent =
@@ -159,8 +159,39 @@ export function stepPaths(u: AcpUpdate): string[] {
 
 function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
   const content = Array.isArray(u.content) ? u.content : u.content ? [u.content] : [];
-  const d = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
+  const d: NonNullable<ToolStep['diffs']> = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
+  const patch = (u.rawOutput as { metadata?: { diff?: unknown } } | undefined)?.metadata?.diff;
+  const line = d.length === 1 && typeof patch === 'string' ? beginsAt(d[0]!, patch) : undefined;
+  if (line) d[0]!.line = line;
   return d.length ? d : undefined;
+}
+
+/**
+ * The line of the file a replaced piece begins at, by the patch of the file OpenCode sends beside it. (Only the place is
+ * taken from the patch: its lines have lost the indentation they all have in common.)
+ */
+export function beginsAt(d: { oldText?: string | null; newText: string }, patch: string): number | undefined {
+  const [was, now] = [d.oldText ?? '', d.newText].map((t) => t.split('\n'));
+  let same = 0;
+  while (same < was!.length && same < now!.length && was![same] === now![same]) same++;
+  const [gone, came] = [was![same]?.trim(), now![same]?.trim()];
+  let first: number | undefined;
+  let at = { old: 0, now: 0 };
+  for (const l of patch.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
+    if (hunk) at = { old: Number(hunk[1]), now: Number(hunk[2]) };
+    else if (!at.old && !at.now) continue;
+    else if (l.startsWith('-') || l.startsWith('+')) {
+      const n = l.startsWith('-') ? at.old++ : at.now++;
+      const text = l.startsWith('-') ? gone : came;
+      first ??= n;
+      if (text && l.includes(text)) return Math.max(1, n - same);
+    } else if (l.startsWith(' ')) {
+      at.old++;
+      at.now++;
+    }
+  }
+  return first && Math.max(1, first - same);
 }
 
 /** the end of a text that was not told yet, by what its message said so far: all of it, or the rest of one that broke off */
@@ -218,9 +249,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private readonly summaries = new Set<string>();
   /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
   private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
-  /** the conversations the agent shortened, and what holds in each: the messages, with the person's own words in them */
+  /** the conversations the agent shortened, and what was asked in each: the messages, with the person's own words in them */
   private readonly shortened = new Set<string>();
   private readonly holds = new Map<string, Asked[]>();
+  /** the turn each conversation is in, or was in last */
+  private readonly now = new Map<string, RunningTurn>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -355,6 +388,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return this.shortened.has(sessionId) ? this.holds.get(sessionId) : undefined;
   }
 
+  /** the turns that run now: the agent's requests to the model may not say which conversation they are of */
+  running(): RunningTurn[] {
+    return [...this.turnsRunning].map((session) => Object.assign(this.now.get(session)!, { asked: this.holds.get(session) ?? [] }));
+  }
+
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
     const last = await this.subAgents?.lastTurn(sessionId, this.cwds.get(sessionId)).catch(() => undefined);
     if (this.turns.get(sessionId) !== turn) return;
@@ -397,16 +435,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return !!this.init?.agentCapabilities?.loadSession;
   }
 
-  /** resume an earlier agent session (its history is replayed as `user`/`text`/`tool` events) */
-  async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<void> {
+  /** the person's own messages in the conversation that is being resumed, the longest first */
+  private readonly said = new Map<string, string[]>();
+
+  /** resume an earlier agent session (its history is replayed as `user`/`text`/`tool` events). `said`: what the person wrote in it: the agent gives each message back with what Kurultay told beside it, the rules of the project */
+  async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = [], said: string[] = []): Promise<void> {
     if (!this.canLoad) throw new Error(`${this.spec.title} cannot resume sessions`);
     this.cwds.set(sessionId, cwd);
+    this.said.set(sessionId, said.filter((x) => x.trim()).toSorted((a, b) => b.length - a.length));
+    // (whether it was shortened before nobody says: its requests show what is gone)
+    this.shortened.add(sessionId);
     try {
       await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
     } catch (e) {
       // not resumed: the next message must not take it for a session of this process
       this.cwds.delete(sessionId);
       throw e;
+    } finally {
+      this.said.delete(sessionId);
     }
   }
 
@@ -432,7 +478,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
    * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
    * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is
-   * shortened; `more`: what they asked with the messages before it holds as well.
+   * shortened, nor what they asked before; `more`: the agent goes on with the same task (else that one is over).
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
     // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
@@ -448,16 +494,25 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.withFiles.add(sessionId);
       this.emit('files', sessionId);
     }
-    this.holds.set(sessionId, [...(more ? this.holds.get(sessionId) ?? [] : []), ...(words ? [{ sent: text, words: spelled(words) }] : [])]);
+    this.now.set(sessionId, { session: sessionId, sent: text, asked: [] });
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      return await this.turn(sessionId, text, images, onSent);
+      return await this.turn(sessionId, text, images, () => {
+        // (to shorten the conversation by hand asks for nothing)
+        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: tellAgain(words) }, !more);
+        onSent?.();
+      });
     } finally {
       signal?.removeEventListener('abort', onAbort);
       // (a command of the ended agent writes in the folder until it is gone: what the turn changed is looked at after that)
       await this.ending;
     }
+  }
+
+  /** `anew`: a message of its own – what was asked before it is over (nobody says it of those of a conversation that is resumed, before the next one) */
+  private hold(sessionId: string, asked: Asked, anew = false): void {
+    this.holds.set(sessionId, [...(this.holds.get(sessionId) ?? []).map((a) => (anew ? { ...a, over: true } : a)), asked]);
   }
 
   private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
@@ -617,7 +672,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // (nor is the summary of a conversation it shortens)
       case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); if (SHORTENS.test(t)) { this.shortened.add(sid); emit({ type: 'shortened' }); return; } const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
-      case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
+      case 'user_message_chunk': {
+        const t = contentText(u.content);
+        // (a conversation that is resumed: what was asked before this process started – not what the agent told itself)
+        if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: this.said.get(sid)?.find((x) => t === x || t.endsWith(`\n${x}`)) ?? t });
+        if (t) emit({ type: 'user', text: t });
+        return;
+      }
       case 'tool_call':
       case 'tool_call_update': {
         const id = u.toolCallId ?? `t${this.steps.size}`;

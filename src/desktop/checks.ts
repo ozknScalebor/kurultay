@@ -279,7 +279,7 @@ export async function testAzure(azure: GitLabConfig | undefined, opts: { fetch?:
   const runGit = opts.git ?? (async (args: string[]) => {
     const dir = mkdtempSync(join(tmpdir(), 'k-gitcheck-'));
     try {
-      return await new GitRepo(dir, az).git(args, { allowFail: true, timeoutMs: timeout });
+      return await new GitRepo(dir, { ...az, azure: true }).git(args, { allowFail: true, timeoutMs: timeout });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

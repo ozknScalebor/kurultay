@@ -50,6 +50,16 @@ export function onServer(url: string, server: string): boolean {
   return x.slice(-n).join('.') === y.slice(-n).join('.') || (n > 2 && x.slice(1).join('.') === y.slice(1).join('.'));
 }
 
+/**
+ * An address of Azure DevOps as the web has it now: {org}.visualstudio.com is dev.azure.com/{org}, and by SSH the services say
+ * v3/{org}/{project}/{repo} on a host of any name – the old one, or one of the person's SSH settings. Any other address is itself.
+ */
+export function azureWeb(url: string): string {
+  const v3 = /^(?:ssh:\/\/)?(?:[^@/]+@)?[^@:/]+(?::22)?[:/]v3\/([^/]+\/[^/]+)\/([^/]+?)\/?$/i.exec(url.trim());
+  if (v3) return `https://dev.azure.com/${v3[1]}/_git/${v3[2]}`;
+  return url.trim().replace(/^(https?:\/\/)(?:[^@/]*@)?([^@:/.]+)\.visualstudio\.com(?:\/DefaultCollection)?(?=\/|$)/i, '$1dev.azure.com/$2');
+}
+
 /** The user name in a remote URL (https://user@host/…, git@host:…), if any. */
 export function remoteUser(url: string): string | undefined {
   const m = /^[a-z]+:\/\/([^@/:]+)(?::[^@/]*)?@/i.exec(url);
@@ -61,7 +71,7 @@ export function remoteUser(url: string): string | undefined {
 export const sshRefused = (stderr: string): boolean => /Permission denied \(|passphrase|Load key .*: (incorrect|invalid)/i.test(stderr);
 
 /** HTTPS did not get in either: refused there, or not reached – SSH's own answer still stands */
-export const webRefused = (stderr: string): boolean => /Authentication failed|could not read (Username|Password)|terminal prompts disabled|Access denied|returned error: \d+|unable to access|repository .*not found|could not be found/i.test(stderr);
+export const webRefused = (stderr: string): boolean => /Authentication failed|could not read (Username|Password)|terminal prompts disabled|unable to get password from user|Access denied|returned error: \d+|unable to access|repository .*not found|could not be found/i.test(stderr);
 
 /**
  * The script SSH runs for a key's passphrase (SSH_ASKPASS): it prints the passphrase from the
@@ -103,7 +113,17 @@ export function sshPassEnv(own: string, pass: string, askpassDir: string): NodeJ
 export function overHttps(ssh: string, cfg: { url?: string; repo?: string; token?: string; password?: string }, raw = ssh): { args: string[]; url: string } | undefined {
   if (remoteKind(ssh) !== 'ssh' || !(cfg.password ?? cfg.token)) return undefined;
   const server = [cfg.url, cfg.repo].map((x) => x?.trim() ?? '').find((x) => /^https?:\/\//i.test(x));
-  if (!server || remoteHost(server) !== remoteHost(ssh)) return undefined;
+  if (!server) return undefined;
+  // the services of Azure DevOps: SSH has a host of its own there, and no _git before the repository's name
+  const [at, org] = [ssh, server].map((x) => /^https?:\/\/dev\.azure\.com\/([^/]+)(?:\/([^/]+)\/_git\/([^/]+)$)?/i.exec(azureWeb(x)));
+  if (at?.[3] && at[1]!.toLowerCase() === org?.[1]!.toLowerCase()) {
+    const [, , project, repo] = at;
+    const base = `${cfg.url?.trim() === server ? server.replace(/\/+$/, '') : `https://dev.azure.com/${org[1]}`}/${project}/_git/`;
+    const args = ['-c', `url.${base}.insteadOf=${ssh.replace(/\/+$/, '').slice(0, -repo!.length)}`];
+    if (raw !== ssh) args.push('-c', `url.${base}${repo}.insteadOf=${raw}`);
+    return { args, url: `${base}${repo}` };
+  }
+  if (remoteHost(server) !== remoteHost(ssh)) return undefined;
   let web: URL;
   try {
     web = new URL(server);

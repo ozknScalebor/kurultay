@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
-import { sameComment, withCode } from '../../src/desktop/review-shared.js';
+import { goWith, refit, sameComment, together, withCode, withoutCode, type Gone } from '../../src/desktop/review-shared.js';
 import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
@@ -456,6 +456,149 @@ describe('a suggestion takes the place of one line', () => {
     assert.match(put('a.py', '\treturn a', '    if a:\n        return a\n    return b').without ?? '', /^line 7 begins with 1 tab, and it is not clear how far in its lines belong there – give the same comment once more, with the suggestion as it is to stand in the file$/);
     assert.match(put('a.py', 'b = a', 'b = a\n  c()').without ?? 'taken', /^it is no Python in place of line 7, which begins with no space/);
   });
+  /** … with the file it is for: the line that begins with `>` is the one */
+  const inFile = (path: string, marked: string, suggestion: string) => {
+    const lines = marked.split('\n');
+    const i = lines.findIndex((l) => l.startsWith('>'));
+    lines[i] = lines[i]!.slice(1);
+    return fixFor({ path, line: i + 1, severity: 'major', comment: 'x', suggestion }, { line: i + 1, text: lines[i]! }, () => undefined, lines.join('\n'));
+  };
+  it('one that takes a name away which a line below still uses is left out: applied, that line fails', () => {
+    const best = '>def best(rows, found=[]):\n    """The best rows (found)."""\n    for r in rows:\n        if r["ber"] < 1e-3:\n            found.append(r)\n    return found';
+    // (as a model gave them on 2026-12-27, one in each of two reviews)
+    assert.deepEqual(inFile('a.py', best, 'def best(rows):'), { without: 'with it found is gone, and line 5, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 5 still works with (it may have several lines), or with none' });
+    assert.deepEqual(inFile('a.py', best, 'def best(rows, found=None):'), { without: 'with it found may be empty, and line 5, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 5 still works with (it may have several lines), or with none' });
+    for (const [path, marked, fix, line] of [
+      ['a.py', '>def best(rows, found=[]):\n    for r in found:\n        print(r)', 'def best(rows, found: list | None = None):', 2],
+      ['a.py', 'class A:\n>    async def get(self, key: str, *, store: dict = {}) -> str:\n        return store[key]', '    async def get(self, key: str) -> str:', 3],
+      // the head over several lines, its brackets closed further down
+      ['a.py', 'def best(\n    rows: list,\n>    found: list = [],\n) -> list:\n    for r in rows:\n        found.append(r)\n    return found', '    found: list = None,', 6],
+      // what a loop, a block or a value gives
+      ['a.py', '>for i in range(len(rows)):\n    print(rows[i])', 'for row in rows:', 2],
+      ['a.py', '>with open(path) as f:\n    data = f.read()', 'with open(path) as src:', 2],
+      ['a.py', 'def f():\n>    con = connect(path)\n    cur = 1\n    return con.execute(q)', '    connection = connect(path)', 4],
+      ['a.js', '>  const data = JSON.parse(text);\n  log(1);\n  return data.x;', '  const parsed = JSON.parse(text);', 3],
+      ['a.ts', '>  const { data, error } = await load(id);\n  if (error) throw error;\n  return data;', '  const { data } = await load(id);', 2],
+      ['a.ts', '>export async function sum(items: Item[], start = 0): Promise<number> {\n  return items.reduce((a, b) => a + b, start);\n}', 'export async function sum(items: Item[]): Promise<number> {', 2],
+      ['a.ts', '>rows.map((row, i) => {\n  return row.x + i;\n});', 'rows.map((row) => {', 2],
+      ['A.java', 'class A {\n>  int sum(List<Integer> xs, final int start) {\n    int s = start;\n  }\n}', '  int sum(List<Integer> xs) {', 3],
+      ['a.cpp', '>int get(const std::vector<int>& v, size_t at) {\n  return v[at];\n}', 'int get(const std::vector<int>& v) {', 2],
+      ['a.go', '>func (s *Server) Get(w http.ResponseWriter, r *http.Request) (int, error) {\n\tlog(r.URL)\n}', 'func (s *Server) Get(w http.ResponseWriter, req *http.Request) (int, error) {', 2],
+      ['A.java', '    } catch (IOException e) {\n>    } catch (SQLException e) {\n      log(e);\n    }', '    } catch (SQLException error) {', 3],
+      // its own name, which the file calls
+      ['a.py', '>def parseLog(path, mode, size):\n    return 1\n\nprint(parseLog("a", 1, 2))', 'def parse_log(path, mode, size):', 4],
+      ['a.py', 'class A:\n>    def parseLog(self, path, mode):\n        return 1\n    def b(self):\n        return self.parseLog(1, 2)', '    def parse_log(self, path, mode):', 5],
+      ['a.c', 'static int\n>count(int a, int b)\n{\n  return a;\n}\nint all(void)\n{\n  return count(1, 2);\n}', 'counted(int a, int b)', 8],
+      // nothing in it, whatever its type is, and whatever cannot work with that
+      ['a.py', '>def add(item, seen: Dict[str, int] = {}) -> int:\n    return seen[item]', 'def add(item, seen: Optional[Dict[str, int]] = None) -> int:', 2],
+      ['a.py', '>def add(item, seen: dict[str, int] = {}):\n    if item in seen:\n        return', 'def add(item, seen: dict[str, int] | None = None):', 2],
+      ['a.py', '>def f(xs: Callable[[int], str] = str):\n    return xs(1)', 'def f(xs: Callable[[int], str] | None = None):', 2],
+      ['a.ts', '>function f(o: Record<string, string> = {}) {\n  return o.a;\n}', 'function f(o: Record<string, string> | undefined = undefined) {', 2],
+      ['a.ts', '>function f(cb: (a: string) => void = noop) {\n  cb("a");\n}', 'function f(cb: ((a: string) => void) | null = null) {', 2],
+      ['a.py', '>def f(rows=[]):\n    rows += [1]', 'def f(rows=None):', 2],
+      ['a.py', '>def f(rows=[]):\n    return sorted(rows)', 'def f(rows=None):', 2],
+      ['a.py', '>def f(opts={}):\n    return g(1, **opts)', 'def f(opts=None):', 2],
+      // used in a text that takes values in, behind a division
+      ['a.py', '>def greet(name, greeting="Hi"):\n    return f"{greeting} {name}"', 'def greet(name):', 2],
+      ['A.cs', 'class A {\n>  void F(string name, int a) {\n    Log($"{a} {name}");\n  }\n}', '  void F(int a) {', 3],
+      ['a.py', 'def f(a):\n    return g(a // 2)\n>def h(a, b):\n    return b', 'def h(a):', 4],
+      // Python has no blocks for values: to the end of the method
+      ['a.py', 'def f(p):\n    try:\n>        data = json.loads(p)\n    except ValueError:\n        return None\n    return data["x"]', '        parsed = json.loads(p)', 6],
+      // brought in; a value whose call goes on below; a function that is a value; a name that is a key now
+      ['a.py', '>import os, sys\n\nprint(os.environ["A"])', 'import sys', 3],
+      ['a.py', '>import numpy as np\nx = np.zeros(3)', 'import numpy', 2],
+      ['a.tsx', ">import { Card, Row } from './x.js';\nexport const A = () => <Row />;", "import { Card } from './x.js';", 2],
+      ['a.py', '>    rows = db.query(sql, (1, 2),\n                    3)\n    return rows', '    result = db.query(sql, (1, 2),', 3],
+      ['a.ts', '>export const load = async (id: string) => {\n  return db.get(id);\n};\nawait load("a");', 'export const loadItem = async (id: string) => {', 4],
+      ['a.tsx', '>export const Card = ({ title, body }: Props) => (\n  <div>{title}{body}</div>\n);', 'export const Card = ({ body }: Props) => (', 2],
+      ['a.ts', '>  const { data } = await load(id);\n  return data.x;', '  const { data: result } = await load(id);', 2],
+      ['a.ts', 'class A {\n>  private async get<T>(path: string): Promise<T> {\n    return go(path);\n  }\n}', '  private async get<T>(url: string): Promise<T> {', 3],
+      ['a.go', '>func (s *Server) Get(id int) error {\n\treturn s.db.Get(id)\n}', 'func (srv *Server) Get(id int) error {', 2],
+      // names that are words of another language, or have letters of one
+      ['a.py', '>for key, val in d.items():\n    print(key, val)', 'for key, value in d.items():', 2],
+      ['a.py', '>def f(satır, değer):\n    return satır + değer', 'def f(satır):', 2],
+    ] as const) assert.match(inFile(path, marked, fix).without ?? 'taken', new RegExp(`^with it \\S+ (is gone|may be empty), and line ${line}, `), `${marked}\n→ ${fix}`);
+  });
+  it('… one that no line below needs what is gone of, or that gives it another way, is taken', () => {
+    for (const [path, marked, fix] of [
+      ['a.py', '>def best(rows, found=[]):\n    found.append(1)', 'def best(rows, found=None):\n    if found is None:\n        found = []'],
+      ['a.py', '>def best(rows, found=[]):\n    found.append(1)', 'def best(rows):\n    found = []'],
+      ['a.py', '>def best(rows, found=[]):\n    found = found or []\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    if found is None:\n        found = []\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    if rows and not found:\n        return\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    keep(rows, found)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    found = as_list(found)\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def run(cb=print):\n    if callable(cb):\n        cb(1)', 'def run(cb=None):'],
+      ['a.js', '>function f(items = []) {\n  if (!Array.isArray(items)) return [];\n  return items.map(g);\n}', 'function f(items = null) {'],
+      ['a.php', '<?php\n>function f($a, $opts = []) {\n    if (isset($opts["x"])) return 1;\n}', 'function f($a, ?array $opts = null) {'],
+      ['a.js', '>function f(opts = {}) {\n  return { ...D, ...opts };\n}', 'function f(opts = null) {'],
+      ['a.js', 'function f(xs) {\n>  let best = xs[0];\n  for (const x of xs) {\n    if (best.n < x.n) stop();\n    best = x;\n  }\n}', '  let best = null;'],
+      ['a.py', '>def best(rows, found=None):\n    found.append(1)', 'def best(rows: list, found=None):'],
+      // not used, only in a text or a note, of another thing, the name of an argument or of a value
+      ['a.py', '>def best(rows, found=[]):\n    # found is gone\n    """found"""\n    self.found = best(rows, found=1)\n    return {"found": 1}', 'def best(rows):'],
+      ['a.ts', '>function f(a: A, found: B) {\n  return { found: 1, x: a.found };\n}', 'function f(a: A) {'],
+      ['a.py', '>def fetch(url, timeout=5):\n    return get(\n        url,\n        timeout=TIMEOUT,\n    )', 'def fetch(url):'],
+      ['a.ts', '>export function make(id: string, status: string) {\n  return {\n    id,\n    status: "new",\n  };\n}', 'export function make(id: string) {'],
+      ['a.go', '>func New(addr string, debug bool) *Server {\n\treturn &Server{\n\t\tdebug: false,\n\t\taddr: addr,\n\t}\n}', 'func New(addr string) *Server {'],
+      ['a.py', ">def f(name, a):\n    return f\"{a['name']} {{name}} {a:name}\"", 'def f(a):'],
+      ['a.ts', ">import { a, b } from './x.js';\nuse(a.b, { b: 1 });", "import { a } from './x.js';"],
+      ['a.py', '>def key(self, backend=None):\n    from x import (\n        backend as own,\n    )\n    return own.key(self)', 'def key(self):'],
+      ['a.py', '>def f(satır, de):\n    değer = 1\n    return satır + değer', 'def f(satır):'],
+      // an attribute, a tag, a word of a text
+      ['a.html', '>  <a target="_blank" href="x">X</a>\n  <a href="y" target="_blank">Y</a>', '  <a href="x" rel="noopener">X</a>'],
+      ['a.tsx', '>  <Row key={i} item={item} onPick={pick} />\n  <Row item={other} key="x" />', '  <Row item={item} onPick={pick} />'],
+      ['a.tsx', '  <input\n>    value={x}\n    type="text"\n  />\n  <p>{value}</p>', '    defaultValue={x}'],
+      ['a.jsx', '>const Card = ({ label, onClick }) => {\n  return <label title="x" onClick={onClick}>The label of it</label>;\n};', 'const Card = ({ onClick }) => {'],
+      // a line below has its own of that name
+      ['a.ts', '>  const err = check();\n  go().catch((err) => log(err));', '  check();'],
+      ['a.py', '>def f(rows, row):\n    rows.sort(key=lambda row: row.at)\n    return [row.id for row in rows]', 'def f(rows):'],
+      ['a.go', '>\t_, err := w.Write(b)\n\tif err := w.Close(); err != nil {\n\t\treturn err\n\t}', '\tw.Write(b)'],
+      ['a.js', 'const x = 1;\n>if (xs.some((x) => x.ok)) {\n  use(x);\n}', 'if (xs.some((y) => y.ok)) {'],
+      ['a.py', 'if a:\n>    data = load(1)\nelse:\n    data = 2\nprint(data)', '    result = load(1)'],
+      ['a.py', 'def f(p):\n    if p:\n>        data = load(p)\n    return 1\n\ndef g(data):\n    return data', '        load(p)'],
+      // a lifetime opens no text
+      ['a.rs', '>pub fn boxed(f: Box<dyn Fn(u8) + Send>, n: usize) {\n    f(n as u8);\n}', "pub fn boxed(f: Box<dyn Fn(u8) + Send + 'static>, n: usize) {"],
+      // of another method, or it gets its own value first
+      ['a.py', '>def best(rows, found=[]):\n    return rows\n\ndef worst(rows, found):\n    return found', 'def best(rows):'],
+      ['a.py', '>def best(rows, found=[]):\n    found = []\n    return found', 'def best(rows):'],
+      ['a.py', '>for i in range(3):\n    a()\nfor i in range(4):\n    b(i)', 'for _ in range(3):'],
+      ['a.js', 'function f() {\n>  const data = JSON.parse(text);\n  return 1;\n}\nfunction g(data) {\n  return data;\n}', '  const parsed = JSON.parse(text);'],
+      // its type changes, or that of another one
+      ['A.java', 'class A {\n>  int sum(String xs, int start) {\n    String s = xs;\n  }\n}', '  int sum(Object xs, int start) {'],
+      ['a.go', '>func Get(a int) (int, error) {\n\tvar err error\n}', 'func Get(a int) int {'],
+      // an argument of a call, a condition, a call with a block
+      ['a.py', 'get(url,\n>    timeout=seconds,\n    headers=h)\nprint(timeout)', '    timeout_s=seconds,'],
+      ['a.js', '>  if (a == b && ok) {\n    use(a, b);\n  }', '  if (a === ok) {'],
+      ['a.js', '>describe(name, () => {\n  it(name, run);\n});', 'describe(title(name), () => {'],
+      // another name, and no line of the file calls it; another class has one of that name
+      ['a.py', '>def parseLog(path, mode, size):\n    return path', 'def parse_log(path, mode, size):'],
+      ['a.js', 'class A {\n>  load(a, b, c) {\n    return a;\n  }\n}\nclass B {\n  load(a, b, c) {\n    return other.load(a);\n  }\n}', '  read(a, b, c) {'],
+      // … or it is called for another one; it was there before, or is of a class
+      ['a.py', 'class A:\n>    def stop(self, a, b):\n        return 1\nclass B:\n    def stop(self, a, b):\n        self.stop(1, 2)', '    def _stop(self, a, b):'],
+      // … a function of that name is called, not the method
+      ['a.py', 'class A:\n>    def open(self, path, mode):\n        self.f = open(path, mode)', '    def open_file(self, path, mode):'],
+      ['a.ts', 'class A {\n>  async fetch(url: string, id: number) {\n    return fetch(url);\n  }\n}', '  async fetchItem(url: string, id: number) {'],
+      ['a.go', '>func (s *Server) close(ctx context.Context) error {\n\tclose(s.done)\n\treturn nil\n}', 'func (s *Server) shutdown(ctx context.Context) error {'],
+      ['a.c', 'void f(void)\n{\n>\teach(pos, head) {\n\t\tfree(pos);\n\t}\n\teach(pos, other)\n\t\tuse(pos);\n}', '\teach_safe(pos, n, head) {'],
+      ['a.py', 'def f(label):\n>    label = add(prefix, label, end)\n    return label', '    full = add(prefix, end)'],
+      ['a.py', '>Proxy = make(a, b)\nclass Proxy(Base):\n    pass', 'Base = make(a, b)'],
+      ['a.ts', '>  const { n: _n, ...side } = had;\n  return side;', '  const { n: _n, at: _at, ...side } = had;'],
+      ['a.md', '>x = 1\ny = x', 'z = 1 x'],
+    ] as const) assert.deepEqual(inFile(path, marked, fix), { suggestion: fix }, `${marked}\n→ ${fix}`);
+    // the file was changed since, or is not known: nothing is said of it
+    const c = { path: 'a.py', line: 1, severity: 'major' as const, comment: 'x', suggestion: 'def best(rows):' };
+    for (const file of [undefined, 'x\nfound.append(r)']) assert.deepEqual(fixFor(c, { line: 1, text: 'def best(rows, found=[]):' }, () => undefined, file), { suggestion: 'def best(rows):' });
+  });
+  it('… a very large file, or a very long line, takes no time', () => {
+    const started = Date.now();
+    const many = Array.from({ length: 40_000 }, (_, i) => `    a${i} = f(${i})`).join('\n');
+    assert.ok(inFile('a.py', `>def best(rows, found=[]):\n${many}\n    return found`, 'def best(rows):').without);
+    for (const long of ['x(('.repeat(50_000), `${'data'.repeat(50_000)} a`]) assert.deepEqual(inFile('a.js', `>  const a = load(x);\n  ${long}`, '  const b = load(x);'), { suggestion: '  const b = load(x);' });
+    // (two that belong together, in a file that has the name in each of its lines)
+    const [file, fixes] = [`def f(rows):\n    n = 1\n    return n\n\n${'def g(rows):\n    for i in rows:\n        print(i)\n\n'.repeat(10_000)}`, ['    i = 1', '    return i']];
+    assert.deepEqual(goWith({ path: 'a.py', line: 2, fix: fixes[0]! }, [], Array.from({ length: 50 }, () => ({ path: 'a.py', line: 3, body: 'x', suggestion: fixes[1]! })), file), Array(50).fill(3));
+    assert.ok(Date.now() - started < 6000, `${Date.now() - started} ms`);
+  });
   it('the code of one that was left out is read in the comment; the same comment once more is known by its words', () => {
     assert.equal(withCode('Never closed.', 'con.close()'), 'Never closed.\n\n```\ncon.close()\n```');
     assert.equal(withCode('A block.', '```js\na\n```'), 'A block.\n\n````\n```js\na\n```\n````');
@@ -463,6 +606,120 @@ describe('a suggestion takes the place of one line', () => {
     for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(sameComment(withCode('Never closed.', code), 'never  closed.'), true, code);
     assert.equal(sameComment('Use this:\n\n```\na\n```', 'Use this:\n\n```\na\n```'), true);
     assert.equal(sameComment(withCode('Never closed.', 'con.close()'), 'Never opened.'), false);
+  });
+  it('… and goes when the comment is given again without it; code of the comment itself stays', () => {
+    for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(withoutCode(withCode('Never closed.', code), 'Never closed.'), 'Never closed.', code);
+    const own = 'Use this:\n\n```\na\n```';
+    assert.equal(withoutCode(withCode(own, 'b'), own), own);
+    for (const [had, again] of [['Never closed.', 'Never closed.'], [own, own], [own, 'Use this:\n\n```\nb\n```']]) assert.equal(withoutCode(had!, again!), undefined, had);
+  });
+  it('one kept by an earlier Kurultay is looked at again with the file as it is now, where that is known', () => {
+    const file = 'def best(rows, found=[]):\n    found.append(1)\n';
+    for (const [text, suggestion] of [[file, undefined], [undefined, 'def best(rows):'], [`import a\n${file}`, 'def best(rows):']]) {
+      const f: Parameters<typeof refit>[0] = { path: 'a.py', line: 1, body: 'One list for all.', suggestion: 'def best(rows):' };
+      refit(f, 'def best(rows, found=[]):', text);
+      assert.deepEqual([f.body, f.suggestion], [suggestion ? 'One list for all.' : 'One list for all.\n\n```\ndef best(rows):\n```', suggestion]);
+    }
+  });
+  /** two comments of a review, one after the other: of the second line to change (marked with >) and of the first one (>>), in this order or the other one */
+  const both = (path: string, marked: string, first: string, second: string, turned = false) => {
+    const lines = marked.split('\n');
+    const at = ['>>', '>'].map((mark) => { const i = lines.findIndex((l) => l.startsWith(mark)); lines[i] = lines[i]!.slice(mark.length); return i; });
+    const file = lines.join('\n');
+    const findings: Array<{ path: string; line: number; body: string; suggestion?: string }> = [];
+    const gone: Gone = [];
+    const told: string[] = [];
+    for (const k of turned ? [1, 0] : [0, 1]) {
+      const [line, suggestion] = [at[k]! + 1, [first, second][k]!];
+      const fit = fixFor({ path, line, severity: 'major', comment: 'x', suggestion }, { line, text: lines[line - 1]! }, () => undefined, file);
+      const is = together(fit, { path, line, fix: suggestion }, gone, findings, file);
+      findings.push({ path, line, body: is.without ? withCode('x', suggestion) : 'x', ...(is.suggestion ? { suggestion: is.suggestion } : {}) });
+      told.push(is.without ? `${is.without}.${is.also}` : 'taken');
+    }
+    const of = (k: number) => findings.find((f) => f.line === at[k]! + 1)!;
+    return { told, stays: [0, 1].map((k) => of(k).suggestion !== undefined), read: [0, 1].map((k) => of(k).body.includes('```')) };
+  };
+  it('two that belong together, a name renamed in both its lines: the first cannot be applied by itself, and without it the second one uses a name that is nowhere – whichever came first', () => {
+    const id = 'class A:\n>>    def get(self, id):\n>        return self.db.get(id)\n';
+    const [head, body] = ['    def get(self, order_id):', '        return self.db.get(order_id)'];
+    const again = 'give the same comment once more, with a suggestion that';
+    const why = `with it id is gone, and line 3, which stays in the file, needs it: return self.db.get(id) – ${again} line 3 still works with (it may have several lines), or with none.`;
+    assert.deepEqual(both('a.py', id, head, body), { told: [why, `it uses order_id, which only the suggestion for line 2 brings in, and that one was left out – ${again} works by itself, or with none.`], stays: [false, false], read: [true, true] });
+    assert.deepEqual(both('a.py', id, head, body, true), { told: ['taken', `${why} So was the one for line 3: only this one brings in a name that is used there.`], stays: [false, false], read: [true, true] });
+    for (const [path, marked, first, second] of [
+      ['a.py', 'def f(rows):\n>>    n = len(rows)\n>    return n\n', '    count = len(rows)', '    return count'],
+      // the name is in the file, but not where it is used
+      ['a.py', 'def a(count):\n    return count\n\ndef f(rows):\n>>    n = len(rows)\n>    return n\n', '    count = len(rows)', '    return count'],
+      ['a.py', '>>def f(rows, found=[]):\n    found.append(1)\n>    return found\n', 'def f(rows, out=None):', '    return out'],
+      ['a.ts', '>>export async function load(id: string) {\n>  return db.get(id);\n}\n', 'export async function load(orderId: string) {', '  return db.get(orderId);'],
+      ['a.ts', 'function f(text) {\n>>  const data = JSON.parse(text);\n>  return data.x;\n}\n', '  const parsed = JSON.parse(text);', '  return parsed.x;'],
+      ['A.java', 'class A {\n>>  int sum(List<Integer> xs) {\n>    return add(xs);\n  }\n}\n', '  int sum(List<Integer> values) {', '    return add(values);'],
+      ['a.py', 'def f(rows, out):\n>>    for row in rows:\n>        out.append(row.id)\n', '    for r in rows:', '        out.append(r.id)'],
+      ['a.js', 'function f(rows, cache) {\n>>  const row = rows[0];\n>  cache[row] = 1;\n}\n', '  const first = rows[0];', '  cache[first] = 1;'],
+      ['a.go', '>>func Get(w http.ResponseWriter, r *http.Request) {\n>\tlog(r.URL)\n}\n', 'func Get(w http.ResponseWriter, req *http.Request) {', '\tlog(req.URL)'],
+      // the method's own name, where it is called above it, too
+      ['a.py', '>print(parseLog("a"))\n\n>>def parseLog(path):\n    return 1\n', 'def parse_log(path):', 'print(parse_log("a"))'],
+      ['v.rb', 'class V\n>>  def +(o)\n>    V.new(x + o.x)\n  end\nend\n', '  def +(other)', '    V.new(x + other.x)'],
+    ] as const) for (const turned of [false, true]) assert.deepEqual(both(path, marked, first, second, turned).stays, [false, false], `${marked}${turned}`);
+  });
+  it('… one that works without the other stays: it has the name itself, the file has it, or it is only a word there', () => {
+    for (const [path, marked, first, second] of [
+      ['a.py', '>>def f(rows, found=[]):\n    found.append(1)\n>    return rows[0]\n', 'def f(rows):', '    return rows[0] if rows else None'],
+      ['a.py', 'def f(rows, count):\n>>    n = len(rows)\n    log(n)\n>    return 1\n', '    count = len(rows)', '    return count'],
+      ['a.py', 'def f(rows):\n>>    n = len(rows)\n    log(n)\n>    return 1\n', '    count = len(rows)', '    count = 1\n    return count'],
+      ['a.py', 'def f(rows):\n>>    n = len(rows)\n    log(n)\n>    return 1\n', '    count = len(rows)', '    return 1  # the count'],
+      ['a.py', 'def f(rows):\n>>    n = len(rows)\n    log(n)\n>    return 1\n', '    count = len(rows)', '    return g(count=1)'],
+      ['a.py', 'def f(rows):\n>>    n = len(rows)\n    log(n)\n\ndef g(rows):\n>    return rows\n', '    items = len(rows)', '    return items(rows)'],
+      ['a.ts', 'const count = 1;\nfunction f(rows) {\n>>  const n = rows.length;\n  log(n);\n>  return 1;\n}\n', '  const count = rows.length;', '  return count;'],
+      ['a.ts', 'class Count {}\nfunction f(rows) {\n>>  const n = rows.length;\n  log(n);\n>  return 1;\n}\n', '  const Count = rows.length;', '  return new Count();'],
+      ['a.txt', '>>the id\n>of the id\n', 'the order_id', 'of the order_id'],
+      // the file has the name, in one way or another: declared without a value, brought in over several lines, a field
+      ['a.ts', 'function f(id) {\n>>  let user;\n  user = load(id);\n  log(user);\n>  return id;\n}\n', '  let user: User;', '  return user;'],
+      ['a.c', 'int f(int a)\n{\n>>    int ret;\n    if (a) ret = 1; else ret = 2;\n>    return 0;\n}\n', '    int ret = 0;', '    return ret;'],
+      ['a.tsx', "import {\n  sortRows,\n  filterRows,\n} from './rows';\n>>import { a } from './a';\n>export const x = sortRows(a);\n", "import { a } from './a';\nimport { filterRows } from './rows';", 'export const x = sortRows(filterRows(a));'],
+      ['a.py', '>>import xml.etree.ElementTree as ET\n\ndef f(p):\n>    return p\n', 'from defusedxml import ElementTree as ET', '    return ET.parse(p)'],
+      // an operator is no name
+      ['v.rb', 'class V\n>>  def +(o)\n    V.new(x + o.x)\n  end\n\n  def show(io)\n>    io.puts x\n  end\nend\n', '  def +(other)', '    io.puts "V: " + x.to_s'],
+      ['A.java', 'class A {\n>>  private int total;\n\n  int sum() {\n>    return 0;\n  }\n}\n', '  private int total = 0;', '    return total;'],
+      // the line that stays gives it: the method is there, whatever becomes of the fix for its head
+      ['a.py', '>>def parse(text, seen=[]):\n    seen.append(text)\n\ndef load(p):\n>    return json.loads(p)\n', 'def parse(text, seen=None):', '    return parse(p)'],
+      ['a.ts', '>>export function round(value: number, digits: number) {\n  return value.toFixed(digits);\n}\n\nfunction show(sum: number) {\n>  return sum;\n}\n', 'export function round(value: number) {', '  return round(sum, 2);'],
+      // it brings the name in itself
+      ['A.java', 'class A {\n  int f() {\n>>    for (Object o : items) {\n>      if (o instanceof Item) total += ((Item) o).price();\n    }\n  }\n}\n', '    for (Item item : items) {', '      if (o instanceof Item item) total += item.price();'],
+      ['a.cs', 'class A {\n  void F() {\n>>    foreach (var o in items) {\n>      if (o.Has(1)) Add(o);\n    }\n  }\n}\n', '    foreach (var price in prices) {', '      if (o.Has(out var price)) Add(price);'],
+      ['a.swift', 'func f() {\n>>  let a = opt!\n  log(a)\n>  return 1\n}\n', '  let item = opt!', '  if let item = opt { return item }\n  return 1'],
+      ['a.rs', 'fn f() {\n>>  let a = g();\n  log(a);\n>  g()\n}\n', '  let b = g();', '  if let Some(b) = h() { b } else { g() }'],
+      ['a.php', '<?php\nfunction f() {\n>>  $a = g();\n  log($a);\n>  return h()[0];\n}\n', '  $key = g();', '  [$key, $value] = h();\n  return $key;'],
+      ['a.c', 'int f(int a)\n{\n>>    char b[64];\n    g(b);\n>    return 0;\n}\n', '    char tmp[64];', '    char tmp[64];\n    g(tmp);\n    return 0;'],
+      ['a.cpp', 'int f() {\n>>  auto a = g();\n  log(a);\n>  return 0;\n}\n', '  auto s = g();', '  std::vector<int> s; h(s);\n  return 0;'],
+      ['a.ts', 'function f(x) {\n>>  const a = x.a;\n  log(a);\n>  return x.b;\n}\n', '  const b = x.a;', '  const {\n    b,\n  } = x;\n  return b;'],
+      // Ruby's names of a key
+      ['c.rb', 'def show\n>>  o = load\n  log(o)\n>  render text: o\nend\n', '  json = load', '  render json: o'],
+      ['c.rb', 'def show\n>>  o = load\n  log(o)\n>  render :text, o\nend\n', '  user = load', '  render :user, o'],
+    ] as const) for (const turned of [false, true]) { const r = both(path, marked, first, second, turned); assert.equal(r.stays[1], true, `${marked}${turned} ${r.told.join(' / ')}`); }
+  });
+  it('… one left out with it takes others along; one for its line that can be taken puts an end to it; those of other files stay', () => {
+    const file = 'def f(rows):\n    n = len(rows)\n    m = n\n    return m\n';
+    const findings = [[2, 'a.py', '    count = len(rows)'], [3, 'a.py', '    most = count'], [4, 'a.py', '    return most'], [4, 'b.py', '    return most']].map(([line, path, suggestion]) => ({ path: String(path), line: Number(line), body: 'x', suggestion: String(suggestion) }));
+    const [first] = findings.splice(0, 1);
+    const gone: Gone = [];
+    assert.deepEqual(goWith({ path: 'a.py', line: 2, fix: first!.suggestion }, gone, findings, file), [3, 4]);
+    assert.deepEqual(findings.map((f) => 'suggestion' in f), [false, false, true]);
+    const taken = { suggestion: '    n = count = len(rows)' };
+    assert.deepEqual(together(taken, { path: 'a.py', line: 2, fix: taken.suggestion }, gone, findings, file), { ...taken, also: '' });
+    assert.deepEqual(gone.map((g) => g.line), [3, 4]);
+    // another one that stays gives the name, too: nothing is missing
+    const twice = [[1, 'import json\nimport os'], [4, '    return json.loads(p)']].map(([line, suggestion]) => ({ path: 'c.py', line: Number(line), body: 'x', suggestion: String(suggestion) }));
+    const text = 'import os\nimport sys\ndef f(p):\n    return eval(p)\n';
+    const json: Gone = [];
+    assert.deepEqual(goWith({ path: 'c.py', line: 2, fix: 'import json\nimport sys' }, json, twice, text), []);
+    assert.deepEqual(together({ suggestion: '    return json.loads(p)' }, { path: 'c.py', line: 4, fix: '' }, json, twice.slice(0, 1), text), { suggestion: '    return json.loads(p)', also: '' });
+    assert.deepEqual(goWith({ path: 'c.py', line: 2, fix: 'import json\nimport sys' }, [], twice.slice(1), text), [4]);
+    // a file that is shorter by now than the line of one of them
+    assert.deepEqual(goWith({ path: 'c.py', line: 9, fix: 'import json' }, [], [{ path: 'c.py', line: 4, body: 'x', suggestion: '    return json.loads(p)' }], text), []);
+    // no suggestion at all, or a file that is not known
+    assert.deepEqual(together({}, { path: 'a.py', line: 3, fix: '' }, gone, findings, file), { also: '' });
+    assert.deepEqual(together({ without: 'no' }, { path: 'b.py', line: 3, fix: '    most = n' }, gone, findings, undefined), { without: 'no', also: '' });
   });
   it('one that ends with its own line adds lines before it; one for another line, and none at all', () => {
     assert.deepEqual(fix(3, 'cur = con.execute(q)\nreturn cur.fetchone()[0]\ncur = con.execute(q)'), { suggestion: '    cur = con.execute(q)\n    return cur.fetchone()[0]\n    cur = con.execute(q)' });

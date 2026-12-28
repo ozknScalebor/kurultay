@@ -15,7 +15,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
-import { judge, refit, repeated, rulesBudget, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { fileText, goWith, judge, refit, repeated, rulesBudget, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -237,14 +237,6 @@ const firstLine = (s: string) => {
   return l.length > 160 ? `${l.slice(0, 159)}…` : l;
 };
 
-const textOf = (file: string): string | undefined => {
-  try {
-    return decodeText(readFileSync(file)).text;
-  } catch {
-    return undefined;
-  }
-};
-
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
 
 const ROLE = (language: ReviewLanguage, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
@@ -321,7 +313,13 @@ export class LocalReviews {
         st.error = 'Kurultay was closed while the review ran';
         st.phase = undefined;
       }
-      for (const f of st.findings) if (f.state !== 'applied') refit(f, f.text);
+      const kept = st.findings.filter((f) => f.state !== 'applied');
+      for (const f of kept) {
+        const fix = f.suggestion;
+        const text = fix ? fileText(join(st.root, f.path)) : undefined;
+        refit(f, f.text, text);
+        if (fix && !f.suggestion) goWith({ path: f.path, line: f.line, fix }, [], kept, text);
+      }
       return st;
     } catch {
       return undefined;
@@ -576,23 +574,26 @@ export class LocalReviews {
     const role = [ROLE(this.language(), what), skillsSection(choice.skills, budget)].filter(Boolean).join('\n\n');
     const byPath = new Map(files.map((f) => [f.path, f]));
     let ids = 0;
+    const gone: Gone = [];
     const onComment = (rc: ReviewComment, own?: boolean): ReturnType<ReviewRunRequest['onComment']> => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this change. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
-      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
+      const text = rc.suggestion ? fileText(join(st.root, f.path)) : undefined;
+      const { suggestion, without, also } = together(fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, text), { path: f.path, line: at.line, fix: rc.suggestion ?? '' }, gone, st.findings.filter((x) => x.state === 'open'), text);
       const had = repeated(st.findings, { path: f.path, line: at.line, body: rc.comment }, own);
       // (one that is left out stays in the comment, as code to read – not the line as it is)
       const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
-      const left = without ? ` Its suggestion was left out: ${without}.` : '';
-      // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'open') {
-        had.body = body;
+      const left = without ? ` Its suggestion was left out: ${without}.${also}` : '';
+      // (the same comment once more, after a suggestion that was left out: with one that can be taken, or with none)
+      const bare = had && !rc.suggestion ? withoutCode(had.body, rc.comment) : undefined;
+      if (had && (suggestion || without || bare) && had.suggestion === undefined && had.state === 'open') {
+        had.body = bare ?? body;
         if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion || bare) return { ok: true, id: had.id, message: `Taken: ${suggestion ? 'the suggestion for ' : ''}${f.path}:${at.line}${bare ? ', without a suggestion' : ''}.` };
       }
       if (had) return { ok: false, there: true, message: `You already gave this comment on this line.${left}` };
       const id = `f${++ids}`;
@@ -628,7 +629,8 @@ export class LocalReviews {
       language: this.language(),
       onComment,
       onVerdict: (id, v) => {
-        judge(st, id, v);
+        const out = judge(st, id, v);
+        if (out?.suggestion) goWith({ path: out.path, line: out.line, fix: out.suggestion }, gone, st.findings.filter((x) => x.state === 'open'), fileText(join(st.root, out.path)));
         this.save(st);
       },
       onPhase: show,
@@ -868,7 +870,7 @@ export class LocalReviews {
     for (const [path, { after }] of Object.entries(st.applied ?? {})) {
       // the fixes went into those commits: the file is as the last fix left it, or a commit changed it (stashed away: neither)
       const changed = !st.head || (await git(key, ['diff', '--quiet', st.head, head, '--', `:(literal)${path}`])).code !== 0;
-      if (!changed && textOf(resolve(key, path)) !== after) return false;
+      if (!changed && fileText(resolve(key, path)) !== after) return false;
     }
     if (!(await git(key, ['for-each-ref', '--contains', head, '--count=1', '--format=%(refname)', 'refs/remotes'])).stdout.trim()) return false;
     this.remove(key);

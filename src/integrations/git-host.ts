@@ -1,8 +1,9 @@
 import type { GitKind, GitLabConfig } from '../config.js';
+import { azureWeb, onServer, remoteHost } from '../util/git-remote.js';
 import { AzureCi, AzureDevOps, azureBase, azureRepoOf, openPullRequest } from './azure.js';
-import { GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
+import { CiUnavailable, GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { openMergeRequest, projectOf, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
+import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 
 /**
  * The git server of the work – GitLab or Azure DevOps – behind one face: its merge (pull) requests
@@ -12,13 +13,13 @@ import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDis
 
 export interface MrApi {
   me(signal?: AbortSignal): Promise<MrUser>;
-  /** `said`: is given what was said on each, where the server's list is made with it (Azure DevOps) */
-  open(signal?: AbortSignal, said?: (id: string, notes: MrNote[]) => void): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }>;
+  open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }>;
   detail(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }>;
-  diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]>;
+  /** the change file by file; `of`: only these files are needed (Azure DevOps gives no diff: each file is read) */
+  diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal, of?: string[]): Promise<MrFileDiff[]>;
   project(projectId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }>;
   discussions(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MrDiscussion[]>;
-  commentOnLine(projectId: number | string, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }>;
+  commentOnLine(projectId: number | string, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number; text?: string }, signal?: AbortSignal): Promise<{ id: string }>;
   comment(projectId: number | string, iid: number, body: string, signal?: AbortSignal): Promise<{ id: string }>;
   reply(projectId: number | string, iid: number, discussionId: string, body: string, signal?: AbortSignal): Promise<{ id: number }>;
   resolve(projectId: number | string, iid: number, discussionId: string, signal?: AbortSignal): Promise<void>;
@@ -64,12 +65,53 @@ export function repoPathOf(kind: GitKind, url: string, base?: string): { base: s
   return projectOf(url, base);
 }
 
+/** An address of the server in the one form they are compared in (see azureWeb). */
+export const webOf = (kind: GitKind, url: string): string => (kind === 'azure' ? azureWeb(url) : url);
+
+/**
+ * Is a repository on the server of the settings? On Azure DevOps each collection (an organization) is a server of its own:
+ * another one has other projects of the same names.
+ */
+export function sameServer(kind: GitKind, url: string, server: string): boolean {
+  try {
+    if (kind === 'azure') azureRepoOf(url, server);
+  } catch {
+    return false;
+  }
+  return onServer(webOf(kind, url), webOf(kind, server));
+}
+
+/**
+ * Do the credentials of the settings go to a repository's server? They do to their host, whatever collection of it the
+ * repository is in: an account is one of the whole server. (dev.azure.com is no server: an organization there is one.)
+ */
+export function signsInTo(kind: GitKind, url: string, server: string): boolean {
+  const [a, b] = [url, server].map((u) => /^https?:\/\/(?:[^@/]*@)?(dev\.azure\.com\/[^/]+)/i.exec(webOf(kind, u))?.[1]!.toLowerCase() ?? remoteHost(u));
+  return a === b;
+}
+
+/** The server of a repository as it is named to a person: its host – on Azure DevOps with the collection. */
+export function serverName(kind: GitKind, url: string): string {
+  try {
+    if (kind === 'azure') return azureRepoOf(url).collection.replace(/^https?:\/\//i, '');
+  } catch {
+    /* no address of Azure DevOps */
+  }
+  return remoteHost(url);
+}
+
 export function mrApi(kind: GitKind, cfg: GitLabConfig, doFetch: typeof fetch = fetch): MrApi {
   return kind === 'azure' ? new AzureDevOps(cfg, doFetch) : new GitLabMrs(cfg, doFetch);
 }
 
 export function ciApi(kind: GitKind, repoUrl: string, cfg: GitLabConfig, doFetch: typeof fetch = fetch): CiApi {
-  return kind === 'azure' ? new AzureCi(repoUrl, cfg, doFetch) : new GitLabCi(repoUrl, cfg, doFetch);
+  if (kind !== 'azure') return new GitLabCi(repoUrl, cfg, doFetch);
+  try {
+    return new AzureCi(repoUrl, cfg, doFetch);
+  } catch (e) {
+    // (another collection is in the settings now: it stays so)
+    throw new CiUnavailable((e as Error).message);
+  }
 }
 
 /** Push the branch and open (or find) its merge request – a pull request on Azure DevOps. */

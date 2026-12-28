@@ -425,16 +425,19 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(await rt.prompt(sid, text, undefined, undefined, 'Only a plan [[file:0123456789ab a.txt]]'), 'end_turn');
     assert.deepEqual(said(), ['I look at it.', '## Objective of the class: it adds.'], 'known by its mark, not by its words');
     assert.equal(shortened(), 1);
-    const first = { sent: text, words: 'Only a plan (attached: a.txt)' };
+    const first = { sent: text, words: 'Only a plan [attached: a.txt, not there any more]' };
     assert.deepEqual(asked, [first], 'what the person asked is given to the model again');
-    // … also in the turns after it: alone, or beside what holds from before (an issue, a note on it)
+    // … also in the turns after it, beside what is asked then: "go on" says nothing alone
     rt.opts.askPermission = async () => 'allow';
     await rt.prompt(sid, 'messages []', undefined, undefined, undefined, true);
     assert.deepEqual(rt.askedIn(sid), [first]);
     await rt.prompt(sid, 'messages [ ]', undefined, undefined, 'A note.', true);
     assert.deepEqual(rt.askedIn(sid), [first, { sent: 'messages [ ]', words: 'A note.' }]);
-    await rt.prompt(sid, 'messages []', undefined, undefined, 'Do it.');
-    assert.deepEqual(rt.askedIn(sid), [{ sent: 'messages []', words: 'Do it.' }]);
+    await rt.prompt(sid, 'messages []', undefined, undefined, 'Go on.');
+    assert.deepEqual(rt.askedIn(sid), [{ ...first, over: true }, { sent: 'messages [ ]', words: 'A note.', over: true }, { sent: 'messages []', words: 'Go on.' }], 'a new message: what was asked before is over');
+    (rt as unknown as { commands: Set<string> }).commands.add('compact');
+    await rt.prompt(sid, '/compact', undefined, undefined, '/compact');
+    assert.equal(rt.askedIn(sid)!.length, 3, 'to shorten it by hand asks for nothing');
   });
 
   it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {

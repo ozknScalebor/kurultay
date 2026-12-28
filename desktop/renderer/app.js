@@ -1387,8 +1387,10 @@ async function openFolder() {
 
 // ---------- work log ----------
 
+/** the two lines above the first @@ of a diff name its file; any other one that begins with --- or +++ is a line of code (`-- a comment` that was taken out) */
+const namesFile = (logs, i) => (logs[i].startsWith('---') ? !!logs[i + 1]?.startsWith('+++') && !!logs[i + 2]?.startsWith('@@') : logs[i].startsWith('+++') && !!logs[i - 1]?.startsWith('---') && !!logs[i + 1]?.startsWith('@@'));
+const changesOf = (logs) => logs.filter((_, i) => !namesFile(logs, i));
 function lineClass(l) {
-  if (l.startsWith('+++') || l.startsWith('---')) return 'ln';
   if (l.startsWith('+')) return 'ln add';
   if (l.startsWith('-')) return 'ln del';
   if (l.startsWith('$ ')) return 'ln cmd';
@@ -1402,10 +1404,12 @@ function lineClass(l) {
  */
 function logLines(l) {
   const file = /[\w./\\-]+\.[A-Za-z0-9]+\b/.exec(l.what ?? '')?.[0];
-  const lang = file && l.logs.some((g) => g.startsWith('@@')) ? langOfPath(file) : '';
-  return l.logs.map((g) => {
-    const cls = lineClass(g);
-    if (lang && /^[+\- ]/.test(g) && !/^(\+\+\+|---)/.test(g)) return h('div', { class: `${cls} code` }, h('span', { class: 'dm' }, g.slice(0, 1)), tokensEl(highlight(g.slice(1), lang)));
+  const diff = l.logs.some((g) => g.startsWith('@@'));
+  const lang = file && diff ? langOfPath(file) : '';
+  return l.logs.map((g, i) => {
+    const head = diff ? namesFile(l.logs, i) : /^(\+\+\+|---)/.test(g);
+    const cls = head ? 'ln' : lineClass(g);
+    if (lang && !head && /^[+\- ]/.test(g)) return h('div', { class: `${cls} code` }, h('span', { class: 'dm' }, g.slice(0, 1)), tokensEl(highlight(g.slice(1), lang)));
     return h('div', { class: cls }, /^https?:\/\/\S+$/.test(g) ? h('a', { href: g }, g) : g);
   });
 }
@@ -2307,7 +2311,7 @@ function flowLog(opts = {}) {
     const shown = openStep.has(key);
     const had = drawn.get(l);
     if (had?.key === key && had.shown === shown) return had.node;
-    const diff = /^(edit|write)$/.test(l.k) ? l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)) : [];
+    const diff = /^(edit|write)$/.test(l.k) ? changesOf(l.logs) : [];
     const plus = diff.filter((g) => g.startsWith('+')).length;
     const minus = diff.filter((g) => g.startsWith('-')).length;
     const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
@@ -2347,7 +2351,7 @@ function flowLog(opts = {}) {
     if (had && had.size === last.size && sameList(had.shown, shown)) return had.node;
     const node = h('div', { class: 'fedits' },
       last.size > shown.length ? h('button', { class: 'linkbtn', type: 'button', onclick: () => opts.viewDiff?.() }, `${last.size - shown.length} more file${last.size - shown.length === 1 ? '' : 's'} – View diff`) : null,
-      shown.map((l) => editCard(l, l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)))));
+      shown.map((l) => editCard(l, changesOf(l.logs))));
     foldedOf.set(st.id, { size: last.size, shown, node });
     return node;
   }
@@ -2938,6 +2942,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     return el;
   }
 
+  // (a merge request's fixes, and a Jira issue but for In project, are worked on in a work tree: the person's folder is as it was)
+  const placeOf = () => (data?.tree ? 'in the work tree' : 'in your folder');
   /** the last turn whose changes are still in the folder can be discarded – when nothing is working */
   // (while a stopped turn is still compared with the folder, no earlier one goes: it would be counted as that turn's change)
   const comparing = () => !!data?.turns?.some((t) => t.result?.comparing);
@@ -2951,8 +2957,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const added = files.reduce((a, f) => a + f.added, 0);
     const removed = files.reduce((a, f) => a + f.removed, 0);
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
-    // (a merge request's fixes are made in a work tree: the person's folder is as it was)
-    const place = opts.fix ? 'in the work tree' : 'in your folder';
+    const place = placeOf();
     // (a diff that cannot be read says why – it did nothing)
     const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
@@ -3232,7 +3237,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
-        earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still in your folder from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
+        earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still ${placeOf()} from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       // (a new session: New session on top of the sidebar; deleting one: its bin in the sidebar; the full log: under
@@ -3630,7 +3635,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
     if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify([data.pending, !data.running]), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
       ...data.pending.map((p) => saidEl(p, 'bubble md')),
-      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : 'Sent when its work tree is ready' }, 'Waiting'))));
+      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : `Sent when ${data.tree ? 'its work tree' : 'your folder'} is ready` }, 'Waiting'))));
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();

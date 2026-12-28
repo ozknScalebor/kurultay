@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.6.4
+
+- **The agent keeps your order when its conversation is shortened.** A conversation that became too long for the model's window went on with the model's own summary alone. A small model left out what you had asked: the agent asked what it was to do, and the turn ended as if the work were done. Each summary ends with what you asked now, word for word, and with where an attached file is. What you asked before that is told as over: the agent goes back to it when you say "go on", and does not carry out by itself what it had done already or what you had stopped. It is told how far it had read a large file.
+- **A suggested fix that breaks a line below it is not offered.** The code of a fix takes the place of one line. One that changed only the head of a method, while a line further down still used what it no longer takes, was offered and broke the file. The reviewer is told which line needs it and gives the fix again, or none. The same holds for two fixes that only work together, as a name changed in two comments.
+- **A review does not ask twice.** A question that you had answered on the merge request came back in the next review, a few lines away in other words. What the second look is not sure of is no new question where the same method was asked about already; it is listed under the draft with the reason.
+- The *Review* list says how many comments a merge request has, also right after they were written. gitlab.com's own number can stay behind for a quarter of an hour.
+- The work log shows an edit of the first agent at the lines of the file; it counted from the piece that was replaced.
+- A Jira issue that is worked on in a work tree said "Changed in your folder". It says "in the work tree".
+- Jira works and reviews of a GitLab project with large files (Git LFS) failed when Kurultay made its copy of it: the server refused to be signed in to twice.
+- **Azure DevOps: what was found on GitLab, looked for there too.**
+  - *Apply* on a suggested fix put it beside the old line, which stayed; it takes the line's place now. A comment is made on the commit that was reviewed, also when the author pushed meanwhile.
+  - *Mine* and *For me* were empty when your account has a domain (`COMPANY\you`). The list also comes when one project cannot be read, and says which; it knows collections of more than 500 projects, and opens sooner.
+  - A comment that was closed as *Won't fix* or *By design* is not given again by the next review.
+  - Review reads a pull request of a fork that has conflicts, shows a comment on several lines with all of them, and names the persons in a comment.
+  - The work tree of an issue stayed after its pull request was completed when somebody else had pushed to it; it goes now.
+  - *Push*, *Create pull request* and *Fix with AI* sign in on a server with Windows sign-in, in each of its collections; only the issues did. A push that a branch policy refused says the reason.
+  - Two repositories with long names, or with letters like ş and ğ in them, could share one copy, and the work of one was pushed to the other. Each has its own.
+  - A repository of another organization or collection on the same host is not taken for the one with the same name in yours. The older addresses (`you.visualstudio.com`, `vs-ssh.visualstudio.com`) and an SSH alias are known as the same server.
+
 ## v0.6.3
 
 - **Settings has no Save button any more.** What you change is saved when you leave its field, a switch or a choice at once – also an address and a token. Under each address stands whether it is connected, or why not, so a typing mistake is seen where it was made. A value that cannot be stored says why under its field.

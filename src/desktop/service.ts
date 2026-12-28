@@ -9,11 +9,11 @@ import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/check
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
-import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from '../integrations/git-host.js';
+import { hostName, mrApi, openRequest, repoPathOf, requestName, sameServer, serverName, serverOf, signsInTo, webOf } from '../integrations/git-host.js';
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, goalText, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -53,7 +53,7 @@ import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRu
 import { reviewFlow, type Talk } from './review-flow.js';
 import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
-import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
+import { mainRemote, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
@@ -746,11 +746,11 @@ function isInside(p: string, dir: string): boolean {
   return r === '' || (!!r && !r.startsWith('..') && !isAbsolute(r));
 }
 
-/** The git server's credentials from the settings (GitLab's or Azure DevOps'), for a remote on its host over HTTPS. */
+/** The git server's credentials from the settings (GitLab's or Azure DevOps'), for a remote on that server over HTTPS. */
 function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
   const { kind, cfg: g } = activeGit(cfg);
   const server = serverOf(kind, g);
-  if (!server || remoteKind(url) !== 'https' || remoteHost(server) !== remoteHost(url)) return undefined;
+  if (!server || remoteKind(url) !== 'https' || !signsInTo(kind, url, server)) return undefined;
   const pass = g.password ?? g.token;
   return pass ? { user: g.username ?? (g.token ? 'oauth2' : undefined), pass } : undefined;
 }
@@ -1976,6 +1976,11 @@ export class DesktopService extends EventEmitter {
     return this.running.get(id)?.log ?? this.autoTurns.get(id);
   }
 
+  /** where what a session changes is: in a work tree of Kurultay's own (a Jira issue, Fix with AI), or in the person's folder */
+  private inTree(s: SessionData): boolean {
+    return !!s.mr || (!!s.jira && isIssueTree(s.project, s.jira.key));
+  }
+
   /** what the window shows of a session beside its turns */
   private sessionHead(s: SessionData) {
     const live = this.liveLog(s.id);
@@ -1989,7 +1994,7 @@ export class DesktopService extends EventEmitter {
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
     const stopping = own ? own.ctl.signal.aborted : this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
-    return { ...head, ...(local ? { local } : {}), running: !!live, ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
+    return { ...head, ...(local ? { local } : {}), running: !!live, ...(this.inTree(s) ? { tree: true } : {}), ...(own ? { doing: own.ready ? 'Handing it on' : this.inTree(s) ? 'Getting the work tree ready' : 'Getting your folder ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -2870,7 +2875,9 @@ export class DesktopService extends EventEmitter {
     const server = serverOf(kind, cfg);
     // (an issue's repository was named for it: GitLab opens the merge request from the push there)
     if (!server) return issue ? undefined : `Set the git server in Settings › Git to open a ${requestName(kind)} from here.`;
-    return onServer(url, server) ? undefined : `This repository is on ${remoteHost(url)}, not on the server of Settings › Git (${remoteHost(server)}): open its ${requestName(kind)} there.`;
+    if (sameServer(kind, url, server)) return undefined;
+    const ours = kind === 'azure' ? webOf(kind, server).replace(/^https?:\/\//i, '') : remoteHost(server);
+    return `This repository is on ${serverName(kind, url)}, not on the server of Settings › Git (${ours}): open its ${requestName(kind)} there.`;
   }
 
   /** the work of a folder, for an action on it */
@@ -3641,6 +3648,7 @@ export class DesktopService extends EventEmitter {
     const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     const root = s.project;
+    const where = this.inTree(s) ? 'the work tree' : 'your folder';
     let h: RunHandle | undefined;
     let sid: string | undefined;
     let onEvent: ((sessionId: string, e: AgentEvent) => void) | undefined;
@@ -3775,7 +3783,7 @@ export class DesktopService extends EventEmitter {
       const again = !!sid && !h.rt.has(sid);
       if (sid && again) {
         const over = this.talkOf(s);
-        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp)).catch((e: unknown) => {
+        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp, s.turns.flatMap((x) => [x.text, ...(x.answered ?? [])]).map(withWords))).catch((e: unknown) => {
           if (ctl.signal.aborted) throw e;
           log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;
@@ -3913,7 +3921,8 @@ export class DesktopService extends EventEmitter {
       let stop: string;
       try {
         carried = s.notes?.length ?? 0;
-        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), t.text);
+        // (a note holds as long as the message does: that the work of an earlier one was discarded)
+        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), [...notes, asked].join('\n\n'));
       } finally {
         h.rt.readOnly.delete(sid);
       }
@@ -3944,7 +3953,7 @@ export class DesktopService extends EventEmitter {
       const stopped = stop === 'cancelled' || ctl.signal.aborted;
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
-        log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
+        log.step('change', `${plural(files.length, 'file')} changed in ${where} – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
       }
       if (stopped) {
         log.step('warn', errorMessage(ctl.signal.reason ?? new Error('stopped by you')));
@@ -3972,7 +3981,7 @@ export class DesktopService extends EventEmitter {
       } else {
         log.finish('done');
         s.status = 'done';
-        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
+        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in ${where}` });
       }
     } catch (e) {
       const stopped = ctl.signal.aborted;
@@ -3986,7 +3995,7 @@ export class DesktopService extends EventEmitter {
         const files = await compare().catch(() => [] as FileChange[]);
         if (files.length) {
           t.result = { ...t.result, files, applied: true, diffPath: join(t.work!, 'changes.diff') };
-          log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
+          log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in ${where}; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
         }
       }
       s.status = stopped ? 'stopped' : 'failed';
@@ -4856,7 +4865,7 @@ export class DesktopService extends EventEmitter {
           const repo = repoFor(i, cfg.jira!.repos, undefined, cfg.jira!.mention ?? '@kurultay');
           if (repo) {
             try {
-              mkdirSync(join(projectFolder(repo), 'skills'), { recursive: true });
+              mkdirSync(join(projectFolder(repo, undefined, activeGit(cfg).cfg), 'skills'), { recursive: true });
             } catch {
               /* best effort */
             }
@@ -4902,7 +4911,7 @@ export class DesktopService extends EventEmitter {
     if (man) {
       // Manual: the agent works now, or it is your turn in the conversation (also when its last turn failed – it says why)
       const sess = man.manual ? this.sessions.get(man.manual.session) : undefined;
-      if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : 'getting its work tree ready', last: 'now' };
+      if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : src?.kind === 'local' && src.inPlace ? 'getting your folder ready' : 'getting its work tree ready', last: 'now' };
       const last = sess.turns.at(-1)?.result;
       const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent; Commit, Push and Finish are in its Git tab';
       return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt), at: sess.updatedAt };
@@ -5178,8 +5187,8 @@ export class DesktopService extends EventEmitter {
     if (head === m.sha) return undefined;
     if (!m.sha) return 'the server did not say which commit was merged';
     const known = async () => (await tree.git(['cat-file', '-e', `${m.sha}^{commit}`], { allowFail: true })).code === 0;
-    // what was merged is fetched when it is not here (someone else pushed to the branch, say)
-    if (!(await known())) await tree.git(['fetch', '--quiet', await tree.remote(), headRef], { allowFail: true, timeoutMs: 120_000 });
+    // what was merged is fetched when it is not here (someone else pushed to the branch, say); the ref may be gone with the merge
+    for (const what of [headRef, m.sha]) if (!(await known())) await tree.git(['fetch', '--quiet', await tree.remote(), what], { allowFail: true, timeoutMs: 120_000 });
     if (!(await known())) return `the merged commit ${m.sha.slice(0, 8)} could not be fetched to compare`;
     return (await tree.git(['merge-base', '--is-ancestor', head, m.sha], { allowFail: true })).code === 0 ? undefined : `it has commits that are not in the merged ${requestName(activeGit(this.userConfig()).kind)} (${head.slice(0, 8)})`;
   }
@@ -6714,7 +6723,7 @@ export class DesktopService extends EventEmitter {
         }
         const p = repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg) : undefined;
         if (!p) return undefined;
-        const project = projectFolder(repo!);
+        const project = projectFolder(repo!, undefined, activeGit(cfg).cfg);
         const has = (f: string) => (existsSync(f) ? f : undefined);
         // the clone and the project folder go only when no other issue has a work tree in the clone
         const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== safe(key)).length : 0;
@@ -6729,7 +6738,7 @@ export class DesktopService extends EventEmitter {
       details: [
         { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${theirs?.into ?? goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
-        { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
+        { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo, undefined, activeGit(cfg).cfg) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)
         { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : theirs ? `${theirs.label} is open – updated after build & tests` : 'after build & tests' },
@@ -6774,7 +6783,7 @@ export class DesktopService extends EventEmitter {
     const issue = this.jiraIssues.find((i) => i.key === key);
     const repo = src?.kind === 'git' ? (typeof src.repo === 'string' ? src.repo.trim() : '') : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
     if (!repo) return undefined;
-    const state = projectFolder(repo);
+    const state = projectFolder(repo, undefined, activeGit(cfg).cfg);
     return { root: issueWorkPaths(repo, key, activeGit(cfg).cfg).clone, state, name: basename(state) };
   }
 

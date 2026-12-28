@@ -331,6 +331,7 @@ export class AgentHost {
     });
     slot.rt = rt;
     g.setAsked(key, (session) => rt.askedIn(session));
+    g.setTurns(key, () => rt.running());
     if (asks) g.setTools(key, [...(o.tools ?? []), rt.askPersonTool()]);
     rt.on('exit', () => g.revokeKey(key));
     try {

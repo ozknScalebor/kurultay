@@ -144,6 +144,7 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       await until(async () => (await kit.session(svc, r.session)).turns.length === 2, 60_000, 'the second turn');
       const s2 = await kit.ended(svc, r.session);
       assert.equal(s2.turns[1].result?.status, 'done', JSON.stringify(s2.turns[1].result));
+      assert.match(JSON.stringify(s2.turns[1].log), /1 file changed in the work tree/);
       const who = { project: s.project, session: r.session };
       const files = (await call<{ files: Array<{ path: string }> }>('git.status', who)).files.map((f) => f.path);
       assert.deepEqual(files, ['src/math.js'], 'nothing of the file in the work tree');

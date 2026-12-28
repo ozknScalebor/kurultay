@@ -16,6 +16,7 @@ import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
 import { LlmGateway } from '../../src/agents/gateway.js';
 import { kurultayMcpServer } from '../../src/agents/host.js';
+import { WorkLog } from '../../src/desktop/worklog.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
 import { caps, config, routerFor } from '../helpers.js';
@@ -190,6 +191,21 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.deepEqual(asked.map((a) => `${a.step.kind}: ${a.step.title}`), [], 'an edit in the folder is not asked under "ask before commands"');
     });
 
+    it('an edit in the middle of a file: the work log shows it at the file\'s own lines', async () => {
+      const target = join(work, 'long.txt');
+      // (indented, as nearly all code is: OpenCode takes what its patch's lines have in front in common off them)
+      writeFileSync(target, Array.from({ length: 40 }, (_, i) => (i % 10 === 8 ? '    the same\n' : `    line ${i + 1}\n`)).join(''));
+      const call = (name: string, args: Record<string, string>) => turn(`CALL_TOOL ${name} ${JSON.stringify(args)}`);
+      const names = id === 'qwen' ? { read: 'read_file', path: 'file_path', old: 'old_string', new: 'new_string' } : { read: 'read', path: 'filePath', old: 'oldString', new: 'newString' };
+      await call(names.read, { [names.path]: target });
+      const log = new WorkLog('session');
+      for (const e of (await call('edit', { [names.path]: target, [names.old]: '    the same\n    line 30\n    line 31', [names.new]: '    the same\n    line thirty\n    and a half\n    line 31' })).evs) log.onAgentEvent(e, spec.title, work);
+      assert.match(readFileSync(target, 'utf8'), / {4}line thirty\n {4}and a half\n {4}line 31\n/);
+      const edits = log.snapshot().stages.flatMap((s) => s.lines).filter((l) => l.k === 'edit');
+      assert.deepEqual(edits.map((l) => [l.what, l.logs]), [['editing long.txt', ['--- a/long.txt', '+++ b/long.txt', '@@ -30,1 +30,2 @@', '-    line 30', '+    line thirty', '+    and a half']]]);
+      rmSync(target);
+    });
+
     it('writes a skill into Kurultay\'s skills of the project, outside the project, without asking; elsewhere outside: asked', async () => {
       const skills = join(base, 'kurultay-state', 'skills');
       mkdirSync(skills, { recursive: true });
@@ -291,6 +307,17 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         assert.equal(x.said, 'DONE', 'what the sub-agent says is the agent\'s to use, not a part of the answer');
         assert.ok(x.steps.some((s) => s.kind === 'execute' && s.status === 'completed'), `its step is shown: ${tell(x)}`);
         assert.deepEqual(x.steps.filter((s) => s.status !== 'completed' && s.status !== 'failed'), [], 'no step stays open');
+      });
+
+      it('an edit one makes in the middle of a file is shown at the file\'s own lines, too', { skip: id === 'opencode' ? false : 'its edits come with the whole file' }, async () => {
+        const target = join(work, 'long.txt');
+        writeFileSync(target, Array.from({ length: 40 }, (_, i) => `    line ${i + 1}\n`).join(''));
+        const x = await run('ask-commands', `CALL_TOOL edit ${JSON.stringify({ filePath: target, oldString: '    line 30', newString: '    line thirty' })}`);
+        assert.match(readFileSync(target, 'utf8'), /line thirty/, tell(x));
+        const log = new WorkLog('session');
+        for (const e of x.evs) log.onAgentEvent(e, spec.title, work);
+        assert.deepEqual(log.snapshot().stages.flatMap((s) => s.lines).filter((l) => l.k === 'edit').map((l) => l.logs.slice(2)), [['@@ -30,1 +30,1 @@', '-    line 30', '+    line thirty']]);
+        rmSync(target);
       });
 
       it('one the model wants in the background still ends before the turn does, whatever is asked before', async () => {

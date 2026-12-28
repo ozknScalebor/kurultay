@@ -159,9 +159,10 @@ describe('what a model without an agent is told (Ask)', () => {
 describe('an agent reads what was attached without asking', () => {
   const FAKE = fileURLToPath(new URL('../fake-acp-agent.js', import.meta.url));
   const spec: AgentSpec = { id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, bin: () => FAKE, modelValue: (id) => id, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
+  const runtime = (o: Partial<ConstructorParameters<typeof AgentRuntime>[0]> = {}) => new AgentRuntime({ agent: 'opencode', spec, cwd: dir, clientVersion: 't', installDir: '', home: dir, baseUrl: '', apiKey: '', models: [], fenceEnv: {}, permissions: 'ask-all', ...o });
   const run = async (o: { files?: string[]; policy?: 'ask-all' | 'read-only'; unattended?: boolean; mayRead?: string[] }, step: (inside: string) => { report?: Record<string, unknown>; call: Record<string, unknown> }, inside: string) => {
     let asked = 0;
-    const rt = new AgentRuntime({ agent: 'opencode', spec, cwd: dir, clientVersion: 't', installDir: '', home: dir, baseUrl: '', apiKey: '', models: [], fenceEnv: {}, permissions: o.policy ?? 'ask-all', ...(o.unattended ? { unattendedRoot: dir, unattended: true } : {}), askPermission: async () => { asked++; return 'reject'; } });
+    const rt = runtime({ permissions: o.policy ?? 'ask-all', ...(o.unattended ? { unattendedRoot: dir, unattended: true } : {}), askPermission: async () => { asked++; return 'reject'; } });
     try {
       await rt.start();
       const { sessionId } = await rt.newSession(dir);
@@ -189,6 +190,20 @@ describe('an agent reads what was attached without asking', () => {
     assert.deepEqual(await run({ mayRead: [`eski ${markOf(a)}`] }, read, mine), { said: 'chose:yes', asked: 0, had: false });
     for (const [o, p] of [[{}, mine], [{ files: [markOf(a)] }, pathIn(other)], [{ files: [markOf(a)] }, join(pathIn(a, ''), '..', other.id, 'meta.json')], [{ files: [markOf(a)] }, join(dir, 'home', 'settings.json')]] as const) {
       assert.deepEqual((await run(o as { files?: string[] }, read, p)).asked, 1, p);
+    }
+  });
+
+  it('its text is gone once the conversation was shortened: what was asked is told again with the place of the file', async () => {
+    const a = await add('gorev.txt', 'List the init functions.');
+    const rt = runtime();
+    try {
+      await rt.start();
+      await rt.loadSession('s-1', dir);
+      const words = `Bu dosyadaki işi yap ${markOf(a)}`;
+      await rt.prompt('s-1', words, undefined, undefined, words);
+      assert.equal(rt.askedIn('s-1')!.at(-1)!.words, `Bu dosyadaki işi yap [attached: gorev.txt – ${pathIn(a, a.text!.file)}]`);
+    } finally {
+      await rt.close();
     }
   });
 

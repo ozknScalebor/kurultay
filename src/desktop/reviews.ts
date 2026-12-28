@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { fixFor, sameLine, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
-import { GitRepo, repoSlug } from '../integrations/gitlab.js';
+import { cloneFolder, GitRepo } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
 import { saysDone } from '../integrations/jira-worker.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, ownHunks, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
+import { anchor, carried, changedRanges, excerpt, hunkExcerpt, ownHunks, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
@@ -17,8 +17,8 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
-import { saidThere } from './review-flow.js';
-import { judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { saidThere, type Said } from './review-flow.js';
+import { fileText, goWith, judge, refit, repeated, rulesBudget, sameComment, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -179,6 +179,11 @@ const LATE_MS = 20_000;
 const SIDE_MS = 30_000;
 /** a server that did not say what was reviewed is not asked for that again before this */
 const ASK_AGAIN_MS = 5 * 60_000;
+/** … and of so many the comments are read with every list, where the server gives no number of them */
+const NEWEST = 80;
+
+/** the same person: by the id where both answers have one (Azure DevOps names a user with the domain or without), else by the name */
+const isUser = (me: MrUser, u: Pick<MrUser, 'username' | 'id'>): boolean => (me.id && u.id ? me.id === u.id : !!me.username && me.username.toLowerCase() === u.username.toLowerCase());
 /** a server that does not name the head Kurultay pushed to a merge request after this long will not any more */
 const PUSHED_MS = 10 * 60_000;
 /** why the work ends when the app does */
@@ -279,8 +284,11 @@ function reviewedLast(notes: MrNote[]): string | undefined {
   return undefined;
 }
 
-/** Somebody resolved it, or Kurultay answered that it was done: it says nothing of the code as it is now. (Azure DevOps has a comment on no line closed from its beginning.) */
-const settled = (d: MrDiscussion): boolean => (d.resolved && !!d.path) || saysDone(d.notes.at(-1));
+/**
+ * Somebody resolved it, or Kurultay answered that it was done: it says nothing of the code as it is now. (Azure DevOps
+ * has a comment on no line closed from its beginning, and one that was refused, too: that is an answer.)
+ */
+const settled = (d: MrDiscussion): boolean => (d.resolved && !!d.path && !d.refused) || saysDone(d.notes.at(-1));
 
 /** A finding as the comment that goes to the server: severity, text, the suggestion as the server's own block (one click applies it), the mark. */
 export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion' | 'unsure'>, language: string, where?: string, kind: GitKind = 'gitlab'): string {
@@ -296,6 +304,15 @@ export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion' 
 
 /** … and what it says, without what commentBody puts around it */
 const plainBody = (note: string): string => (!note.includes(REVIEW_MARK) ? note : note.replace(/^(?:`[^`\n]+` – )?\*\*[^*\n]+:\*\* /, '').replace(/\s*<sub>[^<]*<\/sub>\s*$/, '').replace(/\n\n(```|~~~)suggestion[^\n]*\n[^]*\n\1$/, '')).trim();
+
+/** What came of a comment: what was answered last (the last two: a "Thanks!" says nothing), and of one of Kurultay whether it asked there, or was answered – nothing was changed for that. */
+function talkOf(d: MrDiscussion): Pick<Said, 'asked' | 'answer'> {
+  const [first, ...answers] = d.notes;
+  if (!first) return {};
+  const answer = [...answers.slice(-2).map((n) => n.body.replace(/\s*<sub>[^<]*<\/sub>\s*$/, '').trim()), d.refused].filter(Boolean).join(' – ');
+  const asks = Object.values(WORDS).some((w) => first.body.replace(/^`[^`\n]+` – /, '').startsWith(`**${w.question}:**`));
+  return { ...(first.body.includes(REVIEW_MARK) && (asks || answer) && !answers.some(saysDone) ? { asked: true } : {}), ...(answer ? { answer } : {}) };
+}
 
 /** The note that closes a review on the merge request. */
 export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'languages' | 'skills' | 'sha' | 'since' | 'model' | 'gaps'>, language: string): string {
@@ -386,11 +403,11 @@ export class Reviews {
    * server's page shows them. For a comment made on an earlier commit: the change as it was then.
    * Nothing when the server does not give the change (the comment is shown without its lines).
    */
-  private async commented(c: MrApi, projectId: number | string, iid: number, d: MrDiscussion, at: string | undefined, head: string, signal?: AbortSignal): Promise<HunkLine[]> {
-    const key = `${projectId}!${iid}@${at ?? head}`;
+  private async commented(c: MrApi, projectId: number | string, iid: number, d: MrDiscussion, at: string | undefined, head: string, of: string[]): Promise<HunkLine[]> {
+    const key = `${projectId}!${iid}@${at ?? head}${this.kind() === 'azure' ? ` ${of.join(' ')}` : ''}`;
     let files = this.changes.get(key);
     if (!files) {
-      files = c.diffs(projectId, iid, at, signal);
+      files = c.diffs(projectId, iid, at, undefined, of);
       this.changes.set(key, files);
       // a failed read is not kept: the next look tries again
       files.catch(() => this.changes.delete(key));
@@ -398,7 +415,7 @@ export class Reviews {
     }
     try {
       const file = (await files).find((f) => (d.line !== undefined ? f.path === d.path : f.oldPath === d.path || f.path === d.path));
-      return file ? hunkExcerpt(file.diff, { line: d.line, oldLine: d.line === undefined ? d.oldLine : undefined }) : [];
+      return file ? hunkExcerpt(file.diff, { line: d.line, oldLine: d.line === undefined ? d.oldLine : undefined }, Math.max(5, Math.min(60, (d.line ?? d.oldLine)! - (d.from ?? Infinity)))) : [];
     } catch {
       return [];
     }
@@ -462,12 +479,15 @@ export class Reviews {
     // (Kurultay's own record of it is gone, or a later review is from another computer: its closing note says the commit)
     const of = [last?.sha, this.onServer.get(mr.id)?.sha].filter((s) => !!s) as string[];
     if (head && of.length && !of.some((s) => head.startsWith(s))) return 'changed';
-    if (mr.userNotes > 0 || last) return 'reviewed';
+    if (this.comments(mr) > 0 || last) return 'reviewed';
     return 'unreviewed';
   }
 
-  /** the commit Kurultay's last review on the server is of, by merge request, and how many comments there were then: kept, so a new start asks only for what changed */
-  private readonly onServer = new Map(Object.entries(readJson<Record<string, { notes: number; sha?: string }>>(this.onServerFile()) ?? {}));
+  /**
+   * What the comments of a merge request said when they were read last: the commit Kurultay's last review is of, and how
+   * many there were (`read`), and the number the server's list gave then (`notes`; Azure DevOps gives none). Kept, so a new start asks only for what changed.
+   */
+  private readonly onServer = new Map(Object.entries(readJson<Record<string, { notes?: number; read?: number; sha?: string }>>(this.onServerFile()) ?? {}));
   private asking?: Promise<void>;
   private askAfter = 0;
   /** those it did not answer for: asked last, they do not hold the others back */
@@ -477,41 +497,82 @@ export class Reviews {
     return join(reviewsDir(), 'on-server.json');
   }
 
-  private heard(id: string, notes: MrNote[], count = notes.length): void {
+  /** the reads whose comments were counted last, by their number, and when */
+  private readonly counted = new Map<string, { n: number; at: number }>();
+
+  /**
+   * The comments of a merge request were read, by the read `n` (`listed`: the number the server's list gives). One that
+   * began before a newer one, or before something was written there, says nothing any more.
+   */
+  private heard(n: number, id: string, notes: MrNote[], listed: number | undefined): void {
+    if (n <= Math.max(this.forgotten.get(id) ?? 0, this.counted.get(id)?.n ?? 0)) return;
+    this.counted.set(id, { n, at: Date.now() });
     const sha = reviewedLast(notes);
-    this.onServer.set(id, { notes: count, ...(sha ? { sha } : {}) });
+    this.count(id, { ...(listed !== undefined ? { notes: listed } : {}), read: notes.length, ...(sha ? { sha } : {}) });
+  }
+
+  private count(id: string, is: { notes?: number; read: number; sha?: string }): void {
+    const mr = this.mrOf(id);
+    const was = mr && this.comments(mr);
+    this.onServer.set(id, is);
+    if (mr && this.comments(mr) !== was) this.deps.changed('reviews', id);
+  }
+
+  private keepCounts(): void {
+    const now = Object.fromEntries(this.onServer);
+    if (!this.closing && JSON.stringify(now) !== JSON.stringify(readJson(this.onServerFile()) ?? {})) writeJson(this.onServerFile(), now);
   }
 
   /**
-   * The merge requests with comments whose head Kurultay knows no review of: their comments are read once, in the
-   * background. The first one the server does not answer for (it has a limit, it fails) ends that for a while.
-   * `complete`: the list has them all, the others are not open any more.
+   * How many comments a merge request has: as many as were read, until the server's list gives another number than it
+   * did then. (gitlab.com's own number stays behind what was written, for a quarter of an hour and more.) What was read
+   * is out of date for good then, also when the server's number comes back to it (`load`).
    */
-  private askServer(items: MergeRequestInfo[], complete: boolean): void {
-    this.asking ??= (async () => {
+  private comments(mr: MergeRequestInfo): number {
+    const had = this.onServer.get(mr.id);
+    return had?.read !== undefined && had.notes === mr.userNotes ? had.read : mr.userNotes ?? 0;
+  }
+
+  /**
+   * The comments that have to be read, in the background: where Kurultay knows no review of the head, once; where they
+   * were read and the server's number moved since; and where it does not agree with what was read (it is behind, or
+   * comments were deleted), every few minutes. A server that gives no number with its list (Azure DevOps) is asked for
+   * the newest with every list, for the others once. The first merge request the server does not answer for (it has a
+   * limit, it fails) ends that for a while. `complete`: the list has them all, the others are not open any more.
+   */
+  private askServer(items: MergeRequestInfo[], complete: boolean): Promise<void> {
+    return this.asking ??= (async () => {
       const c = this.client();
       const open = new Set(items.map((m) => m.id));
       if (complete) for (const id of this.onServer.keys()) if (!open.has(id)) this.onServer.delete(id);
-      const due = items
-        .filter((m) => m.userNotes > 0 && this.onServer.get(m.id)?.notes !== m.userNotes && lastPublished(this.state(m.id))?.sha !== this.headOf(m) && Date.now() > this.askAfter)
+      const isDue = (m: MergeRequestInfo, i: number): boolean => {
+        if (m.userNotes === undefined) return i < NEWEST || !this.counted.has(m.id);
+        const had = this.onServer.get(m.id);
+        if (!had) return m.userNotes > 0 && lastPublished(this.state(m.id))?.sha !== this.headOf(m);
+        return had.notes !== m.userNotes || had.read === undefined || (had.read !== m.userNotes && Date.now() - (this.counted.get(m.id)?.at ?? 0) > ASK_AGAIN_MS);
+      };
+      const due = (Date.now() > this.askAfter ? items : [])
+        .filter(isDue)
         .sort((a, b) => Number(this.silent.has(a.id)) - Number(this.silent.has(b.id)));
       await Promise.all(Array.from({ length: Math.min(4, due.length) }, async () => {
         for (let m = due.shift(); m && !this.closing; m = due.shift()) {
           const { id, projectId, iid, userNotes } = m;
           const group = this.group(m, this.state(id));
+          const n = ++this.readCount;
           try {
-            this.heard(id, (await c.discussions(projectId, iid)).flatMap((d) => d.notes), userNotes);
+            this.heard(n, id, (await c.discussions(projectId, iid)).flatMap((d) => d.notes), userNotes);
             this.silent.delete(id);
-          } catch {
+          } catch (e) {
             this.silent.add(id);
+            // (not for this user, or gone since: that says nothing of the others)
+            if (e instanceof GitLabError && (e.status === 403 || e.status === 404)) continue;
             this.askAfter = Date.now() + ASK_AGAIN_MS;
             due.length = 0;
           }
           if (this.group(m, this.state(id)) !== group) this.deps.changed('reviews', id);
         }
       }));
-      const now = Object.fromEntries(this.onServer);
-      if (!this.closing && JSON.stringify(now) !== JSON.stringify(readJson(this.onServerFile()) ?? {})) writeJson(this.onServerFile(), now);
+      this.keepCounts();
     })().catch(() => undefined).finally(() => (this.asking = undefined));
   }
 
@@ -540,11 +601,17 @@ export class Reviews {
     try {
       const c = this.client();
       const me = prev?.me ?? (await c.me(signal).catch(() => undefined));
-      const r = await c.open(signal, (id, notes) => this.heard(id, notes));
+      const r = await c.open(signal);
+      for (const mr of r.items) {
+        const had = this.onServer.get(mr.id);
+        if (had?.read !== undefined && had.notes !== mr.userNotes) delete had.read;
+      }
       this.cache = { at: Date.now(), items: r.items, more: r.more, ...(r.missing ? { missing: r.missing } : {}), me };
       // in the background: taking a large work tree away takes seconds, and the list must not wait for it
       this.schedulePrune(r.items, r.more);
-      this.askServer(r.items, !r.more && !r.missing);
+      const asked = this.askServer(r.items, !r.more && !r.missing);
+      // (a list with no numbers is shown with those there are after a moment, not without any and then anew)
+      if (r.items.some((m) => m.userNotes === undefined)) await orKnown(asked, undefined, SCREEN_MS, () => undefined);
     } catch (e) {
       const text = errorMessage(e);
       // the list of the last look stays, with why this one failed
@@ -575,11 +642,12 @@ export class Reviews {
     const c = this.cache!;
     const items = c.items.map((mr) => {
       const st = this.state(mr.id);
-      const mine = !!c.me?.username && mr.author.username === c.me.username;
-      const forMe = !!c.me?.username && (mr.reviewers.includes(c.me.username) || mr.assignees.includes(c.me.username));
+      const mine = !!c.me && isUser(c.me, mr.author);
+      const forMe = !!c.me && (mr.reviewerIds?.includes(c.me.id ?? '') || [...mr.reviewers, ...mr.assignees].some((username) => isUser(c.me!, { username })));
       return {
         ...mr,
         description: undefined,
+        userNotes: this.comments(mr),
         group: this.group(mr, st),
         mine,
         forMe,
@@ -627,7 +695,7 @@ export class Reviews {
 
   /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */
   async clone(project: { path: string; url: string }, signal?: AbortSignal): Promise<string> {
-    const dir = this.cloneDir(project.path);
+    const dir = this.cloneDir(project.path, project.url);
     return this.gitQueue.turn(dir, async () => {
       const had = existsSync(dir);
       try {
@@ -646,8 +714,14 @@ export class Reviews {
     return this.gitQueue.turn(dir, fn, signal);
   }
 
-  private cloneDir(path: string): string {
-    return join(reviewsDir(), 'repos', repoSlug(path));
+  private cloneDir(path: string, url: string): string {
+    return cloneFolder(join(reviewsDir(), 'repos'), path, url, (origin) => {
+      try {
+        return repoPathOf(this.kind(), origin, this.gitlab().url).path.toLowerCase() === path.toLowerCase();
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** One removal at a time; a look while one runs is taken after it (with the newest list). */
@@ -755,12 +829,14 @@ export class Reviews {
         talk = { at: Date.now(), sha, items: talk?.items ?? this.known.get(id)?.discussions ?? [], error, n };
       }
       if (Math.max(this.forgotten.get(id) ?? 0, this.talk.get(id)?.n ?? 0) < n) this.talk.set(id, talk);
-      // (Azure DevOps gives no count with a pull request)
-      if (!talk.error) this.heard(id, talk.items.flatMap((d) => d.notes), mr.userNotes || undefined);
+      if (!talk.error) this.heard(n, id, talk.items.flatMap((d) => d.notes), (this.mrOf(id) ?? mr).userNotes);
+      this.keepCounts();
     } else error ??= talk.error;
+    const then = (d: MrDiscussion) => (d.sha && sha && d.sha !== sha ? d.sha : undefined);
     const discussions = await Promise.all(talk.items.map(async (d) => {
-      const outdated = !!d.sha && !!sha && d.sha !== sha;
-      const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, outdated ? d.sha : undefined, sha) : [];
+      const outdated = !!then(d);
+      const of = () => [...new Set(talk.items.flatMap((x) => (x.path && then(x) === then(d) ? [x.path] : [])))].sort();
+      const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, then(d), sha, of()) : [];
       return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(d.url ? { url: d.url } : webUrl && d.notes[0] ? { url: `${webUrl}#note_${d.notes[0].id}` } : {}) };
     }));
     const side = { mr, discussions, ...(error ? { error } : {}) };
@@ -789,7 +865,7 @@ export class Reviews {
     const since = lastPublished(st)?.sha ?? this.onServer.get(id)?.sha;
     return {
       mr,
-      group: this.group({ ...mr, userNotes: Math.max(mr.userNotes, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),
+      group: this.group({ ...mr, userNotes: Math.max(mr.userNotes ?? 0, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),
       discussions,
       ...(st ? { review: st } : {}),
       // (what a review now goes on from: without it all of the merge request is read)
@@ -963,7 +1039,11 @@ export class Reviews {
     }
     Object.assign(st, { project: mr.project, title: mr.title, webUrl: mr.webUrl, sha: mr.sha, refs: mr.diffRefs });
     if (!mr.sha) throw new Error('the merge request has no commit yet');
-    const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
+    let unread = false;
+    const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => {
+      unread = true;
+      return [] as MrDiscussion[];
+    });
     this.talk.set(st.id, { at: Date.now(), sha: mr.sha, items: discussions, n: ++this.readCount });
     // (its screen, opened now for the first time, does not wait for the server to say the same)
     if (!this.known.has(st.id)) this.known.set(st.id, { mr, discussions: discussions.map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: false })), n: 0, mrAt: Date.now() });
@@ -972,7 +1052,7 @@ export class Reviews {
     // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
     show('fetching the branch');
     const url = this.cloneUrl(project);
-    const cloneDir = this.cloneDir(project.path || mr.project);
+    const cloneDir = this.cloneDir(project.path || mr.project, url);
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
     // a review after a published one of an older commit: what changed since is what is looked at
@@ -986,6 +1066,11 @@ export class Reviews {
       const fetched = await clone.git(['fetch', '--quiet', 'origin', `+${c.headRef(st.iid)}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
       if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
+      // (Azure DevOps has no ref for the head itself, and none at all when the pull request conflicts: a fork's branch is in the fork)
+      if (!(await has(mr.sha)) && mr.sourceProjectId !== undefined) {
+        const fork = await c.project(mr.sourceProjectId, signal).catch(() => undefined);
+        if (fork?.httpUrl) await clone.git(['fetch', '--quiet', fork.httpUrl, `+refs/heads/${mr.sourceBranch}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
+      }
       if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
       // (reviewed later from another computer, or Kurultay's own record is gone: the closing note names the commit)
       if (noted && !old?.sha.startsWith(noted)) {
@@ -1009,7 +1094,8 @@ export class Reviews {
       }
       if (!from) throw new Error(`the commit the merge request starts from could not be found (target branch ${mr.targetBranch})`);
       const tree = new GitRepo(dir, this.gitlab(), signal);
-      if (await clone.hasTree(dir)) {
+      // (one that does not know the commit is of another clone: on another server the same project and number is another request)
+      if ((await clone.hasTree(dir)) && !(await tree.git(['cat-file', '-e', `${mr.sha}^{commit}`], { allowFail: true })).code) {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
         await tree.git(['checkout', '--quiet', '--detach', mr.sha]);
@@ -1073,7 +1159,7 @@ export class Reviews {
     const madeOn = (d: MrDiscussion): string => (d.sha ? (d.sha === mr.sha ? '' : d.sha) : old && d.notes[0]?.body.includes(REVIEW_MARK) ? old.sha : '');
     const said = discussions
       .filter((d) => d.notes.length)
-      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${settled(d) ? ' (settled since)' : ''}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
+      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${talkOf(d).answer ? ` (answered: ${talkOf(d).answer!.replace(/\s+/g, ' ').slice(0, 160)})` : ''}${settled(d) ? ' (settled since)' : ''}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
       .slice(0, 60);
     const older = said.some((l) => / \(made on the older commit \w+\)$/.test(l));
     const overview = this.overview(project.path || mr.project);
@@ -1093,33 +1179,49 @@ export class Reviews {
 
     const byPath = new Map(files.map((f) => [f.path, f]));
     // what stands on the server unanswered is said already; Kurultay's own record counts where the server does not show the comment (on a line)
-    const earlier: Array<{ path: string; line: number; body: string }> = discussions.flatMap((d) => (d.path && d.line !== undefined && d.notes[0] && !settled(d) ? [{ path: d.path, line: d.line, body: plainBody(d.notes[0].body) }] : []));
-    for (let b = st.before; b; b = b.before) earlier.push(...b.findings.filter((f) => {
+    const earlier: Said[] = [];
+    const since = new Map<string, Promise<FileDiff[] | undefined>>();
+    /** (`sha`: the commit it was made on. Where it stands now is not known when that commit is gone: nothing was asked at this place then) */
+    const say = async (sha: string | undefined, { path, line, asked, ...s }: Said): Promise<void> => {
+      if (sha && !since.has(sha)) since.set(sha, sha === mr.sha ? Promise.resolve([]) : diff(sha, mr.sha, true).then((d) => (d.code === 0 ? parseDiff(d.stdout) : undefined)));
+      const diffs = sha ? await since.get(sha) : [];
+      const at = diffs && carried(diffs, { path, line });
+      earlier.push({ ...(at ?? { path, line }), ...s, ...(at && asked ? { asked } : {}) });
+    };
+    for (const d of discussions) {
+      const talk = talkOf(d);
+      if (d.path && d.line !== undefined && d.notes[0] && (!settled(d) || (talk.asked && talk.answer))) await say(d.sha, { path: d.path, line: d.line, body: plainBody(d.notes[0].body), ...talk, ...(settled(d) ? { settled: true } : {}) });
+    }
+    for (let b = st.before; b; b = b.before) for (const f of b.findings) {
       const its = discussions.filter((d) => d.path === (f.general ? undefined : f.path) && d.notes[0] && sameComment(plainBody(d.notes[0].body), f.body));
-      return f.state === 'published' && (!its.length || (f.general && !its.every(settled)));
-    }));
+      if (f.state === 'published' && (!its.length || (f.general && !its.every(settled)))) await say(b.sha, { path: f.path, line: f.line, body: f.body, ...(its[0] ? talkOf(its[0]) : unread && f.unsure ? { asked: true } : {}) });
+    }
+    const standing = earlier.filter((x) => !x.settled);
     let ids = 0;
+    const gone: Gone = [];
     const onComment = (rc: ReviewComment, own?: boolean): ReturnType<ReviewRunRequest['onComment']> => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this merge request. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
-      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
+      const text = rc.suggestion ? fileText(join(dir, f.path)) : undefined;
+      const { suggestion, without, also } = together(fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, text), { path: f.path, line: at.line, fix: rc.suggestion ?? '' }, gone, st.findings.filter((x) => x.state === 'draft' && !x.suggestionEdited), text);
       const placed = { path: f.path, line: at.line, body: rc.comment };
       const had = repeated(st.findings, placed, own);
       // (one that is left out stays in the comment, as code to read – not the line as it is)
       const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
-      const left = without ? ` Its suggestion was left out: ${without}.` : '';
-      // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'draft') {
-        had.body = body;
+      const left = without ? ` Its suggestion was left out: ${without}.${also}` : '';
+      // (the same comment once more, after a suggestion that was left out: with one that can be taken, or with none)
+      const bare = had && !rc.suggestion ? withoutCode(had.body, rc.comment) : undefined;
+      if (had && (suggestion || without || bare) && had.suggestion === undefined && had.state === 'draft') {
+        had.body = bare ?? body;
         if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion || bare) return { ok: true, id: had.id, message: `Taken: ${suggestion ? 'the suggestion for ' : ''}${f.path}:${at.line}${bare ? ', without a suggestion' : ''}.` };
       }
       if (had) return { ok: false, there: true, message: `You already gave this comment on this line.${left}` };
-      if (repeated(earlier, placed, own)) {
+      if (repeated(standing, placed, own)) {
         // (not every agent is told: the person sees it under the draft)
         if (!repeated(st.leftOut ?? [], placed, own)) st.leftOut = [...(st.leftOut ?? []), { ...placed, severity: rc.severity, why: saidThere(this.language(), `${f.path}:${at.line}`) }];
         this.save(st);
@@ -1161,7 +1263,8 @@ export class Reviews {
       said: earlier,
       onComment,
       onVerdict: (fid, v) => {
-        judge(st, fid, v);
+        const out = judge(st, fid, v);
+        if (out?.suggestion) goWith({ path: out.path, line: out.line, fix: out.suggestion }, gone, st.findings.filter((x) => x.state === 'draft' && !x.suggestionEdited), fileText(join(dir, out.path)));
         this.save(st);
       },
       onPhase: show,
@@ -1334,12 +1437,16 @@ export class Reviews {
     let refs = st.refs;
     const isOpen = () => !!st.closing?.sending || !!st.takenOut?.length || st.findings.some((f) => f.sending);
     const isSent = () => st.findings.filter((f) => f.state === 'published').length;
-    const before = isSent() + Number(!!st.summaryPublished);
+    // how many comments there are without Kurultay's of this review: the list follows from that, without a round to the server
+    const inList = this.mrOf(st.id);
+    const others = (all: number) => all - isSent() - Number(!!st.summaryPublished);
+    let comments = inList && others(this.comments(inList));
     const talk = this.talk.get(st.id);
     const [now, read] = await Promise.all([
       c.detail(st.projectId, st.iid, stop).catch(() => undefined),
       isOpen() ? undefined : talk && !talk.error ? talk.items : c.discussions(st.projectId, st.iid, stop).catch(() => undefined),
     ]);
+    if (read && read !== talk?.items) comments = others(read.flatMap((d) => d.notes).length);
     if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
     if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
     const closing = (st.closing ??= {});
@@ -1348,6 +1455,8 @@ export class Reviews {
     if (!stop.aborted && isOpen()) {
       try {
         ({ there, earlier } = await this.lookWhatArrived(st, c, stop));
+        // (what arrived after all is among them)
+        comments = others(there.flatMap((d) => d.notes).length);
       } catch (e) {
         if (!stop.aborted) throw new Error(`it is not known whether the last comment got to the merge request – nothing is sent before that can be read (${errorMessage(e)})`);
       }
@@ -1360,7 +1469,7 @@ export class Reviews {
       if (stop.aborted) break;
       try {
         const body = commentBody(f, language, undefined, this.kind());
-        await this.ask(st, f, sent(body, made(f), f.path), () => c.commentOnLine(st.projectId, st.iid, { body, refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until), stop);
+        await this.ask(st, f, sent(body, made(f), f.path), () => c.commentOnLine(st.projectId, st.iid, { body, refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine, text: f.code?.find((l) => l.line === f.line)?.text }, until), stop);
         f.state = 'published';
         delete f.error;
       } catch (e) {
@@ -1387,22 +1496,26 @@ export class Reviews {
       // (what was sent is on the disk at once: the app may close before the last one)
       this.save(st);
     }
+    let noWord: { e: unknown } | undefined;
     if (!stop.aborted && !st.summaryPublished) {
       const body = summaryBody(st, language);
       try {
         await this.ask(st, closing, sent(body, { body: st.summary }), () => c.comment(st.projectId, st.iid, body, until), stop);
         st.summaryPublished = true;
       } catch (e) {
-        if (!stop.aborted) throw e;
+        if (!stop.aborted) noWord = { e };
       }
     }
     if (!closing.sending) delete st.closing;
     const done = isSent();
     const n = st.findings.length;
     this.forget(st.id);
-    // the list's count of comments follows without a round to the server
     const mr = this.mrOf(st.id);
-    if (mr) mr.userNotes += done + Number(!!st.summaryPublished) - before;
+    if (mr && comments !== undefined) {
+      this.count(st.id, { ...this.onServer.get(st.id), notes: mr.userNotes, read: comments + done + Number(!!st.summaryPublished) });
+      this.keepCounts();
+    }
+    if (noWord) throw noWord.e;
     const said = (text?: string) => [text, earlier].filter(Boolean).join('; ') || undefined;
     const rest = !st.summaryPublished || done < n;
     if (stop.aborted && (rest || isOpen())) {

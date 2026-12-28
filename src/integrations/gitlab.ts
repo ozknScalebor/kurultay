@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -134,7 +135,7 @@ export function ownGitDirs(dir: string): string[] {
   // outside its home – in the Clone folder of the settings, where the person may keep projects of theirs – by the names
   // Kurultay gives (see issueWorkPaths and localWorkTree)
   const url = /^\s*url = (.+)$/m.exec(readFileSync(join(shared, 'config'), 'utf8'))?.[1];
-  const clone = atHome(shared) || (!!url && basename(dirname(shared)) === repoSlug(url));
+  const clone = atHome(shared) || (!!url && isSlugOf(basename(dirname(shared)), url));
   const tree = clone || atHome(dir) || (own !== shared && /[\\/]local[\\/][^\\/]+-[0-9a-f]{8}[\\/][^\\/]+$/.test(resolve(dir)));
   return [...new Set([...(tree ? [own] : []), ...(clone ? [shared] : [])])];
 }
@@ -166,7 +167,7 @@ export class GitRepo {
     if (!user || !pass) return { args: [], env };
     env.KURULTAY_GIT_USER = user;
     env.KURULTAY_GIT_PASS = pass;
-    signInFirst(env, this.cfg, user, pass);
+    if (this.cfg.azure) signInFirst(env, this.cfg, user, pass);
     // an empty helper first drops the configured ones (Git Credential Manager would ask in a window)
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
@@ -197,8 +198,8 @@ export class GitRepo {
       const again = r.code ? schannelRetry(all, r.stderr) : undefined;
       return again ? once(again, runEnv) : r;
     };
-    const ssh = NETWORK.has(args[0]) ? await this.sshRemote(args, opts.cwd) : undefined;
-    const r = ssh ? await this.overSsh(ssh, run, env) : await run();
+    const to = NETWORK.has(args[0]) ? await this.goesTo(args, opts.cwd) : undefined;
+    const r = to && remoteKind(to.url) === 'ssh' ? await this.overSsh(to, run, env) : await run([], to ? this.ownSignIn(to, env) : env);
     if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
     return r;
   }
@@ -242,11 +243,8 @@ export class GitRepo {
     // (see issueWorkPaths and localWorkTree)
     if (at.length > 1 && at[0]!.endsWith('.issues')) return true;
     if (at.length > 2 && at[0] === 'local' && /-[0-9a-f]{8}$/.test(at[1]!)) return true;
-    try {
-      return repoSlug(url ?? /^\s*url = (.+)$/m.exec(readFileSync(join(this.cfg.workDir!, at[0]!, '.git', 'config'), 'utf8'))?.[1]?.trim() ?? '') === at[0];
-    } catch {
-      return false;
-    }
+    const of = url ?? originIn(join(this.cfg.workDir!, at[0]!));
+    return !!of && isSlugOf(at[0]!, of);
   }
 
   /** what git says of its settings (none: nothing) */
@@ -256,14 +254,30 @@ export class GitRepo {
     return r.code ? '' : String(r.stdout).trim();
   }
 
-  /** the SSH address a command goes to: the one it names (clone, ls-remote), else the remote's; none: not SSH */
-  private async sshRemote(args: string[], cwd = this.dir): Promise<{ url: string; raw: string } | undefined> {
+  /** the address a command goes to, as git reads it (the person's insteadOf): the one it names (clone, ls-remote), else the remote's (`raw`: as it is written there); none: a folder */
+  private async goesTo(args: string[], cwd = this.dir): Promise<{ url: string; raw: string } | undefined> {
     const named = args[0] === 'clone' || args[0] === 'ls-remote' ? args.slice(1).find((a) => remoteKind(a) !== 'local') : undefined;
-    if (named) return remoteKind(named) === 'ssh' ? { url: named, raw: named } : undefined;
+    if (named) return { url: (remoteKind(named) === 'https' && (await this.look(['ls-remote', '--get-url', named], existsSync(cwd) ? cwd : undefined))) || named, raw: named };
     if (args[0] === 'clone') return undefined;
     const at = await this.remote();
     const url = await this.look(['remote', 'get-url', at], cwd);
-    return remoteKind(url) === 'ssh' ? { url, raw: (await this.look(['config', '--get', `remote.${at}.url`], cwd)) || url } : undefined;
+    return remoteKind(url) !== 'local' ? { url, raw: (await this.look(['config', '--get', `remote.${at}.url`], cwd)) || url } : undefined;
+  }
+
+  /** the sign-in in an address of the settings' server ("https://user:password@"): git would use it and ask for no other, also when it is an old token – the settings' own counts */
+  private signIn(url: string): string | undefined {
+    return remoteHost(url) === remoteHost(this.cfg.url || this.cfg.repo || '') ? /^https?:\/\/[^@/]*:[^@/]*@/i.exec(url)?.[0] : undefined;
+  }
+
+  /** … so git goes to the address without it: this one, and others of the server (a submodule beside it) */
+  private ownSignIn({ url, raw }: { url: string; raw: string }, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const own = env.KURULTAY_GIT_PASS && this.signIn(url);
+    if (!own) return env;
+    const all = { ...env };
+    const { origin, host } = new URL(url);
+    gitSetting(all, `url.${addressOf(url)}.insteadOf`, raw);
+    gitSetting(all, `url.${origin}/.insteadOf`, `${own}${host}/`);
+    return all;
   }
 
   /**
@@ -387,6 +401,8 @@ export class GitRepo {
 
   /** The shared clone of the repository: cloned once, fetched on every later call. */
   async sync(url: string): Promise<void> {
+    // (git-lfs would sign in with what is in the address, whatever git is told)
+    if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
     // a failure says the address it used: the one to compare with the server's in Settings › Git
     const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`) : e);
     // a clone that was broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last.
@@ -900,16 +916,17 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   throw new GitError(`gitlab: could not open the merge request: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
 }
 
-/** Never echo the password or token in an error message. */
 /**
- * The configured server's address (Settings › Git): where git sends the credentials with its first request. git
- * itself sends them only after a 401, by the strongest way the server offers – Azure DevOps Server (IIS) offers
+ * Azure DevOps: the configured server's address (Settings › Git), where git sends the credentials with its first request.
+ * git itself sends them only after a 401, by the strongest way the server offers – Azure DevOps Server (IIS) offers
  * Windows sign-in (Negotiate, NTLM), with which a token is no password: "Authentication failed", while the API,
  * which sends Basic with the token, works. The same Basic sign-in goes with every request to that server
  * (http.<server>.extraHeader, as its documentation says for a token). It is handed to git in the environment
  * (GIT_CONFIG_COUNT: git 2.31 or newer, else the helper alone) – never on the disk, in the URL or the command line.
+ * GitLab takes a token git's own way, and must not get it so: git-lfs puts the header beside the sign-in the server gave it
+ * for a large file, and a request with two of them is refused.
  */
-function signInFirst(env: NodeJS.ProcessEnv, cfg: GitLabConfig, user: string, pass: string): void {
+export function signInFirst(env: NodeJS.ProcessEnv, cfg: Pick<GitLabConfig, 'url' | 'repo'>, user: string, pass: string): void {
   let origin: string | undefined;
   for (const v of [cfg.url, cfg.repo]) {
     if (origin || !v || !/^https?:\/\//i.test(v.trim())) continue;
@@ -920,10 +937,15 @@ function signInFirst(env: NodeJS.ProcessEnv, cfg: GitLabConfig, user: string, pa
     }
   }
   if (!origin || origin === 'null') return;
-  const n = Number(env.GIT_CONFIG_COUNT) || 0;
   env.KURULTAY_GIT_BASIC = Buffer.from(`${user}:${pass}`).toString('base64');
-  env[`GIT_CONFIG_KEY_${n}`] = `http.${origin}/.extraHeader`;
-  env[`GIT_CONFIG_VALUE_${n}`] = `Authorization: Basic ${env.KURULTAY_GIT_BASIC}`;
+  gitSetting(env, `http.${origin}/.extraHeader`, `Authorization: Basic ${env.KURULTAY_GIT_BASIC}`);
+}
+
+/** a setting for one git command, in its environment: a secret is not on the disk or in the command line */
+export function gitSetting(env: NodeJS.ProcessEnv, key: string, value: string): void {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env[`GIT_CONFIG_KEY_${n}`] = key;
+  env[`GIT_CONFIG_VALUE_${n}`] = value;
   env.GIT_CONFIG_COUNT = String(n + 1);
 }
 
@@ -940,8 +962,9 @@ export function addressOf(url: string): string {
   }
 }
 
-function redact(text: string, env: NodeJS.ProcessEnv): string {
-  let out = text;
+/** Never echo a password or token in an error message, nor one in an address. */
+export function redact(text: string, env: NodeJS.ProcessEnv): string {
+  let out = text.replace(/(\bhttps?:\/\/)[^\s/@'"]*:[^\s/@'"]*@/gi, '$1');
   for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC, env.KURULTAY_SSH_PASS]) if (v && v.length > 3) out = out.split(v).join('***');
   return out;
 }
@@ -971,14 +994,48 @@ export function branchProblem(name: string): string | undefined {
   return undefined;
 }
 
+/** An address without how the repository is reached, as whom, and its ".git". */
+const bareAddress = (url: string): string => url.replace(/^[a-z]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/\.git\/?$/, '');
+/** … as two of them are compared */
+const addressKey = (url: string): string => bareAddress(url).replace(/[:/\\]+/g, '/').toLowerCase();
+
+/**
+ * The folder names of a repository, by its address: what the address says, and that with a mark of the whole of it. The first
+ * is `clear` when it says everything – a long one is cut, and letters beyond ASCII are all one "_": two repositories have it.
+ */
+function slugsOf(url: string): { plain: string; marked: string; clear: boolean } {
+  const name = bareAddress(url).replace(/[^A-Za-z0-9._-]+/g, '_');
+  // (cut shorter with the mark: Windows takes 260 characters for a whole path, and the files need some of them)
+  const marked = `${name.slice(0, 80)}-${createHash('sha256').update(addressKey(url)).digest('hex').slice(0, 10)}`;
+  return { plain: name.slice(0, 120), marked, clear: name.length <= 120 && !/[^\x00-\x7f]/.test(url) };
+}
+
 /** A folder name for a repository URL. */
 export function repoSlug(url: string): string {
-  return url
-    .replace(/^[a-z]+:\/\//i, '')
-    .replace(/^[^@/]+@/, '')
-    .replace(/\.git\/?$/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .slice(0, 120);
+  const { plain, marked, clear } = slugsOf(url);
+  return clear ? plain : marked;
+}
+
+const isSlugOf = (name: string, url: string): boolean => [slugsOf(url).plain, slugsOf(url).marked].includes(name);
+
+/** The address a clone is of (none: there is no clone in this folder). */
+function originIn(dir: string): string | undefined {
+  try {
+    return /^\s*url = (.+)$/m.exec(readFileSync(join(dir, '.git', 'config'), 'utf8'))?.[1]?.trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The folder of a repository's clone in `base`: where it is already, else a new one that no other repository's clone has. (Earlier
+ * versions knew the plain names only.) `is`: an address that is another one of the same repository.
+ */
+export function cloneFolder(base: string, name: string, url = name, is: (origin: string) => boolean = () => false): string {
+  const { plain, marked, clear } = slugsOf(name);
+  const [first, second] = [plain, marked].map((n) => originIn(join(base, n)));
+  const own = (origin?: string) => origin !== undefined && (addressKey(origin) === addressKey(url) || is(origin));
+  return join(base, own(first) || (first === undefined && second === undefined && clear) ? plain : marked);
 }
 
 export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'style', 'chore'] as const;
