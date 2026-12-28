@@ -236,7 +236,7 @@ export class SubAgents {
       const all = await this.request('/session/status', { directory }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as unknown;
       if (all && !(own in obj(all))) this.hooks.acp?.onStatus(own, true);
       // … and one whose conversation is shortened since
-      for (const m of await this.messages(own, directory)) this.summary(obj(m.info), own);
+      for (const m of await this.messages(own, directory)) this.summary(obj(m.info), own, !!obj(m.info).finish);
     }
   }
 
@@ -245,9 +245,9 @@ export class SubAgents {
     return (Array.isArray(list) ? list : []).map(obj);
   }
 
-  private summary(info: Json, session: string): void {
+  private summary(info: Json, session: string, written = false): void {
     const id = str(info.id);
-    if (id && isSummary(info) && this.hooks.isOwn(session)) this.hooks.acp?.onSummary(session, id, !!info.finish);
+    if (id && isSummary(info) && this.hooks.isOwn(session)) this.hooks.acp?.onSummary(session, id, written);
   }
 
   /** what the agent said and did since the person's last message in one of Kurultay's sessions */
@@ -299,7 +299,8 @@ export class SubAgents {
     } else if (e.type === 'session.deleted') {
       this.parents.delete(str(obj(p.info).id) ?? str(p.sessionID) ?? '');
     } else if (e.type === 'message.updated') {
-      // (told before the model is asked for it: long before its first word comes over ACP)
+      // (told before the model is asked for it: long before its first word comes over ACP. That it is finished says
+      // nothing here: OpenCode writes the event out a moment later, with what the message has become by then)
       this.summary(obj(p.info), str(p.sessionID) ?? str(obj(p.info).sessionID) ?? '');
     } else if (e.type === 'message.part.updated') {
       const part = obj(p.part);

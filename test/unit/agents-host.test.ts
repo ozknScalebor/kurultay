@@ -153,7 +153,7 @@ describe('agent host', () => {
     const { host, run, get } = await setup();
     host.over = { sideChannel: true, prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: ctx.side ? ['-e', 'process.exit(1)'] : [FAKE], env: {} }; } };
     const h = await run('s');
-    assert.equal(host.launches.length, 2);
+    assert.equal(host.launches.length, 3);
     assert.equal((await get(h.key)).status, 200);
   });
 
