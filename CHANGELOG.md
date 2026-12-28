@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.5
 
 - **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. After 30 look-ups for a message the agent is told to answer with what it has; when it searches on, its tools are taken away. What it had found is kept. The same for both agents, for a merge request and for a local review, and with a small window, too, where the conversation is shortened again and again.
 - **The places that use a changed method are answered for without a search.** All of them are looked at as before, from the lines around each one with its method and class, which Kurultay shows. Of places that only have the same name the line itself is shown, of the 40 nearest; how many more there are stands under *Not reviewed*. What these lines do not say goes to the check of the findings, and what that cannot settle stands under *Not certain*. A finding about many places is checked ten places at a time: those that are fine are taken out of it, and stand with the reason under what the second look left out.
