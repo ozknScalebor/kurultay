@@ -204,6 +204,8 @@ describe('a conversation Qwen Code shortens', () => {
     // (nobody saw the second one yet: it is another conversation, as before)
     assert.match(conversationOf(all.uncut([cut(two), wants]), turns)!.id, /^sub-/);
     all.uncut([user(two)]);
+    // (a sub-agent that was given the same words has the same name: its requests do not take the place of the summary)
+    all.uncut([{ role: 'system', content: 'You explore' }, user('Review part 1')]);
     for (const [text, session, asked] of [[one, 's1', 'Review part 1'], [two, 's2', 'Review part 2']] as const) {
       const c = conversationOf(all.uncut([cut(text), wants]), turns)!;
       assert.deepEqual([c.id, c.asked, c.shortened], [session, [{ words: asked }], true]);

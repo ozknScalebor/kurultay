@@ -58,8 +58,9 @@ function endingOf(text: string): { name: string; asked: Told[] } | undefined {
 
 /** the shortest text Qwen Code cuts for a summary, in characters: at 4,000 where there is little room, else at 8,000 */
 const CUT_AT = 4_000;
-/** conversations of a run whose long messages are kept */
+/** conversations of a run whose long messages are kept, and how many of each */
 const KEPT = 64;
+const KEPT_EACH = 8;
 
 /**
  * What the requests of a run showed of its conversations so far. In the request for a summary Qwen Code cuts each long
@@ -68,7 +69,7 @@ const KEPT = 64;
  * on, or one with its neighbour. And two that are sent the same note at once are told apart by how they began.
  */
 export class Talks {
-  /** the long messages of a conversation as they were, by its name */
+  /** the long messages of a conversation as they were, the newest first, by its name (a sub-agent with the person's own words has the name, too) */
   private readonly texts = new Map<string, string[]>();
   /** the conversation a call of a tool stands in */
   private readonly calls = new Map<string, string>();
@@ -81,10 +82,12 @@ export class Talks {
     // (a server may give every call the same id)
     const calls = all.flatMap((m) => m.tool_calls?.map((c) => `${c.id}\n${c.function?.name}\n${c.function?.arguments}`) ?? []);
     const cut = (m: Msg) => m.role === 'user' && textOf(m).includes(CUT);
-    const texts = all.some(cut) ? this.longOnes(calls) : [];
+    const known = all.some(cut) ? this.longOnes(calls) : [];
     const shown = all.map((m) => {
-      const was = cut(m) ? texts.filter((t) => is(plain(textOf(m)), t)) : [];
-      return was.length === 1 ? { ...m, content: was[0] } : m;
+      if (!cut(m)) return m;
+      const text = plain(textOf(m));
+      const was = new Set(known.flatMap((texts) => texts.find((t) => is(text, t)) ?? []));
+      return was.size === 1 ? { ...m, content: [...was][0] } : m;
     });
     const first = shown.find((m) => m.role === 'user' && plain(textOf(m)) && !OWN.test(plain(textOf(m))));
     const begin = first && nameOf(plain(textOf(first)));
@@ -92,16 +95,18 @@ export class Talks {
     const c = conversationOf(shown, turns, session);
     if (c && !shown.some(cut)) {
       for (const call of calls) this.calls.set(call, c.name);
+      const long = shown.filter((m) => m.role === 'user' && textOf(m).length > CUT_AT).map((m) => plain(textOf(m))).toReversed();
+      const before = this.texts.get(c.name) ?? [];
       this.texts.delete(c.name);
-      this.texts.set(c.name, shown.filter((m) => m.role === 'user' && textOf(m).length > CUT_AT).map((m) => plain(textOf(m))));
+      this.texts.set(c.name, [...new Set([...long, ...before])].slice(0, KEPT_EACH));
       if (this.texts.size > KEPT) this.texts.delete(this.texts.keys().next().value!);
       if (begin && c.turn && !c.shortened) this.begins.set(begin, c.turn.session);
     }
     return { messages: shown, ...(session ? { session } : {}) };
   }
 
-  /** the long messages of the conversation most of these calls stand in; of all of them when none is known */
-  private longOnes(calls: string[]): string[] {
+  /** the long messages of the conversation most of these calls stand in; of each of them when none is known */
+  private longOnes(calls: string[]): string[][] {
     const times = new Map<string, number>();
     for (const c of calls) {
       const name = this.calls.get(c);
@@ -109,7 +114,7 @@ export class Talks {
     }
     const most = Math.max(...times.values());
     const names = times.size ? [...times].filter(([, n]) => n === most).map(([name]) => name) : [...this.texts.keys()];
-    return [...new Set(names.flatMap((n) => this.texts.get(n)!))];
+    return names.map((n) => this.texts.get(n)!);
   }
 }
 
