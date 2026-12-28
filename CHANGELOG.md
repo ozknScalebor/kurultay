@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The sidebar stands still while something works.** It was drawn anew every second, and what was under the pointer with it: the icons on top and the rows flickered, their tooltip went, and a click that fell between two drawings opened nothing. Icons and rows stay where they are now, only what changed in them is written anew.
+- A click on an icon or a row of the sidebar counts when the hand moves a little on it. From four pixels on it was taken for dragging the link away, and nothing opened.
+- *Review*: the list of projects closed while one typed in it, when something was working. *Search the work* did not show the rest again when its text was deleted after such a drawing.
+
 ## v0.6.4
 
 - **The agent keeps your order when its conversation is shortened.** A conversation that became too long for the model's window went on with the model's own summary alone. A small model left out what you had asked: the agent asked what it was to do, and the turn ended as if the work were done. Each summary ends with what you asked now, word for word, and with where an attached file is. What you asked before that is told as over: the agent goes back to it when you say "go on", and does not carry out by itself what it had done already or what you had stopped. It is told how far it had read a large file.
