@@ -11,7 +11,7 @@
 - ***Queue* asks where the work is done, for every issue**, as *Run* does. *Queue all waiting* and *Run all waiting* are gone: each issue is handed over with its own place.
 - **The app does not read the repository and the branch from the description of an issue any more.** Both are chosen in the window of *Run* and *Queue*; something is chosen in it already. Work that was handed over by its description keeps its place. The command line (`kurultay jira`) has no window and reads them as before.
 - The pipeline of the merge request of a Jira issue done in Auto is followed without a press: how it ended is asked for with the list of the issues and every 5 minutes. One that failed because of the change makes the issue wait, and its next *Run* fixes it.
-- *Run* and *Queue* start from the folder an issue was worked on in also when that is no longer among your projects; another project was chosen without a word. Without an access token they take the address of a repository, and git signs in its own way.
+- *Run* and *Queue* start from the folder an issue was worked on in also when that is no longer among your projects; another project was chosen without a word. The same with a branch that is not on the server any more: the window says so and asks for another. A repository that is not in the server's list can be chosen by its address – without an access token, too: git then signs in its own way.
 - An issue's own page says that the issue is in the queue.
 
 ## v0.6.4

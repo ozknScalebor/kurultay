@@ -103,13 +103,13 @@ const byHand = (at: (...args: string[]) => string, branch: string): string => {
 };
 
 /** a Jira issue worked on, its merge request's pipeline scripted as `first` */
-export async function pipelineSetup(kind: HostKind, first: CiScenario | undefined, extra: Record<string, unknown> = {}, key = 'CI-1', act?: (n: number) => IssueRunReport | undefined): Promise<JiraHost> {
+export async function pipelineSetup(kind: HostKind, first: CiScenario | undefined, extra: Record<string, unknown> = {}, key = 'CI-1', act?: (n: number, root: string) => IssueRunReport | undefined): Promise<JiraHost> {
   const home = tmpProject({});
   const cfgFile = join(home, 'config.json');
   const tasks: string[] = [];
   const run = async (root: string, task: string) => {
     tasks.push(task);
-    const own = act?.(tasks.length);
+    const own = act?.(tasks.length, root);
     if (own) return own;
     writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
     return ok(['calc.c']);

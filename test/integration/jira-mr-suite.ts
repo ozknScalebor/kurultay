@@ -186,6 +186,36 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
     assert.deepEqual([h.state().status, h.state().ciFixRound, h.state().ci?.round], ['merge-request', undefined, 1]);
   });
 
+  it('a fix round whose agent finds nothing to fix in the code: its reason is on the issue, nothing is pushed, and the same failure is not said again; one that changes only the spacing is a fix (a check of the format)', async () => {
+    const why = 'the test fails now and then, whatever the change is';
+    for (const spacing of [false, true]) {
+      const h = await pipelineSetup(kind, broken, {}, 'CI-1', (n, root) => {
+        if (n !== 2) return undefined;
+        if (!spacing) return { status: 'completed', changedFiles: [], reportPath: '', noChange: why };
+        const file = join(root, 'calc.c');
+        writeFileSync(file, readFileSync(file, 'utf8').replace('{ return a + b; }', '{  return a + b;  }'));
+        return { status: 'completed', changedFiles: ['calc.c'], reportPath: '' };
+      });
+      await h.worker.pass();
+      const app = h.other({ chosenPlace: true });
+      for (let i = 0; i < 2; i++) await app.lookAtPipelines();
+      const [head, said] = [h.head(), h.fake.comments('CI-1').length];
+      await h.other({ issue: 'CI-1' }).pass();
+      const now = h.fake.comments('CI-1').slice(said).join('\n---\n');
+      assert.equal(h.tasks.length, 2);
+      if (spacing) {
+        assert.deepEqual([h.state().status, h.state().ci?.round, h.head() === head], ['merge-request', 1, false], now);
+        assert.match(h.show(h.head(), 'calc.c'), /\{ {2}return a \+ b; {2}\}/);
+        continue;
+      }
+      assert.deepEqual([h.head(), h.state().status, h.state().ci], [head, 'merge-request', undefined], 'its merge request is what it was');
+      assert.match(now, new RegExp(`^Kurultay checked this request and found nothing to change:\\s+${why}`));
+      assert.doesNotMatch(now, /updated the/);
+      assert.deepEqual(await app.lookAtPipelines(), []);
+      assert.equal(h.fake.comments('CI-1').length, said + 1);
+    }
+  });
+
   it('a failure that waits, and the setting is off by the time of the next Run: that is no fix round', async () => {
     const h = await setup(broken);
     await h.worker.pass();

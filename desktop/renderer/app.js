@@ -4157,7 +4157,7 @@ async function runDialog(row, agent, opts = {}) {
   const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), h('div', { class: 'runrow' }, projSel, openProj), placeSeg, projInfo);
   // Git: a repository of the server, and the branch the work goes to
   // (with no access token its repositories cannot be listed: git's own sign-in may do, for one whose address is known)
-  const search = h('input', { class: 'inp', type: 'search', placeholder: place.server.ready ? `Look for a repository of ${place.server.name} …` : 'The address of a repository (https://… or git@…)', 'aria-label': 'Look for a repository' });
+  const search = h('input', { class: 'inp', type: 'search', placeholder: place.server.ready ? `Look for a repository of ${place.server.name}, or type its address …` : 'The address of a repository (https://… or git@…)', 'aria-label': 'Look for a repository' });
   const repoSel = h('select', { class: 'inp', 'aria-label': 'Repository', style: 'width:100%' });
   const branchSel = h('select', { class: 'inp', 'aria-label': 'Branch', style: 'width:100%' });
   const gitInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
@@ -4168,21 +4168,43 @@ async function runDialog(row, agent, opts = {}) {
   const paintGit = () => copy && set(gitInfo, `Kurultay works in its own copy of ${copy}: ${goesOn() || 'a branch of its own from the branch chosen above, and the merge request to it.'}`);
   const startRepo = start?.source.kind === 'git' ? start.source.repo : undefined;
   const startTarget = start?.source.kind === 'git' ? start.source.target : undefined;
+  /** the branch the person chose here: it stays when the branches are read again */
+  let picked;
+  /** the branch of a repository that is not to be changed without a word: the one chosen here, or before */
+  const ownBranch = (repo) => (picked?.repo === repo && picked.branch) || (repo === startRepo && startTarget) || '';
+  let searches = 0;
+  /** the address that was typed last */
+  let byAddress;
   async function loadRepos() {
-    if (!place.server.ready) {
-      const typed = search.value.trim();
-      const known = typed ? (/^((https?|ssh|file):\/\/|[^@\s/]+@[^:\s/]+:)\S*[^/\s]\/[^/\s]+$/i.test(typed) ? typed : undefined) : startRepo;
-      set(gitInfo);
+    const n = ++searches;
+    const typed = search.value.trim();
+    // (one the server's list does not have, by its address)
+    const address = /^((https?|ssh|file):\/\/|[^@\s/]+@[^:\s/]+:)\S*[^/\s]\/[^/\s]+$/i.test(typed) ? typed : undefined;
+    set(gitInfo);
+    if (address || !place.server.ready) {
+      byAddress = address;
+      const known = address ?? (typed ? undefined : startRepo);
       set(repoSel, h('option', { value: known ?? '' }, known ?? `${place.server.name} is not set up`));
       return loadBranches();
     }
-    try {
-      repos = (await call('jira.repos', { search: search.value })).repos;
-    } catch (e) {
-      set(gitInfo, e.message);
-      repos = [];
+    // (the one chosen before is shown, and can be taken, while the server's list is read)
+    if (startRepo && !repoSel.options.length) {
+      set(repoSel, h('option', { value: startRepo }, startRepo));
+      set(branchSel, h('option', { value: startTarget ?? '' }, startTarget || 'Reading the branches …'));
     }
-    const keep = repoSel.value || startRepo;
+    let found = [];
+    let failed;
+    try {
+      found = (await call('jira.repos', { search: search.value })).repos;
+    } catch (e) {
+      failed = e.message;
+    }
+    // (another word was typed meanwhile: that answer counts)
+    if (n !== searches) return;
+    repos = found;
+    if (failed) set(gitInfo, failed);
+    // (half an address is no repository: what was chosen before comes back)
+    const keep = (repoSel.value === byAddress && !copy ? '' : repoSel.value) || startRepo;
     // the repository chosen before stays in the list (also when the server does not list it) – unless a word is looked for
     const all = keep && !search.value.trim() && !repos.some((r) => r.url === keep) ? [{ path: keep, url: keep }, ...repos] : repos;
     set(repoSel, all.length ? all.map((r) => h('option', { value: r.url, selected: r.url === keep }, r.path)) : h('option', { value: '' }, 'No repository found'));
@@ -4193,13 +4215,16 @@ async function runDialog(row, agent, opts = {}) {
     copy = '';
     if (!repo) return set(branchSel, h('option', { value: '' }, '–'));
     // (the one chosen before can be taken at once, and when the server does not say its branches now)
-    const kept = (repo === startRepo && startTarget) || '';
+    const kept = ownBranch(repo);
     set(branchSel, h('option', { value: kept }, kept || 'Reading the branches …'));
     try {
-      const b = await call('jira.branches', { repo });
+      const b = await call('jira.branches', { repo, ...(repo === byAddress ? { typed: true } : {}) });
       if (repo !== repoSel.value) return;
-      const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
-      set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
+      const own = ownBranch(repo);
+      const gone = own && !b.branches.includes(own);
+      const want = own || b.default;
+      set(branchSel, gone ? h('option', { value: '', selected: true, 'data-gone': own }, `${own} is not on the server any more – choose a branch`) : null,
+        b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
       copy = repos.find((r) => r.url === repo)?.path ?? repo;
       paintGit();
       void lookOpen();
@@ -4210,8 +4235,8 @@ async function runDialog(row, agent, opts = {}) {
     }
   }
   search.addEventListener('input', debounce(() => void loadRepos(), 300));
-  repoSel.addEventListener('change', () => { delete branchSel.dataset.want; void loadBranches(); });
-  branchSel.addEventListener('change', () => { branchSel.dataset.want = branchSel.value; void lookOpen(); });
+  repoSel.addEventListener('change', () => void loadBranches());
+  branchSel.addEventListener('change', () => { picked = { repo: repoSel.value, branch: branchSel.value }; void lookOpen(); });
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch'), branchSel, gitHint, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
   const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model, () => place.pictures);
@@ -4257,6 +4282,8 @@ async function runDialog(row, agent, opts = {}) {
       const how = mode;
       const sent = await noted.files.send(run, async (text) => {
         try {
+          const gone = source.kind === 'git' && branchSel.selectedOptions[0]?.dataset.gone;
+          if (gone) throw new Error(`choose a branch: ${gone} is not on the server any more`);
           const hand = { key: row.key, source, ...(text ? { note: text } : {}) };
           await (opts.queue ? call('jira.queue.add', { ...hand, title: row.title }) : call('jira.run', { ...hand, mode: how, ...(agent ? { agent } : {}) }));
         } catch (e) {

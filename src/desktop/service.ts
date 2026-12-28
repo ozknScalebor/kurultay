@@ -1167,7 +1167,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.repos':
         return this.jiraRepos(s('search'));
       case 'jira.branches':
-        return this.jiraBranches(s('repo'));
+        return this.jiraBranches(s('repo'), p.typed === true);
       case 'jira.finish':
         return this.jiraFinish(named(s('key'), 'issue'));
       case 'jira.stop':
@@ -4558,6 +4558,7 @@ export class DesktopService extends EventEmitter {
     // the merge requests of the Jira work too: their comments, and whether one was merged (its work tree goes)
     try {
       if (this.userConfig().jira?.url) void this.readMrComments();
+      if (this.queuePlaces === 'waits') this.pumpQueue();
     } catch {
       /* no settings that can be read */
     }
@@ -4771,10 +4772,10 @@ export class DesktopService extends EventEmitter {
       const found: Record<string, IssueChoice> = {};
       const waits = listed ? this.queue().items.filter((i) => !i.review).map((i) => i.key) : [];
       for (const key of new Set([...Object.keys(all.issues), ...waits])) {
-        const st = all.issues[key] as (IssueStateFile['issues'][string] & Parameters<typeof mrRefOf>[0] & { target?: string; description?: string }) | undefined;
+        const st = all.issues[key] as (IssueStateFile['issues'][string] & Parameters<typeof mrRefOf>[0] & { repo?: string; target?: string; description?: string }) | undefined;
         const had = all.choices?.[key];
         if ((had && !had.said) || st?.status === 'no-repo') continue;
-        const own = st?.mrRef?.repo ?? st?.mrNotes?.repo ?? st?.ci?.repo;
+        const own = st?.repo ?? st?.mrRef?.repo ?? st?.mrNotes?.repo ?? st?.ci?.repo;
         if (had) {
           const { source } = had;
           const now = source.kind === 'git' ? { ...source, repo: own ?? source.repo, target: st?.target ?? source.target } : source;
@@ -4919,6 +4920,7 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
+        if (this.queuePlaces === 'waits') this.pumpQueue();
         if (n > this.jiraNotAfter) this.jiraListedAt = Date.now();
         // read again (Refresh): an issue's screen takes the fresh fields too
         this.issueReads.clear();
@@ -5094,10 +5096,15 @@ export class DesktopService extends EventEmitter {
     return { repos: await mrApi(kind, git, this.opts.fetch).repos(search) };
   }
 
-  /** The branches of a repository (its clone address), the default one first – asked of git, any server. */
-  private async jiraBranches(repo: string) {
+  /**
+   * The branches of a repository (its clone address), the default one first – asked of git, any server. `typed`: an address
+   * the person typed, also half of one: what they sign in with on their own server is not sent to another.
+   */
+  private async jiraBranches(repo: string, typed = false) {
     if (!repo.trim()) throw new Error('which repository?');
-    const { cfg: git } = activeGit(this.userConfig());
+    const { kind, cfg: git } = activeGit(this.userConfig());
+    const server = serverOf(kind, git);
+    if (typed && (git.token || git.password) && remoteKind(repo.trim()) === 'https' && !(server && signsInTo(kind, repo.trim(), server))) throw new Error(`Kurultay signs in to ${server ? serverName(kind, server) : `the ${hostName(kind)} of Settings › Git`} only – choose a repository of it`);
     const r = await new GitRepo(kurultayHome(), git).git(['ls-remote', '--symref', repo.trim(), 'HEAD', 'refs/heads/*'], { allowFail: true, timeoutMs: 60_000 });
     // git's own reason (its fatal line – the last one is often only "and the repository exists.")
     const lines = r.stderr.trim().split('\n').map((l) => l.trim()).filter(Boolean);
@@ -6279,16 +6286,17 @@ export class DesktopService extends EventEmitter {
   private queueView() {
     const q = this.queue();
     const running = this.jira?.queued ? this.jira.key : q.items.find((i) => i.review && i.review === this.queuedReview)?.key;
+    const waits = !q.paused && this.queuePlaces && this.jiraError ? `waits for Jira: ${this.jiraError}` : undefined;
     return {
       paused: q.paused,
       running,
-      items: q.items.map((i, n) => ({ ...i, ...(i.key === running && (i.review ? this.reviews.stopping(i.review) : this.jira?.ctl.signal.aborted) ? { stopping: true } : {}), state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: i.review ? this.reviews.state(i.review)?.phase : this.liveDetail() } : {}) })),
+      items: q.items.map((i, n) => ({ ...i, ...(i.key === running && (i.review ? this.reviews.stopping(i.review) : this.jira?.ctl.signal.aborted) ? { stopping: true } : {}), state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: i.review ? this.reviews.state(i.review)?.phase : this.liveDetail() } : waits && !n && !running ? { detail: waits } : {}) })),
       history: q.history,
     };
   }
 
-  /** Jira's list is read for an issue in the queue whose place is not known */
-  private queuePlaces?: 'reading' | 'read';
+  /** Jira's list is read for an issue in the queue whose place is not known – or could not be: the queue waits for a read that can */
+  private queuePlaces?: 'reading' | 'waits';
   /** Start the first issue of the queue when nothing else is worked on. */
   private pumpQueue(): void {
     // a model test: the queue goes on when it ends
@@ -6314,13 +6322,15 @@ export class DesktopService extends EventEmitter {
         writeJson(jiraQueueFile(), q);
         this.changed('queue');
         return this.pumpQueue();
-      } else if (!readChoice(next.key) && !this.jiraReadOkAt && this.queuePlaces !== 'read') {
+      } else if (!readChoice(next.key) && !this.jiraReadOkAt && this.userConfig().jira?.url) {
         // (queued by a version that took the place from the description: it is kept with the first read of Jira's list)
-        if (this.queuePlaces) return;
+        if (this.queuePlaces === 'reading') return;
+        const read = this.jiraRead(this.userConfig());
         this.queuePlaces = 'reading';
-        return void this.jiraRead(this.userConfig()).then(() => {
-          this.queuePlaces = 'read';
-          this.pumpQueue();
+        return void read.then(() => {
+          this.queuePlaces = this.jiraReadOkAt ? undefined : 'waits';
+          if (this.jiraReadOkAt) this.pumpQueue();
+          else this.changed('queue');
         });
       } else {
         this.jiraRun(next.key);

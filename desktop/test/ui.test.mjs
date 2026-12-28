@@ -444,6 +444,24 @@ const toast = async (re) => {
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
 /** the settings: the field that was written in is left – nothing else saves it, and nothing says that it was: `stored` */
 const leave = () => w.keyboard.press('Tab');
+/** the next requests of this kind wait in the main process until release() */
+const hold = (method) => app.evaluate((_electron, m) => {
+  const h = { count: 0 };
+  const gate = new Promise((r) => (h.release = r));
+  globalThis.__kurultayHeld = h;
+  globalThis.__kurultayHold = (x) => (x === m ? (h.count++, gate) : undefined);
+}, method);
+const held = async () => {
+  for (let i = 0; i < 200 && !(await app.evaluate(() => globalThis.__kurultayHeld.count)); i++) await w.waitForTimeout(50);
+  assert.ok(await app.evaluate(() => globalThis.__kurultayHeld.count), 'the request is held');
+};
+/** (the later ones go through: `held` ones still wait) */
+const holdNoMore = () => app.evaluate(() => void delete globalThis.__kurultayHold);
+const release = () => app.evaluate(() => {
+  delete globalThis.__kurultayHold;
+  globalThis.__kurultayHeld?.release();
+});
+
 /** waits until a file of the settings holds this (`of`: the part that is looked at) */
 const stored = async (file, of, expected) => {
   let now;
@@ -1945,21 +1963,6 @@ test('the Git panel\'s sign-in: what is typed stays when the panel is drawn agai
   await sideTab('Git');
   const gp = w.locator('aside.details [data-git]');
   await gp.locator('.gbranchbtn[data-against="↑1 ↓0 origin/main"]').waitFor();
-  /** the next requests of this kind wait in the main process until release() */
-  const hold = (method) => app.evaluate((_electron, m) => {
-    const h = { count: 0 };
-    const gate = new Promise((r) => (h.release = r));
-    globalThis.__kurultayHeld = h;
-    globalThis.__kurultayHold = (x) => (x === m ? (h.count++, gate) : undefined);
-  }, method);
-  const held = async () => {
-    for (let i = 0; i < 200 && !(await app.evaluate(() => globalThis.__kurultayHeld.count)); i++) await w.waitForTimeout(50);
-    assert.ok(await app.evaluate(() => globalThis.__kurultayHeld.count), 'the request is held');
-  };
-  const release = () => app.evaluate(() => {
-    delete globalThis.__kurultayHold;
-    globalThis.__kurultayHeld?.release();
-  });
   const { gitHttpServer } = await import(pathToFileURL(join(repo, 'dist', 'test', 'git-http-server.js')).href);
   const srv = await gitHttpServer(dirname(server), 'dev', 's3cret');
   try {
@@ -3417,6 +3420,90 @@ test('the window of Queue: with no access token the repository it had, or the ad
   } finally {
     writeFileSync(cfg, cfgWas);
     writeFileSync(st, stWas);
+  }
+  assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, []);
+  assert.deepEqual(errors, []);
+});
+
+test('the window of Queue: what was chosen before can be taken while the server\'s list is read; a repository by its address; a branch that is gone is not taken for another', async () => {
+  const st = join(home, 'jira-state.json');
+  const was = readFileSync(st, 'utf8');
+  const url = pathToFileURL(bare).href;
+  const add = w.getByRole('button', { name: 'Add ABC-9 to the queue' });
+  const dlg = w.getByRole('dialog', { name: 'Queue ABC-9' });
+  const [repo, branch] = ['Repository', 'Branch'].map((n) => dlg.getByLabel(n, { exact: true }));
+  const search = dlg.getByLabel('Look for a repository');
+  const chosen = async () => [await repo.inputValue(), await branch.inputValue()];
+  /** … and queued: where it is to be done */
+  const queued = async () => {
+    await dlg.locator('[data-run]').click();
+    await dlg.waitFor({ state: 'detached' });
+    await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).click();
+    await add.waitFor();
+    const { source } = JSON.parse(readFileSync(st, 'utf8')).choices['ABC-9'];
+    return [source.repo, source.target];
+  };
+  git(bare, 'branch', 'release', 'main');
+  try {
+    const s = JSON.parse(was);
+    s.choices['ABC-9'] = { source: { kind: 'git', repo: url, target: 'release' }, mode: 'auto', at: new Date().toISOString() };
+    writeFileSync(st, JSON.stringify(s));
+    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+    await go('#/jira');
+    await hold('jira.repos');
+    await add.click();
+    await held();
+    assert.deepEqual(await chosen(), [url, 'release']);
+    assert.deepEqual(await queued(), [url, 'release']);
+    await release();
+    // the branch chosen here stays while the branches are read again, and after
+    await add.click();
+    await branch.locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+    assert.deepEqual(await chosen(), [url, 'release']);
+    await branch.selectOption('main');
+    await hold('jira.branches');
+    await search.fill('app');
+    await held();
+    assert.deepEqual(await chosen(), [url, 'main']);
+    await release();
+    await branch.locator('option', { hasText: 'release' }).waitFor({ state: 'attached' });
+    assert.deepEqual(await chosen(), [url, 'main']);
+    // one the server's list does not have; the answer to the word before comes late
+    const other = tmp('k-ui-elsewhere-');
+    git(other, 'init', '-q', '-b', 'trunk');
+    git(other, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '--allow-empty', '-m', 'first');
+    await hold('jira.repos');
+    await search.fill('docs');
+    await held();
+    await holdNoMore();
+    await search.fill(pathToFileURL(other).href);
+    await branch.locator('option', { hasText: 'trunk (default)' }).waitFor({ state: 'attached' });
+    await release();
+    await w.evaluate(() => window.kurultay.call('jira.repos', { search: '' }));
+    await w.waitForTimeout(200);
+    assert.deepEqual(await chosen(), [pathToFileURL(other).href, 'trunk']);
+    // half an address, or one of another server (the token is not for that one): not read, and what was there comes back
+    await search.fill('https://git.example.invalid/te');
+    await dlg.getByText(/^Kurultay signs in to 127\.0\.0\.1 only – choose a repository of it$/).waitFor();
+    await search.fill('');
+    await branch.locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+    assert.deepEqual(await chosen(), [url, 'main']);
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    // the branch was deleted since
+    git(bare, 'branch', '-D', 'release');
+    await add.click();
+    await branch.locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+    assert.deepEqual([await branch.inputValue(), await branch.locator('option').first().textContent()], ['', 'release is not on the server any more – choose a branch']);
+    await shot('32-queue-window-branch-gone');
+    await dlg.locator('[data-run]').click();
+    await dlg.getByRole('alert').filter({ hasText: 'choose a branch: release is not on the server any more' }).waitFor();
+    await branch.selectOption('main');
+    assert.deepEqual(await queued(), [url, 'main']);
+  } finally {
+    await release();
+    writeFileSync(st, was);
+    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
   }
   assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, []);
   assert.deepEqual(errors, []);

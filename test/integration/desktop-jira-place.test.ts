@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { IssueChoice } from '../../src/integrations/jira-worker.js';
@@ -14,7 +16,7 @@ import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, pro
 useJiraKit();
 
 type State = { issues: Record<string, Record<string, unknown>>; choices?: Record<string, IssueChoice> };
-type Queue = { paused: boolean; items: Array<{ key: string }>; history: Array<{ key: string; status: string; error?: string }> };
+type Queue = { paused: boolean; items: Array<{ key: string; detail?: string }>; history: Array<{ key: string; status: string; error?: string }> };
 const file = () => join(home, 'jira-state.json');
 const state = (): State => (existsSync(file()) ? (JSON.parse(readFileSync(file(), 'utf8')) as State) : { issues: {} });
 const edit = (change: (s: State) => void) => {
@@ -111,6 +113,10 @@ describe('Jira: a work that an earlier version took from its description keeps i
     });
     await list(true);
     assert.deepEqual(state().choices!['ABC-311']!.source, { kind: 'git', repo: 'https://gitlab.local/team/third.git', target: 'dev' });
+    // (its merge request is of the place before still: the work there has none yet)
+    edit((s) => void Object.assign(s.issues['ABC-311']!, { status: 'failed', error: 'boom', repo: 'https://gitlab.local/team/fourth.git', target: 'next' }));
+    await list(true);
+    assert.deepEqual(state().choices!['ABC-311']!.source, { kind: 'git', repo: 'https://gitlab.local/team/fourth.git', target: 'next' });
     assert.deepEqual(state().choices!['ABC-316'], mine);
     await svc.call('jira.queue.pause', { paused: true });
     await svc.call('jira.queue.add', { key: 'ABC-311', source: where() });
@@ -118,6 +124,24 @@ describe('Jira: a work that an earlier version took from its description keeps i
     assert.equal(((await view('ABC-311')) as unknown as { row: { queued?: number } }).row.queued, 1, 'its own page says that it is in the queue');
     await svc.call('jira.queue.remove', { key: 'ABC-311' });
     await svc.call('jira.queue.pause', { paused: false });
+  });
+
+  it('an address the person typed: only their own server is asked for its branches – what Kurultay signs in with there is not sent to another', async () => {
+    let asked = 0;
+    const other = createServer((_req, res) => {
+      asked++;
+      res.writeHead(401, { 'www-authenticate': 'Basic realm="other"' }).end();
+    });
+    await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+    try {
+      const repo = `http://localhost:${(other.address() as AddressInfo).port}/team/app.git`;
+      await assert.rejects(() => svc.call('jira.branches', { repo, typed: true }), /^Error: Kurultay signs in to 127\.0\.0\.1 only – choose a repository of it$/);
+      assert.equal(asked, 0);
+      await assert.rejects(() => svc.call('jira.branches', { repo: `${fake.url}/team/none.git`, typed: true }), /the branches of .*none\.git could not be read/, 'its own is');
+      assert.deepEqual((await svc.call('jira.branches', { repo: repoUrl(), typed: true }) as { default?: string }).default, 'main', 'one with no sign-in, too');
+    } finally {
+      other.close();
+    }
   });
 
   it('the folder an issue was worked on in is offered, also when it is no longer among the projects', async () => {
@@ -148,13 +172,26 @@ describe('Jira: a work that an earlier version took from its description keeps i
     }
   });
 
-  it('an issue an earlier version queued by its description: the queue asks Jira first, and does it at its place; one that names none waits and says so', async () => {
+  it('an issue an earlier version queued by its description: the queue asks Jira first – until it answers –, and does it at its place; one that names none waits and says so', async () => {
     fake.issues.push(issue('ABC-320', 'Add a gate', `Write a gate. ${named()}`), issue('ABC-321', 'Nowhere', 'nothing names a place'));
     ctl.script = (user, step) => (/ABC-320/.test(user) && step === 0 ? write('src/gate.js') : undefined);
     const added = new Date().toISOString();
+    // (the computer is not in the company's network yet)
+    let asked = 0;
+    fake.hook.route = async (_method, url) => (url.startsWith('/rest/api/2/search') ? (asked++, { status: 503, json: {} }) : undefined);
     await restartApp(() => writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-320', added }, { key: 'ABC-321', added }], history: [] })));
     // (the queue is looked at again while Jira is asked)
     await svc.call('jira.queue.pause', { paused: false });
+    const inner = svc as unknown as { queuePlaces?: string; lookAtGit(): Promise<void> };
+    await until(() => inner.queuePlaces === 'waits', 20_000, 'the queue to wait for Jira');
+    const before = asked;
+    await inner.lookAtGit();
+    await until(() => asked > before && inner.queuePlaces === 'waits', 20_000, 'Jira to be asked again by itself');
+    const waiting = (await svc.call('jira.queue')) as Queue;
+    assert.deepEqual([waiting.paused, waiting.items.map((i) => i.key), waiting.history], [false, ['ABC-320', 'ABC-321'], []]);
+    assert.deepEqual(waiting.items.map((i) => /^waits for Jira: .*503/.test(i.detail ?? '')), [true, false], 'it says what it waits for');
+    fake.hook.route = undefined;
+    await list(true);
     const q = await until(async () => {
       const x = (await svc.call('jira.queue')) as Queue;
       return x.paused ? x : undefined;

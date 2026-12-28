@@ -324,6 +324,8 @@ interface IssueState {
   localTarget?: string;
   /** the branch the work goes to (the merge request's target; Manual can push straight to it) */
   target?: string;
+  /** … and the repository (none: a local folder with no remote) */
+  repo?: string;
   /** the commit the work in the work tree began at; none once it is handed on */
   workStart?: string;
   /**
@@ -992,7 +994,7 @@ ${mine[0].excerpt.slice(-1500)}
       let { target, submodules } = opened;
       // the branch was here before this run: the server's may have gone on since
       let older = continued && !opened.fromServer;
-      if (cur.target !== target) write({ target });
+      if (cur.target !== target || cur.repo !== url) write({ target, repo: url });
       // the work tree as it was left: on a branch made in it – that is the work's branch now
       const left = inPlace ? undefined : (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       if (left && left !== 'HEAD' && left !== branch && left !== target && !sharedBranch(left)) {
@@ -1081,8 +1083,9 @@ ${mine[0].excerpt.slice(-1500)}
       // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const within = async (a: string, b: string) => (await tree.git(['merge-base', '--is-ancestor', a, b], { allowFail: true })).code === 0;
-      // (a work of an earlier version, which did not keep it: Auto in the person's folder made its own branch and goes on as it did)
-      const began = resuming && !cur.workStart && (manual || !inPlace) ? await this.beganAt(tree, target, !!local && !inPlace) : undefined;
+      // (a work of an earlier version, which did not keep it: Auto in the person's folder made its own branch and goes on as it
+      // did. A fix round begins on what was handed on already: that is not its work)
+      const began = resuming && !cur.workStart && !prev?.ciFixRound && (manual || !inPlace) ? await this.beganAt(tree, target, !!local && !inPlace) : undefined;
       let startHead = cur.workStart && (await within(cur.workStart, 'HEAD')) ? cur.workStart : (began ?? headNow);
       if (inPlace && !manual && startHead !== headNow) {
         const base = (await tree.git(['merge-base', 'HEAD', `refs/remotes/${await tree.remote()}/${target}`], { allowFail: true })).stdout.trim();
@@ -1172,6 +1175,8 @@ ${mine[0].excerpt.slice(-1500)}
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const done = cur.requests!.filter((r) => !undone.includes(r));
       const asked = done.length ? done : undefined;
+      // (a fix round of a failed pipeline: its merge request is what it was)
+      const unchanged = prev?.ciFixRound && cur.mr ? ({ status: 'merge-request', mr: cur.mr } as const) : ({ status: 'no-change' } as const);
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
         this.log(hand ? `the commits made in ${inPlace ? 'your folder' : 'the work tree'} go to the merge request` : 'nothing left uncommitted – the agent committed its work itself', 'info');
@@ -1180,12 +1185,13 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
         rmSync(this.progressPath(issue.key), { force: true });
-        return finish({ status: 'no-change' });
+        return finish(unchanged);
       }
-      if (files.length && !committed.length && (await this.onlyComments(tree, files))) {
-        // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found. It is taken back, or a
-        // later run would hand it on – but not in a file that was changed before this run: git would take that back, too. (When
-        // an earlier run is taken up again, what was changed is its work, but for the person's own in their folder)
+      if (files.length && !committed.length && !prev?.ciFixRound && (await this.onlyComments(tree, files))) {
+        // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found. (For a pipeline that
+        // checks the format it is one.) It is taken back, or a later run would hand it on – but not in a file that was changed
+        // before this run: git would take that back, too. (When an earlier run is taken up again, what was changed is its
+        // work, but for the person's own in their folder)
         const back = files.filter((f) => !(resuming ? before : was).has(f));
         this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request${back.length ? ` – taken back: ${listed(back)}` : ''}`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
@@ -1197,7 +1203,7 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
         await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
         rmSync(this.progressPath(issue.key), { force: true });
-        return finish({ status: 'no-change' });
+        return finish(unchanged);
       }
       // the person committed it all themselves (Manual): the merge request is named by their (first) commit
       const theirs = hand ? (await tree.git(['log', '--reverse', '--no-merges', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
