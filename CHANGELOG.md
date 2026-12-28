@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. In each step of a review the agent looks things up 30 times at most; then it answers with what it has, and what it had found is kept. The same for both agents, for a merge request and for a local review.
-- **The places that use a changed method are answered for without a search.** All of them are looked at as before, from the lines around each one with its method and class, which Kurultay shows. What these lines do not say goes to the check of the findings, and what that cannot settle stands under *Not certain*.
+- **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. After 30 look-ups for a message the agent is told to answer with what it has; when it searches on, its tools are taken away. What it had found is kept. The same for both agents, for a merge request and for a local review, and with a small window, too, where the conversation is shortened again and again.
+- **The places that use a changed method are answered for without a search.** All of them are looked at as before, from the lines around each one with its method and class, which Kurultay shows. Of places that only have the same name the line itself is shown, of the 40 nearest; how many more there are stands under *Not reviewed*. What these lines do not say goes to the check of the findings, and what that cannot settle stands under *Not certain*. A finding about many places is checked ten places at a time: those that are fine are taken out of it, and stand with the reason under what the second look left out.
 - **A running review says what it waits for, and for how long:** *Starting the agent*, *Waiting for the model*, *Thinking*, *Looking things up*, *Writing* – or that the model is paused, or its server takes no more requests. Its log has a line only when the agent opens or searches something: until then *Reviewing* stood over nothing, for minutes with a model that thinks long.
+- A note you add while a review runs no longer ends the review when one of its conversations fails on it: what was found stays and is checked, and the review says so under *Not reviewed*.
+- The second agent lost your order when its conversation was shortened twice and the first summary was a long one, and so did two parts of a review that were shortened at the same time. It keeps it now.
+- Windows: when a program (a terminal, an editor) had a folder open that Kurultay takes away, as the work tree of a merge request after *Push*, the app waited two and a half minutes for it. It waits 12 seconds now.
 
 ## v0.6.4
 

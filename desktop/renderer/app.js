@@ -4325,7 +4325,7 @@ function queueScreen() {
       : h('div', { class: 'empty' }, 'No issue done from the queue yet.'));
   }
   void refresh();
-  return { el, refresh: (topic) => (topic === 'queue' || topic === 'jira' || topic === 'reviews' ? refresh() : undefined) };
+  return { el, refresh: (topic, _id, live) => (topic === 'queue' || topic === 'jira' || (topic === 'reviews' && !live) ? refresh() : undefined) };
 }
 
 // ---------- merge request reviews ----------
@@ -6831,7 +6831,7 @@ const lookAtPictures = oneAtATime(async () => {
 });
 selectMenus();
 api.onChange((c) => {
-  // (live: a running turn went on – the side panel shows nothing of its steps)
+  // (live: a running turn went on, or a review waits for something else – the side panel shows nothing of that)
   if (!c.live && ['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'picture') return void lookAtPictures();

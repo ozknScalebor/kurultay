@@ -148,7 +148,8 @@ export interface LocalReviewsDeps {
   openProject(root: string, bus: EventBus): Promise<App>;
   /** the review itself: a bundled agent reads the project and gives its findings */
   review: ReviewRunner;
-  changed(topic: string, id?: string, delay?: number): void;
+  /** `live`: only what it waits for at the moment is another thing – no list shows that */
+  changed(topic: string, id?: string, delay?: number, live?: boolean): void;
   track(owner: string, label: string): (e: KEvent) => void;
   endUsage(owner: string): void;
   notTesting(what: string): void;
@@ -651,7 +652,7 @@ export class LocalReviews {
       },
       onNow: (now) => {
         st.now = now;
-        this.deps.changed('local-review', st.root, 400);
+        this.deps.changed('local-review', st.root, 400, true);
       },
     });
     signal.throwIfAborted();

@@ -4319,6 +4319,12 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
       await work.locator(`.wkind[data-work="${kind}"] .wk > a`).first().click();
       await w.locator(`.side[data-place="${where}"] .scroll :is(.item, .sess).on`).waitFor({ timeout: 30_000 });
       if (tab) assert.equal(await side.getByRole('tab', { name: tab }).getAttribute('aria-selected'), 'true');
+      // (a local review says what it waits for, and how long, as one of a merge request does)
+      if (kind === 'local') {
+        const now = w.locator('[aria-label="Review progress"] .rvnow', { hasText: 'Waiting for the model …' });
+        await now.waitFor({ timeout: 30_000 });
+        assert.match(await now.locator('[data-waited]').textContent(), /^(?:\d+m )?\d+s$/);
+      }
     }
     // the groups of Review and of Jira fold too
     const rows = side.locator('a.item');

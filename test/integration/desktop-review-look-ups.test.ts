@@ -13,7 +13,7 @@ import { fakeHost, HOST_KINDS } from '../fake-git-host.js';
 /**
  * A reviewer that looks things up without end – seen in a big project: over an hour of "search …" for four changed files.
  * The review ends with what it found, on this computer and on each git server; the places that use a changed method are
- * answered for without a tool. (The count itself: agents-look-ups.test.ts, the real agents: test/agents/look-ups.test.ts.)
+ * answered for without a tool. (The count itself: agents-look-ups.test.ts, the real agents: test/agents/look-ups.ts.)
  */
 describe('a review whose model looks things up without end', () => {
   let kit: DesktopAgentKit;

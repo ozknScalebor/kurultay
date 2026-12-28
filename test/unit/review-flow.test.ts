@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
+import { endless } from '../../src/agents/look-ups.js';
 import { LOOKS, proves, reviewFlow, type FlowResult, type Said, type Verdict } from '../../src/desktop/review-flow.js';
 import type { ReviewNote } from '../../src/desktop/review-notes.js';
-import { repeated } from '../../src/desktop/review-shared.js';
+import { judge, repeated } from '../../src/desktop/review-shared.js';
 import type { ReviewComment } from '../../src/review/comment.js';
 import { anchor, parseDiff } from '../../src/review/diff.js';
 import { tmpProject } from '../helpers.js';
@@ -17,7 +18,7 @@ const json = (v: unknown) => `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
 const isCheck = (t: string) => t.startsWith('You check the findings');
 const isAgain = (t: string) => t.startsWith('[Kurultay] The findings were checked once more');
 const isPlaces = (t: string) => t.startsWith('You check the places');
-const idsOf = (t: string, kind: 'finding' | 'place') => (new RegExp(`Answer for every ${kind} \\(([^)]*)\\)`).exec(t)?.[1] ?? '').match(/[UF]\d+/g) ?? [];
+const idsOf = (t: string, kind: 'finding' | 'place') => (new RegExp(`Answer for every ${kind} \\(([^)]*)\\)`).exec(t)?.[1] ?? '').match(/[UF]\d+(?:\.\d+)?/g) ?? [];
 
 interface Setup {
   base: Record<string, string>;
@@ -27,6 +28,8 @@ interface Setup {
   language?: 'Turkish' | 'English';
   said?: Said[];
   notes?: () => ReviewNote[];
+  /** the second conversation and those after it are opened only then */
+  later?: () => boolean;
   signal?: AbortSignal;
 }
 interface Run { r: FlowResult; asked: Array<{ n: number; text: string; looks: number }>; findings: Map<string, ReviewComment>; verdicts: Map<string, Verdict>; phases: string[]; most: number }
@@ -75,6 +78,7 @@ async function flow(s: Setup): Promise<Run> {
       open: async (looks) => {
         const n = ++talks;
         let turn = 0;
+        while (n > 1 && s.later && !s.later()) await new Promise((res) => setTimeout(res, 2));
         return {
           say: async (text) => {
             asked.push({ n, text, looks });
@@ -621,6 +625,132 @@ describe('a review, step by step: a change of several parts', () => {
     assert.ok([...x.findings.values()].some((f) => f.path === 'b/c/Calc.java' && /`b\/c\/near\/Near\.java:4` – one argument/.test(f.comment)));
   });
 
+  /** a method in a class of its own, its real callers behind an interface: their files name another class */
+  const behind = {
+    base: { 'a/Orders.java': 'package a;\n\npublic class Orders {\n  Order find(int id) {\n    return one(id);\n  }\n}\n', ...Object.fromEntries([1, 2, 3].map((i) => [`z/Page${i}.java`, `package z;\nclass Page${i} {\n  void go(Service orders) {\n    Order o = orders.find(${i});\n    o.show();\n  }\n}\n`])) },
+    change: { ...long(4), 'a/Orders.java': 'package a;\n\npublic class Orders {\n  Order find(int id, int b) {\n    return one(id);\n  }\n}\n' },
+  };
+  const methodOf = (t: string) => /(M\d+) Orders\.find/.exec(t)![1];
+
+  it('a place shown with its line alone that may well be this one: what the line does not say is looked up by the second look', async () => {
+    const x = await flow({ ...behind, say: (t) => {
+      if (isPlaces(t)) return json({ places: [{ path: 'z/Page1.java', line: 4, method: methodOf(t), answer: 'unsure', why: 'which Service is it?' }, { path: 'z/Page1.java', line: 4, method: methodOf(t), answer: 'unsure', why: 'said twice' }, { path: 'z/Nowhere.java', line: 9, method: methodOf(t), answer: 'unsure', why: 'nobody showed it' }] });
+      return calm(t) ?? 'ok';
+    } });
+    assert.match(x.asked.find((a) => isPlaces(a.text))!.text, /only when it may well be this one all the same, and is broken, or unsure \(none: an empty list\)/);
+    assert.deepEqual([...x.findings.values()].map((f) => f.comment), ['It is not clear whether this change breaks these places that use it:\n- `z/Page1.java:4` – which Service is it?']);
+    const check = x.asked.find((a) => isCheck(a.text))!;
+    assert.match(check.text, /z\/Page1\.java\n[\s\S]*o\.show\(\);/);
+    assert.equal(check.looks, LOOKS);
+    assert.deepEqual(x.r.gaps, []);
+  });
+
+  it('… nobody answers for those: asked once more, then they are named', async () => {
+    for (const how of ['words', 'words once', 'nothing', 'fails'] as const) {
+      let n = 0;
+      const x = await flow({ ...behind, say: (t, { turn }) => {
+        if (!isPlaces(t) && !/^\[Kurultay\] No answer came/.test(t)) return calm(t) ?? 'ok';
+        n++;
+        if (how === 'fails') throw new Error('it broke off');
+        return how === 'nothing' || (how === 'words once' && turn) ? json({ places: [] }) : 'Let me search for it first.';
+      } });
+      assert.equal(n, how.startsWith('words') ? 2 : 1, how);
+      assert.deepEqual(x.r.gaps, how === 'words' || how === 'fails' ? ['3 places with the same name were not looked at one by one (they seem to belong to another class): Orders.find (3)'] : [], how);
+    }
+  });
+
+  const gone = { base: { 'a/Calc.java': 'package a;\n\npublic class Calc {\n  int rate(int a) {\n    return a * 2;\n  }\n}\n', 'a/User.java': 'package a;\n\nclass User {\n  int tax(Calc c) {\n    return c.rate(1);\n  }\n}\n', 'a/More.java': 'package a;\n\nclass More {\n  int tax(Calc c) {\n    return c.rate(2);\n  }\n}\n' }, change: { ...long(4), 'a/Calc.java': null } };
+
+  it('a method of a deleted file has no line a second look could begin with: what the lines do not say is looked up before it is said', async () => {
+    const x = await flow({ ...gone, say: (t) => {
+      if (!isPlaces(t)) return calm(t) ?? 'ok';
+      const [more, user] = ['More', 'User'].map((c) => new RegExp(`a/${c}\\.java – (U\\d+)`).exec(t)![1]!);
+      if (/You have no tools here/.test(t)) return json({ places: [more, user].map((id) => ({ id, answer: 'unsure', why: 'is there another Calc?' })) });
+      return json({ places: [{ id: more, answer: 'fine' }, { id: user, answer: 'broken', why: 'no Calc is left' }] });
+    } });
+    const places = x.asked.filter((a) => isPlaces(a.text));
+    assert.deepEqual(places.map((a) => a.looks), [0, LOOKS]);
+    assert.match(places[1]!.text, new RegExp(`Somebody who saw only these lines could not say it: look up what they do not show\\. .*${LOOKS} times in all`));
+    assert.match(x.r.summary, /Findings with no line of the change to stand on:\n- Calc\.rate \(a\/Calc\.java\): This change breaks places that use it: `a\/User\.java:5` – no Calc is left\n/);
+    assert.deepEqual(x.r.gaps, []);
+    // … and so is what seems broken: the lines do not show that the class has moved
+    const look = (second: () => string) => flow({ ...gone, say: (t) => {
+      if (!isPlaces(t)) return calm(t) ?? 'ok';
+      return /You have no tools here/.test(t) ? json({ places: idsOf(t, 'place').map((id) => ({ id, answer: 'broken', why: 'rate was removed' })) }) : second();
+    } });
+    const fine = await look(() => json({ places: [{ id: 'U1', answer: 'fine' }, { id: 'U2', answer: 'fine' }, { id: 'U3', answer: 'fine' }, { id: 'U4', answer: 'fine' }] }));
+    assert.deepEqual([fine.r.summary.includes('User.java'), fine.r.gaps], [false, []]);
+    // (nobody could look it up: it is not certain)
+    const none = await look(() => { throw new Error('it broke off'); });
+    assert.match(none.r.summary, /It is not clear whether this change breaks these places that use it: `a\/More\.java:5` – rate was removed `a\/User\.java:5` – rate was removed/);
+    assert.deepEqual(none.r.gaps, []);
+  });
+
+  it('an answer that is no JSON, since the code it quotes has marks in it: the places it names by their line are read, too', async () => {
+    const x = await flow({ ...behind, say: (t) => (isPlaces(t) ? `\`\`\`json\n{"places": [{"path": "z/Page1.java", "line": 4, "method": "${methodOf(t)}", "answer": "broken", "why": "it still gives "one" argument"}, {"path": "z/Page2.java", "line": 4, "method": "${methodOf(t)}", "answer": "broken", "why": "so does this"}]}\n\`\`\`` : calm(t) ?? 'ok') });
+    assert.deepEqual([...x.findings.values()].map((f) => f.comment), ['This change breaks places that use it:\n- `z/Page1.java:4` – it still gives "one" argument\n- `z/Page2.java:4` – so does this']);
+  });
+
+  it('many places in one finding are checked ten at a time, each with its code; what is wrong for some of them stays for the others', async () => {
+    const name = (i: number) => `a/User${String(i).padStart(2, '0')}.java`;
+    const base = { 'a/Calc.java': gone.base['a/Calc.java'], ...Object.fromEntries(Array.from({ length: 23 }, (_, i) => [name(i), `package a;\n\nclass User${i} {\n  int tax(Calc c) {\n    return c.rate(${i});\n  }\n}\n`])) };
+    const change = { ...long(4), 'a/Calc.java': gone.base['a/Calc.java'].replace('a * 2', 'a * 3').replace('int a)', 'long a)') };
+    const run = (verdicts: Array<Record<string, unknown>>) => flow({ base, change, say: (t) => {
+      if (isPlaces(t)) return json({ places: idsOf(t, 'place').map((id) => ({ id, answer: 'unsure', why: `why ${id}` })) });
+      return isCheck(t) ? json({ findings: idsOf(t, 'finding').map((id, i) => ({ id, ...verdicts[i] })) }) : 'ok';
+    } });
+    const wrong = (i: number) => ({ verdict: 'wrong', why: 'c.rate takes the int as it is', proof: { path: name(i), line: 5, code: `return c.rate(${i});` } });
+    const x = await run([wrong(0), { verdict: 'unsure', question: 'May it be long?' }, wrong(20)]);
+    const check = x.asked.find((a) => isCheck(a.text))!.text;
+    assert.deepEqual(idsOf(check, 'finding'), ['F1', 'F1.2', 'F1.3']);
+    for (let i = 0; i < 23; i++) assert.match(check, new RegExp(`c\\.rate\\(${i}\\);`));
+    assert.equal(check.match(/It is wrong only when it is wrong for every place it names/g)!.length, 3);
+    const [id, all] = [...x.findings][0]!;
+    const of = (which: RegExp) => all.comment.split('\n').filter((l) => !l.startsWith('- ') || which.test(l)).join('\n');
+    const some = of(/User1\d/);
+    const why = 'c.rate takes the int as it is';
+    assert.equal(all.comment.split('\n').length - 1, 23);
+    assert.deepEqual([...x.verdicts], [[id, { kind: 'unsure', question: 'May it be long?', comment: some, out: [{ comment: of(/User0\d/), why }, { comment: of(/User2\d/), why }] }]]);
+    // (what was taken out stands with the reason among what the second look left out)
+    const st: Parameters<typeof judge>[0] = { findings: [{ id, path: all.path, line: all.line, severity: all.severity, body: all.comment }] };
+    judge(st, id, x.verdicts.get(id)!);
+    assert.deepEqual([st.findings.map((f) => f.body), st.leftOut!.map((f) => [f.path, f.body, f.why])], [[`May it be long?\n\n${some}`], [[all.path, of(/User0\d/), why], [all.path, of(/User2\d/), why]]]);
+    // all of them right, all of them wrong: as with any finding
+    assert.deepEqual([...(await run([{ verdict: 'right' }, { verdict: 'unsure' }, { verdict: 'right' }])).verdicts.values()], [{ kind: 'right' }]);
+    assert.deepEqual([...(await run([wrong(0), wrong(10), wrong(20)])).verdicts.values()], [{ kind: 'wrong', why }]);
+    // a doubt counts more than no answer, and the question is asked whoever has it
+    assert.deepEqual([...(await run([{ verdict: 'unsure' }, { verdict: 'unsure', question: 'May it be long?' }, {}])).verdicts.values()], [{ kind: 'unsure', question: 'May it be long?' }]);
+  });
+
+  it('… some of them are what another finding says, too: they stay with the others, nothing says of them that they are fine', async () => {
+    const calc = gone.base['a/Calc.java'];
+    const base = { 'a/Calc.java': calc, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`a/User${String(i).padStart(2, '0')}.java`, `package a;\n\nclass User${i} {\n  int tax(Calc c) {\n    return c.rate(${i});\n  }\n}\n`])) };
+    const x = await flow({ base, change: { ...long(4), 'a/Calc.java': calc.replace('int a)', 'int a, int b)') }, say: (t, { find }) => {
+      if (isPlaces(t)) return json({ places: idsOf(t, 'place').map((id) => ({ id, answer: 'broken', why: 'one argument' })) });
+      if (/int rate\(int a, int b\)/.test(t) && !isCheck(t)) find({ path: 'a/Calc.java', line: 4, comment: 'who still gives one argument does not compile' });
+      return isCheck(t) ? json({ findings: idsOf(t, 'finding').map((id) => ({ id, ...(id === 'F2' ? { verdict: 'wrong', same: 'F1' } : { verdict: 'right' }) })) }) : 'ok';
+    } });
+    assert.deepEqual([x.findings.size, [...x.verdicts.values()]], [2, [{ kind: 'right' }, { kind: 'right' }]]);
+  });
+
+  it('a model that calls tools where there are none loses those conversations only: the whole is looked over, and every finding checked', async () => {
+    const base = { 'a/Calc.java': gone.base['a/Calc.java'], ...Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`a/User${i}.java`, `package a;\n\nclass User${i} {\n  int tax(Calc c) {\n    return c.rate(${i});\n  }\n}\n`])) };
+    const run = (error: string) => flow({ base, change: { ...long(4), 'a/Calc.java': gone.base['a/Calc.java'].replace('int a)', 'int a, int b)') }, say: (t, { n, find }) => {
+      if (isPlaces(t)) throw new Error(error);
+      if (n === 1) find({ path: 'src/m0.ts', line: 2, comment: 'why?' });
+      return isCheck(t) ? json({ findings: [{ id: 'F1', verdict: 'unsure', question: 'Is it meant?' }] }) : 'ok';
+    } });
+    const x = await run(`Bad Request: ${endless(3)}`);
+    const places = x.asked.filter((a) => isPlaces(a.text)).length;
+    assert.ok(places >= 3 && places <= 4, `${places}: no more of them after three (two go at a time)`);
+    assert.equal(x.asked.filter((a) => /This change was reviewed in/.test(a.text)).length, 1);
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'unsure', question: 'Is it meant?' }]);
+    assert.equal(x.r.gaps.length, 200);
+    // … one that is gone is not asked any more
+    const y = await run('fetch failed');
+    assert.ok(!y.asked.some((a) => isCheck(a.text) || /This change was reviewed in/.test(a.text)));
+  });
+
   it('it does not say whether callers feel it, asked again too: they are looked at', async () => {
     const x = await flow({ base: callers, change: inside, say: (t) => calm(t) ?? 'ok' });
     assert.ok(x.asked.some((a) => /^\[Kurultay\] Do the callers of these methods feel the change: M\d+\?/.test(a.text)));
@@ -761,6 +891,32 @@ describe('a review, step by step: the person meanwhile', () => {
     assert.match(x.asked[0]!.text, /look at b/);
     assert.equal(x.r.summary, 'Second word.');
     assert.deepEqual([...x.verdicts.values()], [{ kind: 'right' }]);
+  });
+
+  it('a note the reviewer cannot be asked about: what was found before counts, and is checked; the review says so', async () => {
+    // (what the person wrote stays out of it: these lines are published)
+    const missed = 'The note added during the review was not taken into account everywhere (it broke off)';
+    const run = (change: Record<string, string>, fails: (n: number) => boolean, wait = false) => {
+      const notes: ReviewNote[] = [];
+      return flow({ base: small.base, change, notes: () => [...notes], ...(wait ? { later: () => notes.length > 0 } : {}), say: (t, { n, turn, find }) => {
+        if (calm(t)) return calm(t)!;
+        if (!turn && n === 1) {
+          find({ path: Object.keys(change)[0]!, line: 1, comment: 'zero' });
+          notes.push({ id: 'n1', text: 'look at b', at: '' });
+        }
+        if (turn && fails(n)) throw new Error('it broke off');
+        return `Word ${n}.`;
+      } });
+    };
+    const one = await run(small.change, () => true);
+    assert.deepEqual([one.r.status, one.r.error, one.r.summary, one.r.gaps], ['failed', 'it broke off', 'Word 1.', [missed]]);
+    assert.deepEqual([...one.verdicts.values()], [{ kind: 'right' }]);
+    // (with several reviewers: one of them did not take it)
+    const some = await run(long(6), (n) => n === 1);
+    assert.deepEqual([some.r.status, some.r.error, some.r.gaps, some.verdicts.size], ['done', undefined, [missed], 1]);
+    // … also when it is the only one the note came too late for: the others had it from the start
+    const late = await run(long(6), (n) => n === 1, true);
+    assert.deepEqual([late.r.status, late.r.error, late.r.gaps], ['done', undefined, [missed]]);
   });
 
   it('stopped: nothing more is asked, and it ends as stopped', async () => {

@@ -2,7 +2,7 @@
  * A review whose model searches on and on, against the real agents: neither ends that by itself (seen in a big project:
  * over an hour of searching, 124 searches in 45 seconds with a model that answers at once). The gateway counts what a
  * conversation looks up (src/agents/look-ups.ts) – it has to know whose request it is, with several conversations at the
- * same time and after the agent shortened one.
+ * same time and after the agent shortened one, be it after every single step.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { KurultayTool } from '../../src/agents/gateway.js';
 import { AgentHost, type RunHandle } from '../../src/agents/host.js';
-import { AGENTS } from '../../src/agents/specs.js';
+import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
@@ -21,7 +21,7 @@ import { caps, config, routerFor } from '../helpers.js';
 const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(fileURLToPath(new URL('../../..', import.meta.url)), 'vendor', 'agents');
 const wordsOf = (m: { content: unknown }): string => (typeof m.content === 'string' ? m.content : ((m.content ?? []) as Array<{ text?: string }>).map((p) => p.text ?? '').join(''));
 
-for (const agent of ['opencode', 'qwen'] as const) {
+export function agentLookUps(agent: AgentId): void {
   const installed = (() => { try { return existsSync(join(agentsDir, agent, AGENTS[agent].bin())); } catch { return false; } })();
 
   describe(`${AGENTS[agent].title}: a reviewer that searches on and on`, { skip: installed ? false : `${AGENTS[agent].title} is not installed – run: node scripts/fetch-agents.mjs ${agent}`, timeout: 110_000 }, () => {
@@ -30,8 +30,8 @@ for (const agent of ['opencode', 'qwen'] as const) {
     const work = join(base, 'project');
     let mock: MockServerHandle;
     let host: AgentHost;
-    /** the requests of the work: which conversation (its word), the tools it had, its last message */
-    let seen: Array<{ who: string; tools: string[]; last: string; search?: true }> = [];
+    /** the requests of the work: which conversation (its word), the tools it had, the calls it shows, its last message */
+    let seen: Array<{ who: string; tools: string[]; calls: number; last: string; search?: true }> = [];
     let summaries = 0;
     let n = 0;
     const found: string[] = [];
@@ -52,18 +52,20 @@ for (const agent of ['opencode', 'qwen'] as const) {
         const all = req.messages.map(wordsOf).join('\n');
         if (/^You are (?:a context summarization agent|the component that summarizes a conversation)/.test(wordsOf(req.messages[0]!))) {
           summaries++;
-          return { content: `<state_snapshot><overall_goal>Go on with CONVERSATION-${/CONVERSATION-(\w+)/.exec(all)?.[1]}.</overall_goal></state_snapshot>` };
+          const of = /CONVERSATION-(\w+)/.exec(all)?.[1];
+          return { content: `<state_snapshot><overall_goal>Go on with CONVERSATION-${of}.${of === 'DEEP' ? ' Nothing was found so far.'.repeat(350) : ''}</overall_goal></state_snapshot>` };
         }
         const who = /CONVERSATION-(\w+)/.exec(all)?.[1];
         // (OpenCode asks for a title, too, with the whole message)
         if (!who || /title generator/i.test(wordsOf(req.messages[0]!))) return { content: 'Title' };
         const tools = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
-        seen.push({ who, tools, last: wordsOf(req.messages.at(-1)!) });
+        seen.push({ who, tools, calls: req.messages.flatMap((m) => m.tool_calls ?? []).length, last: wordsOf(req.messages.at(-1)!) });
         const grep = tools.find((t) => /grep/.test(t));
         const own = tools.find((t) => /review_comment/.test(t));
         if (own && /\[Kurultay\] You have looked things up/.test(all) && !found.includes(who)) return { toolCall: { name: own, args: { comment: who } } };
         if (grep && seen.length < 80) seen.at(-1)!.search = true;
-        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } } } : { content: `The answer of ${who}.` };
+        // (one that thinks at length: each of its answers takes the conversation over the window)
+        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(1050), completionTokens: 6700 } : {}) } : { content: `The answer of ${who}.` };
       };
       mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm16', quality: 'good', tools: true, ctx: 16_384, handler }]);
       const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m1', 'mock', { contextWindow: 131_072 }), caps('m16', 'mock', { contextWindow: 16_384, maxOutputTokens: 2048 })]);
@@ -124,9 +126,18 @@ for (const agent of ['opencode', 'qwen'] as const) {
       seen = [];
       assert.equal(await say('CONVERSATION-LONG Review it.'), 'The answer of LONG.');
       assert.ok(summaries > 0, 'it was shortened');
-      // (what it did right before it was shortened is a guess: one fewer now and then, never more)
-      const n = searches('LONG');
-      assert.ok(n <= 12 + 1 && n >= 10, `${n} searches, ${summaries} summaries`);
+      assert.equal(searches('LONG'), 12 + 1, `${summaries} summaries`);
+    });
+
+    it('… nor does one that is shortened after every search or two, with a long summary each time: its requests never show how often it searched', async () => {
+      const h = await start('m16');
+      const say = await open(h, 8);
+      seen = [];
+      summaries = 0;
+      assert.equal((await say('CONVERSATION-DEEP Review it.')).slice(-19), 'The answer of DEEP.');
+      const most = Math.max(...of('DEEP').filter((r) => r.search).map((r) => r.calls));
+      assert.ok(summaries >= 4 && most <= 3, `${summaries} summaries, ${most} calls in a request`);
+      assert.equal(searches('DEEP'), 8 + 1);
     });
   });
 }

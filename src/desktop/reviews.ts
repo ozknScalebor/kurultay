@@ -150,7 +150,8 @@ export interface ReviewsDeps {
   openProject(root: string, bus: EventBus): Promise<App>;
   /** the review itself: a bundled agent reads the work tree and gives its findings */
   review: ReviewRunner;
-  changed(topic: string, id?: string, delay?: number): void;
+  /** `live`: only what it waits for at the moment is another thing – no list shows that */
+  changed(topic: string, id?: string, delay?: number, live?: boolean): void;
   track(owner: string, label: string): (e: KEvent) => void;
   endUsage(owner: string): void;
   /** throws while the models are tested */
@@ -1285,7 +1286,7 @@ export class Reviews {
       },
       onNow: (now) => {
         st.now = now;
-        this.deps.changed('reviews', st.id, 400);
+        this.deps.changed('reviews', st.id, 400, true);
       },
     });
     signal.throwIfAborted();

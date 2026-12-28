@@ -45,7 +45,13 @@ export interface LeftOut {
 /** What the second look says of a finding, in the review: a wrong one is left out (with the reason, for the person to see), an unsure one is marked, what would settle it in front of it. Gives back the one that is left out. */
 export function judge<F extends Omit<LeftOut, 'why'> & { id: string; unsure?: true }>(st: { findings: F[]; leftOut?: LeftOut[] }, id: string, v: Verdict): F | undefined {
   const f = st.findings.find((x) => x.id === id);
-  if (!f || v.kind === 'right') return undefined;
+  if (!f) return undefined;
+  if (v.kind !== 'wrong') {
+    if (v.comment) f.body = v.comment;
+    // (some of its places are fine: the person sees which, and why)
+    if (v.out) st.leftOut = [...(st.leftOut ?? []), ...v.out.map((o) => ({ path: f.path, line: f.line, severity: f.severity, body: o.comment, why: o.why }))];
+  }
+  if (v.kind === 'right') return undefined;
   if (v.kind === 'wrong') {
     st.findings = st.findings.filter((x) => x !== f);
     st.leftOut = [...(st.leftOut ?? []), { path: f.path, line: f.line, severity: f.severity, body: f.body, why: v.why }];

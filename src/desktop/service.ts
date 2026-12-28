@@ -893,7 +893,7 @@ export class DesktopService extends EventEmitter {
       config: () => this.userConfig(),
       openProject: (root, bus) => this.openProject(root, bus),
       review: (r) => this.reviewAgentRun(r),
-      changed: (topic, id, delay) => this.changed(topic, id, delay),
+      changed: (topic, id, delay, live) => this.changed(topic, id, delay, live),
       track: (owner, label) => this.track(owner, label, 'session'),
       endUsage: (owner) => this.endUsage(owner),
       notTesting: (what) => this.notTesting(what),
@@ -912,7 +912,7 @@ export class DesktopService extends EventEmitter {
       config: () => this.userConfig(),
       openProject: (root, bus) => this.openProject(root, bus),
       review: (r) => this.reviewAgentRun(r),
-      changed: (topic, id, delay) => this.changed(topic, id, delay),
+      changed: (topic, id, delay, live) => this.changed(topic, id, delay, live),
       track: (owner, label) => this.track(owner, label, 'session'),
       endUsage: (owner) => this.endUsage(owner),
       notTesting: (what) => this.notTesting(what),
@@ -1365,7 +1365,8 @@ export class DesktopService extends EventEmitter {
 
   /**
    * Tell the window that something changed (sessions are throttled: the log changes often). `live`: only the work of
-   * the running turn went on – the window reads that turn (sessions.live), not the whole session.
+   * the running turn went on – the window reads that turn (sessions.live), not the whole session –, or only what a
+   * review waits for: the lists are not read anew.
    */
   private changed(topic: string, id = '', delay = 0, live = false): void {
     if (this.disposed) return;
@@ -5810,7 +5811,7 @@ export class DesktopService extends EventEmitter {
     let again = true;
     const open = async (looks: number): Promise<Talk> => {
       r.signal.throwIfAborted();
-      waits.set('open', h ? WAITS.open : WAITS.start);
+      waits.set('open', host.alive(agent, r.label) ? WAITS.open : WAITS.start);
       // (an agent that ended meanwhile is started again)
       const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, signal: r.signal, permissions: 'read-only', tools, mcpServers: this.userMcp(), ...stuck });
       const first = run !== h;
@@ -5837,8 +5838,9 @@ export class DesktopService extends EventEmitter {
       let word = new ClosingWord();
       /** the steps told already, and the calls of Kurultay's own tools */
       const told = new Set<string>();
-      /** the steps that go on, and those that ended */
+      /** the steps that go on, Kurultay's own apart, and those that ended */
       const going = new Set<string>();
+      const mine = new Set<string>();
       const over = new Set<string>();
       const onEvent = (id: string, e: AgentEvent) => {
         if (id !== sid) return;
@@ -5851,11 +5853,13 @@ export class DesktopService extends EventEmitter {
         const own = isKurultayTool(e.step.title) || /review_comment/.test(e.step.title);
         if (e.step.status === 'completed' || e.step.status === 'failed') {
           over.add(e.step.id);
-          // (its end may be told after the model's next word)
-          if (going.delete(e.step.id) && !going.size && now === WAITS.look) waits.set(sid, WAITS.model);
-        } else if (now && !own && !over.has(e.step.id)) {
-          going.add(e.step.id);
-          waits.set(sid, WAITS.look);
+          mine.delete(e.step.id);
+          // (its end may be told after the model's next word; a finding of the same answer may be on its way still)
+          if (going.delete(e.step.id) && !going.size && now === WAITS.look) waits.set(sid, mine.size ? WAITS.write : WAITS.model);
+        } else if (now && !over.has(e.step.id)) {
+          (own ? mine : going).add(e.step.id);
+          // (a finding it hands over is written by the model, as its words are)
+          if (!own || !going.size) waits.set(sid, own ? WAITS.write : WAITS.look);
         }
         if (told.has(e.step.id)) return;
         if (first && !own) steps++;
@@ -5869,6 +5873,7 @@ export class DesktopService extends EventEmitter {
         say: async (text) => {
           word = new ClosingWord();
           going.clear();
+          mine.clear();
           waits.set(sid, WAITS.model, true);
           const stop = await run.rt.prompt(sid, text, r.signal).finally(() => waits.end(sid));
           const said = word.text.trim();

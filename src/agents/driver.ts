@@ -233,6 +233,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private ending?: Promise<void>;
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
+  /** the conversations that have no tools: they are not told to open a file (`limitLooks` in host.ts) */
+  readonly withoutTools = new Set<string>();
   /** the virtual model (one per window) each session was told */
   private toldWindow = new Map<string, string>();
   /** the folder each session works in (permissions are judged against it) */
@@ -488,7 +490,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.(sessionId, more && !words);
     if (command && command !== 'compact' && !this.commands.has(command)) message = `[Kurultay] A message, not a command:\n${message}`;
-    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
+    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.(), reads: !this.withoutTools.has(sessionId) });
     for (const r of roots) this.given.add(r);
     if (roots.length && !this.withFiles.has(sessionId)) {
       this.withFiles.add(sessionId);

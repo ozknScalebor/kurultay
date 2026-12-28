@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { LlmGateway } from '../../src/agents/gateway.js';
-import { conversationOf, summaryEnding, WithEnding, withoutPlace, type RunningTurn } from '../../src/agents/summary.js';
+import { conversationOf, summaryEnding, Talks, WithEnding, withoutPlace, type RunningTurn } from '../../src/agents/summary.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
@@ -187,6 +187,52 @@ describe('a conversation Qwen Code shortens', () => {
     const ending = summaryEnding(wanted([user(cut)]), [turn(words)], 500)!;
     assert.match(ending, /\n\nSTART (?:word )+[\s\S]*cut[\s\S]*END$/);
     assert.ok(ending.length < 4000, `${ending.length} characters`);
+  });
+
+  it('a long summary is cut when it is summed up in its turn, and what stood at its end with it: known from the requests before, it keeps its order and its name', () => {
+    const turns: RunningTurn[] = [{ session: 's1', sent: 'Review part 1', asked: [] }, { session: 's2', sent: 'Review part 2', asked: [] }];
+    const wants = user('First, reason in your <analysis> block. Then, produce the <state_snapshot> XML.');
+    const talks = new Talks();
+    const all = { uncut: (messages: unknown[]) => talks.see(messages, turns).messages };
+    const shortened = (part: number) => {
+      const ending = summaryEnding([user(`Review part ${part}`), wants], turns, 1000)!.replace('\n\n<analysis></analysis>', '\n\n');
+      return `<state_snapshot>What was read of part ${part}: ${'a line. '.repeat(1200)}</state_snapshot>${ending}\n\nResume the prior task using the summary above. Continue from the last in-flight step.`;
+    };
+    const [one, two] = [shortened(1), shortened(2)];
+    const cut = (text: string) => user(`<system-reminder>\nToday is Monday\n</system-reminder>${text.slice(0, 8000)}\n[...truncated for compaction]`);
+    assert.deepEqual(all.uncut([user(one)]), [user(one)], 'one that is whole stays as it is');
+    // (nobody saw the second one yet: it is another conversation, as before)
+    assert.match(conversationOf(all.uncut([cut(two), wants]), turns)!.id, /^sub-/);
+    all.uncut([user(two)]);
+    for (const [text, session, asked] of [[one, 's1', 'Review part 1'], [two, 's2', 'Review part 2']] as const) {
+      const c = conversationOf(all.uncut([cut(text), wants]), turns)!;
+      assert.deepEqual([c.id, c.asked, c.shortened], [session, [{ words: asked }], true]);
+      assert.match(summaryEnding(all.uncut([cut(text), wants]), turns, 1000)!, new RegExp(`word for word[^\n]*:\\n\\n${asked}$`));
+    }
+    // … a message of the person that was cut is its own
+    assert.deepEqual(all.uncut([cut('Review part 1'.repeat(1000))]), [cut('Review part 1'.repeat(1000))]);
+  });
+
+  it('two parts of a review at once whose first messages are cut in their common beginning: each is known by the calls in it, and keeps its order and its name', () => {
+    const [a, b] = ['alpha', 'beta'].map((file): RunningTurn => ({ session: file, sent: `${'You review a part of a change. '.repeat(150)}\n\n${file}.ts END OF ${file}`, asked: [] }));
+    const turns = [a!, b!];
+    const talks = new Talks();
+    const call = (file: string, id = `call_${file}`) => [{ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'read_file', arguments: `{"file_path":"${file}.ts"}` } }] }, { role: 'tool', tool_call_id: id, content: '1: x' }];
+    const cut = (t: RunningTurn) => user(`${t.sent.slice(0, 4000)}\n[...truncated for compaction]`);
+    const ends = (t: RunningTurn, calls: unknown[]) => {
+      const { messages, session } = talks.see(wanted([cut(t), ...calls]), turns);
+      return { asked: askedIn(summaryEnding(messages, turns, 4000, session)), c: conversationOf(messages, turns, session)! };
+    };
+    for (const t of turns) talks.see([system, user(`${rules}${t.sent}`), ...call(t.session)], turns);
+    for (const t of turns) {
+      const { asked, c } = ends(t, call(t.session));
+      assert.deepEqual([asked, c.id], [t.sent, t.session]);
+    }
+    // nothing says which one it is: told as it stands, not as the other one
+    assert.equal(ends(a!, call('gamma')).asked, `${a!.sent.slice(0, 4000)}\n[...truncated for compaction]`);
+    // (a server gives every call the same id, and both read the same file: the same, until one read another file, too)
+    for (const t of turns) talks.see([system, user(t.sent), ...call('both', 'call_0'), ...(t === b ? call('more', 'call_0') : [])], turns);
+    assert.deepEqual([ends(b!, [...call('both', 'call_0'), ...call('more', 'call_0')]).asked], [b!.sent]);
   });
 
   it('two works on one process, each with its own order', () => {

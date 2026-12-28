@@ -258,6 +258,11 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
   return 'max_turn_requests';
 }
 
+/** a step whose arguments name a file with `until` goes on until that file is there: a test looks at what is said meanwhile */
+const held = async (a: Record<string, unknown>, signal: AbortSignal): Promise<void> => {
+  while (typeof a.until === 'string' && !existsSync(a.until) && !signal.aborted) await new Promise((r) => setTimeout(r, 20));
+};
+
 async function tool(s: Session, c: { id: string; name: string; args: string }, signal: AbortSignal): Promise<string | Part[]> {
   let a: Record<string, unknown> = {};
   try { a = JSON.parse(c.args || '{}') as Record<string, unknown>; } catch { return 'bad arguments'; }
@@ -328,6 +333,9 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     // (OpenCode names only its tool at first: the file comes with the next word of the step)
     if (a.late) update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'read', kind: 'read', status: 'pending', locations: [], rawInput: {} });
     update(s.id, { sessionUpdate: a.late ? 'tool_call_update' : 'tool_call', toolCallId: c.id, title: a.late ? 'read' : `read ${String(a.path)}`, kind: 'read', status: a.late ? 'in_progress' : 'pending', locations: [{ path }], rawInput: a });
+    // (OpenCode does a step while the model writes the next one: `beside` names the file that one comes with)
+    if (a.beside) update(s.id, { sessionUpdate: 'tool_call', toolCallId: `${c.id}-beside`, title: 'kurultay_review_comment', kind: 'other', status: 'pending', rawInput: {} });
+    await held(a, signal);
     if (!(await permission(s, c.id, `read ${String(a.path)}`, 'read', [path]))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
     // a picture is shown to the model, as the real agents do
     const mime = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined;
@@ -337,11 +345,13 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     }
     const text = existsSync(path) ? readFileSync(path, 'utf8') : 'no such file';
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: text.slice(0, 2000) } }] });
+    await held({ until: a.beside }, signal);
     return text;
   }
   const mcp = (mcpTools.get(s.id) ?? []).find((t) => t.full === c.name);
   if (mcp) {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: c.name, kind: 'other', status: 'pending', rawInput: a });
+    await held(a, signal);
     if (!(await permission(s, c.id, c.name, 'other', []))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
     const r = (await mcp.server.request('tools/call', { name: mcp.name, arguments: a })) as { content?: Array<{ text?: string }> };
     const text = (r.content ?? []).map((x) => x.text ?? '').join('');

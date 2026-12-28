@@ -61,8 +61,8 @@ export const hasPicture = (text: string): boolean => picturesIn(text) > 0;
 /** how many pictures stand in one message: they take at most half of what the agent leaves of the window */
 export const picturesFor = (window?: number): number => (window ? Math.max(1, Math.min(LIMITS.perMessage, Math.floor((window - LIMITS.agentTokens) / 2 / IMAGE_TOKENS))) : LIMITS.perMessage);
 
-/** A message for an agent: short texts stand in it, of long ones the beginning and where the rest is – it reads what it needs. */
-export function tellAgent(text: string, o: { images?: boolean; /** of the model that gets it, in tokens */ window?: number } = {}): Told {
+/** A message for an agent: short texts stand in it, of long ones the beginning and where the rest is – it reads what it needs. `reads` false: it can open no file, and is not told to. */
+export function tellAgent(text: string, o: { images?: boolean; /** of the model that gets it, in tokens */ window?: number; reads?: boolean } = {}): Told {
   // (a mark nobody made here – code under review may have one in it – is text)
   const files = filesIn(text).flatMap((f) => { const a = getAttachment(f.id); return a ? [a] : []; });
   if (!files.length) return { text, images: [], roots: [] };
@@ -71,13 +71,14 @@ export function tellAgent(text: string, o: { images?: boolean; /** of the model 
   const parts: string[] = [];
   let room = roomFor(o.window);
   const most = picturesFor(o.window);
-  for (const a of files) {
+  const reads = o.reads !== false;
+  for (const [i, a] of files.entries()) {
     roots.push(pathIn(a, ''));
-    const head = `name="${attr(a.name)}" kind="${attr(kindOf(a))}" path="${attr(pathIn(a))}"`;
+    const head = `name="${attr(a.name)}" kind="${attr(kindOf(a))}"${reads ? ` path="${attr(pathIn(a))}"` : ''}`;
     if (a.kind === 'image') {
       const url = o.images === false || images.length === most ? undefined : pictureUrl(a);
       if (url) images.push({ mimeType: a.view!.mime, data: url.slice(url.indexOf(',') + 1) });
-      parts.push(`<file ${head}>${url ? `(picture ${images.length} of this message)` : `(open ${eyes(a)} with your file tool)`}</file>`);
+      parts.push(`<file ${head}>${url ? `(picture ${images.length} of this message)` : reads ? `(open ${eyes(a)} with your file tool)` : '(it is not shown here)'}</file>`);
       continue;
     }
     const t = a.text!;
@@ -89,9 +90,15 @@ export function tellAgent(text: string, o: { images?: boolean; /** of the model 
       parts.push(`<file ${head}>\n${inTag(whole)}${say}\n</file>`);
       continue;
     }
-    const first = start(textIn(a), Math.min(LIMITS.previewChars, Math.max(300, room)));
+    let size = Math.max(300, Math.min(LIMITS.previewChars, room));
+    if (!reads) {
+      // (nobody opens it: as much of it as leaves the files behind it their room)
+      const later = files.slice(i + 1).reduce((n, { text: x }) => n + (!x ? 0 : x.chars <= LIMITS.inlineChars ? x.chars : LIMITS.previewChars), 0);
+      size = Math.max(size, Math.min(LIMITS.inlineChars, room - later));
+    }
+    const first = start(textIn(a), size);
     room = Math.max(0, room - first.length);
-    parts.push(`<file ${head} text="${attr(pathIn(a, t.file))}">\n(It is too long to stand here: ${count(t.chars)} characters, ${count(t.lines)} lines. Its text is in the file named as text=; search in it and read the parts you need. It begins:)\n${inTag(first)}\n…${say}\n</file>`);
+    parts.push(`<file ${head}${reads ? ` text="${attr(pathIn(a, t.file))}"` : ''}>\n(It is too long to stand here: ${count(t.chars)} characters, ${count(t.lines)} lines. ${reads ? 'Its text is in the file named as text=; search in it and read the parts you need. It begins:' : 'The rest of it is not shown. It begins:'})\n${inTag(first)}\n…${say}\n</file>`);
   }
   return { text: `${said(text)}\n\n${HEAD}\n\n${parts.join('\n\n')}`, images, roots };
 }

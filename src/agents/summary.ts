@@ -17,7 +17,7 @@ export interface RunningTurn { session: string; sent: string; asked: Asked[]; be
 /** a conversation, as one of its requests shows it: what was asked in it, the turn it is of (else it is a sub-agent's), and whether it was shortened before */
 export interface Conversation { id: string; name: string; turn?: RunningTurn; asked: Told[]; shortened: boolean }
 
-interface Msg { role?: string; content?: unknown }
+interface Msg { role?: string; content?: unknown; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> }
 
 /** the last words of the request for a summary */
 const WANTED = /\s*First, reason in your <analysis> block\. Then, produce the <state_snapshot> XML\.\s*$/;
@@ -56,6 +56,63 @@ function endingOf(text: string): { name: string; asked: Told[] } | undefined {
   return { name: found[1]!, asked: [{ words: first!, ...(found[2]!.startsWith(OVER) ? { over: true } : {}) }, ...rest.map((words) => ({ words }))] };
 }
 
+/** the shortest text Qwen Code cuts for a summary, in characters: at 4,000 where there is little room, else at 8,000 */
+const CUT_AT = 4_000;
+/** conversations of a run whose long messages are kept */
+const KEPT = 64;
+
+/**
+ * What the requests of a run showed of its conversations so far. In the request for a summary Qwen Code cuts each long
+ * message: of a summary the one before it, which the gateway had ended with the order and the name; with little room the
+ * order itself, too – and the messages of two parts of a review begin alike. The conversation was another one from then
+ * on, or one with its neighbour. And two that are sent the same note at once are told apart by how they began.
+ */
+export class Talks {
+  /** the long messages of a conversation as they were, by its name */
+  private readonly texts = new Map<string, string[]>();
+  /** the conversation a call of a tool stands in */
+  private readonly calls = new Map<string, string>();
+  /** the session a conversation is of, by its first message */
+  private readonly begins = new Map<string, string>();
+
+  /** the messages of a request with those that were cut as they were (to know the conversation by, not to send), and its session as far as it was known before */
+  see(messages: unknown[], turns: RunningTurn[]): { messages: unknown[]; session?: string } {
+    const all = messages as Msg[];
+    // (a server may give every call the same id)
+    const calls = all.flatMap((m) => m.tool_calls?.map((c) => `${c.id}\n${c.function?.name}\n${c.function?.arguments}`) ?? []);
+    const cut = (m: Msg) => m.role === 'user' && textOf(m).includes(CUT);
+    const texts = all.some(cut) ? this.longOnes(calls) : [];
+    const shown = all.map((m) => {
+      const was = cut(m) ? texts.filter((t) => is(plain(textOf(m)), t)) : [];
+      return was.length === 1 ? { ...m, content: was[0] } : m;
+    });
+    const first = shown.find((m) => m.role === 'user' && plain(textOf(m)) && !OWN.test(plain(textOf(m))));
+    const begin = first && nameOf(plain(textOf(first)));
+    const session = begin && this.begins.get(begin);
+    const c = conversationOf(shown, turns, session);
+    if (c && !shown.some(cut)) {
+      for (const call of calls) this.calls.set(call, c.name);
+      this.texts.delete(c.name);
+      this.texts.set(c.name, shown.filter((m) => m.role === 'user' && textOf(m).length > CUT_AT).map((m) => plain(textOf(m))));
+      if (this.texts.size > KEPT) this.texts.delete(this.texts.keys().next().value!);
+      if (begin && c.turn && !c.shortened) this.begins.set(begin, c.turn.session);
+    }
+    return { messages: shown, ...(session ? { session } : {}) };
+  }
+
+  /** the long messages of the conversation most of these calls stand in; of all of them when none is known */
+  private longOnes(calls: string[]): string[] {
+    const times = new Map<string, number>();
+    for (const c of calls) {
+      const name = this.calls.get(c);
+      if (name && this.texts.has(name)) times.set(name, (times.get(name) ?? 0) + 1);
+    }
+    const most = Math.max(...times.values());
+    const names = times.size ? [...times].filter(([, n]) => n === most).map(([name]) => name) : [...this.texts.keys()];
+    return [...new Set(names.flatMap((n) => this.texts.get(n)!))];
+  }
+}
+
 /** which of the messages sent a message is made of, and of nothing else: those that got no answer stand in one with the next */
 function madeOf(text: string, sent: string[]): string[] {
   const one = sent.find((s) => is(text, s));
@@ -65,8 +122,8 @@ function madeOf(text: string, sent: string[]): string[] {
   return /[^\0\s]/.test(left) ? [] : parts;
 }
 
-/** Which conversation a request of Qwen Code is about, and what was asked in it so far: what the person asked in the turn's conversation, else what its summary says and each message since. */
-export function conversationOf(messages: unknown[], turns: RunningTurn[]): Conversation | undefined {
+/** Which conversation a request of Qwen Code is about, and what was asked in it so far: what the person asked in the turn's conversation, else what its summary says and each message since. `session`: the one that began like this (`Talks`). */
+export function conversationOf(messages: unknown[], turns: RunningTurn[], session?: string): Conversation | undefined {
   const all = messages as Msg[];
   const users = [...all.keys()].filter((i) => all[i]!.role === 'user');
   const said = users.map((i) => textOf(all[i]!).replace(WANTED, ''));
@@ -77,9 +134,9 @@ export function conversationOf(messages: unknown[], turns: RunningTurn[]): Conve
   const since = sent.map((m) => m.words);
   // (where a person asks, only their own words count; the message of a review is an order as a whole)
   const known = turns.map((turn) => ({ turn, sent: [...new Set([...turn.asked.map((a) => a.sent), turn.sent])].map(plain).filter(Boolean), asked: turn.asked.length ? turn.asked : [{ sent: turn.sent, words: plain(turn.sent) }] }));
-  // (one that several turns were sent is no sign of any: it is told as it stands)
+  // (one that several turns were sent is no sign of any – how the conversation began may be; else it is told as it stands)
   const fits = known.filter(({ sent }) => since.some((m) => madeOf(m, sent).length));
-  const found = known.find((t) => said[last]?.includes(`${BEGINS}${nameOf(t.turn.session)})`)) ?? (fits.length === 1 ? fits[0] : undefined);
+  const found = known.find((t) => said[last]?.includes(`${BEGINS}${nameOf(t.turn.session)})`)) ?? (fits.length === 1 ? fits[0] : fits.filter((t) => t.sent.some((s) => is(since[0]!, s))).length > 1 ? undefined : fits.find((t) => t.turn.session === session));
   const name = found ? nameOf(found.turn.session) : before?.name ?? (since.length ? nameOf(since[0]!) : '');
   if (!name) return undefined;
   const shortened = !!before;
@@ -126,10 +183,10 @@ export function orderAgain(asked: Told[], tokens: number, name = ''): string {
 }
 
 /** What the answer to a request is to end with, when the request asks for the summary of a conversation (`tokens`: the room for what was asked). */
-export function summaryEnding(messages: unknown[], turns: RunningTurn[], tokens: number): string | undefined {
+export function summaryEnding(messages: unknown[], turns: RunningTurn[], tokens: number, session?: string): string | undefined {
   const last = (messages as Msg[]).at(-1);
   if (last?.role !== 'user' || !WANTED.test(textOf(last))) return undefined;
-  const c = conversationOf(messages, turns);
+  const c = conversationOf(messages, turns, session);
   // (Qwen Code takes the empty block out again – and a block before it that the model did not close ends there, too. One in the person's words stays)
   return c?.asked.length ? `\n\n<analysis></analysis>${orderAgain(c.asked, tokens, c.name).replace(/<(?=\/?analysis>)/g, '< ')}` : undefined;
 }

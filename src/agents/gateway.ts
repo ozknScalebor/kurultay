@@ -26,8 +26,8 @@ import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 import { partOf, Reading } from './long-read.js';
-import { enough, LookUps, withWord } from './look-ups.js';
-import { conversationOf, orderAgain, summaryEnding, WithEnding, withoutPlace, type Asked, type RunningTurn } from './summary.js';
+import { CallsIn, endless, enough, LookUps, withWord } from './look-ups.js';
+import { conversationOf, orderAgain, summaryEnding, Talks, WithEnding, withoutPlace, type Asked, type Conversation, type RunningTurn } from './summary.js';
 import { TextCallWatch, type TextCall } from './text-call.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
@@ -201,6 +201,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly roles = new WeakMap<GatewayKey, Map<string, string>>();
   /** what the agent of a run read since the person's last message (by the conversation's id) */
   private readonly readings = new WeakMap<GatewayKey, Map<string, Reading>>();
+  /** what the requests of a run showed of its conversations (Qwen Code) */
+  private readonly talks = new WeakMap<GatewayKey, Talks>();
   /** the conversations of a run that may look things up only so often, or not at all */
   private readonly looks = new WeakMap<GatewayKey, Map<string, LookUps>>();
   /** models that were too slow for a run: it does not use them for a while – the other runs do */
@@ -234,7 +236,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.picturesAgain(key);
     const k = this.keys.get(key);
     if (k && !more) this.forget(k, talk);
-    if (k) this.looks.get(k)?.get(talk)?.again();
+    const looks = k && this.looks.get(k);
+    const own = looks?.get(talk);
+    own?.again();
+    // (its sub-agents begin anew with it; and nobody knows which of the conversations without a name it goes to)
+    for (const [id, l] of looks ?? []) if (l.guessed || own?.isSub(l)) looks!.delete(id);
   }
 
   /** A conversation of a run may use the agent's own tools only so often for each message; 0: it gets none (look-ups.ts). */
@@ -246,13 +252,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /**
-   * … of a request. In a run with limits, a conversation nobody can name (two that were sent the same message, by an
-   * agent whose requests do not say which one they are of) has the most any of them has, too: none goes on without end.
+   * … of a request. What a sub-agent looks up is looked up for the message its `parent` was sent. In a run with limits,
+   * a conversation nobody can name (two that were sent the same message, by an agent whose requests do not say which one
+   * they are of) has the most any of them has, too: none goes on without end.
    */
-  private looksOf(key: GatewayKey, talk: string): LookUps | undefined {
+  private looksOf(key: GatewayKey, talk: string, parent = ''): LookUps | undefined {
     const all = this.looks.get(key);
     if (!all || !talk) return undefined;
-    const known = all.get(talk) ?? new LookUps(Math.max(...[...all.values()].map((l) => l.most)));
+    const known = all.get(talk) ?? all.get(parent)?.sub() ?? new LookUps(Math.max(...[...all.values()].map((l) => l.most)), true);
     all.set(talk, known);
     return known;
   }
@@ -294,8 +301,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * … of Qwen Code, whose requests do not name their conversation. A sub-agent that was given the person's own words is
    * known by what it is told to be: the first request of a conversation is not a sub-agent's.
    */
-  private qwenReading(key: GatewayKey, messages: unknown[], turns: RunningTurn[], summary: boolean): Reading | undefined {
-    const c = conversationOf(messages, turns);
+  private qwenReading(key: GatewayKey, messages: unknown[], c: Conversation | undefined, turns: RunningTurn[], summary: boolean): Reading | undefined {
     if (!c) return undefined;
     const sub = `sub-${c.name}`;
     // (who writes the summary is told to be another one)
@@ -773,16 +779,20 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const turns = talk ? [] : key.turns?.() ?? [];
     if (!talk) body.messages = withoutPlace(body.messages ?? []);
     const orderRoom = Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 16);
-    const ending = talk ? undefined : summaryEnding(body.messages ?? [], turns, orderRoom);
+    const talks = this.talks.get(key) ?? new Talks();
+    this.talks.set(key, talks);
+    const { messages: shown, session } = talk ? { messages: [] } : talks.see(body.messages ?? [], turns);
+    const ending = talk ? undefined : summaryEnding(shown, turns, orderRoom, session);
     const pictures = imagesOf(body.messages).map(pictureId);
-    const reading = talk ? (tools ? this.readingOf(key, talk, req.headers['x-opencode-parent-session-id'] as string | undefined) : undefined)
-      : tools || ending ? this.qwenReading(key, body.messages ?? [], turns, !!ending) : undefined;
+    const parent = req.headers['x-opencode-parent-session-id'] as string | undefined;
+    const reading = talk ? (tools ? this.readingOf(key, talk, parent) : undefined)
+      : tools || ending ? this.qwenReading(key, body.messages ?? [], conversationOf(shown, turns, session), turns, !!ending) : undefined;
     const readBy = talk || ([...this.readings.get(key) ?? []].find(([, r]) => r === reading)?.[0] ?? '');
-    const looks = tools && !ending ? this.looksOf(key, readBy) : undefined;
-    const look = looks?.see(body.messages ?? [], (key.tools ?? []).map((t) => t.name)) ?? 'free';
-    if (look === 'endless') return json(400, { error: { message: `The agent goes on without end: it calls tools it does not have, after it looked things up ${looks!.n} times`, type: 'invalid_request_error' } });
+    const looks = tools && !ending ? this.looksOf(key, readBy, parent) : undefined;
+    const look = looks?.next();
+    if (look?.state === 'endless') return json(400, { error: { message: endless(looks!.n), type: 'invalid_request_error' } });
     /** the request goes without its tools: the agent can only answer */
-    const closed = look === 'closed';
+    const closed = look?.state === 'closed';
     const toolTokens = tools && !closed ? estimateTokens(JSON.stringify(body.tools)) : 0;
     if (reading) {
       const known = windowOf(named) ?? this.models().find((m) => m.id === named)?.context ?? MIN_AGENT_WINDOW;
@@ -792,9 +802,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const window = Math.min(known, goes?.caps.contextWindow ?? known);
       body.messages = reading.take(body.messages ?? [], partOf(window), (besides) => window - answerRoom(window) - toolTokens - messageTokens(besides));
     }
-    if (looks?.most && look !== 'free') {
+    if (looks?.most && look!.state !== 'free') {
       body.messages = withWord(body.messages ?? [], enough(looks.n, closed));
-      if (looks.first) this.bus?.emitEvent('llm.enough', { data: { label: key.label, n: looks.n } });
+      if (look!.first) this.bus?.emitEvent('llm.enough', { data: { label: key.label, n: looks.n } });
     }
     const gone = ending ? undefined : reading?.gone();
     if (lost || gone) body.messages = withAsked(body.messages ?? [], lost ?? [], orderRoom, gone);
@@ -907,7 +917,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
-        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead, ending, closed, readBy);
+        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead, ending, closed, readBy, looks);
         if (r === 'done' || r === 'broken') {
           if (tools) told.delete(talk);
           if (r === 'done') reading?.answered();
@@ -982,7 +992,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent, 'broken' when it broke off there or the agent left, else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** what the answer ends with */ ending?: string, /** its tools stay here (what it calls all the same is known by them) */ closed = false, /** its conversation, when it is known */ talk = ''): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** what the answer ends with */ ending?: string, /** its tools stay here (what it calls all the same is known by them) */ closed = false, /** its conversation, when it is known */ talk = '', /** what that one looked up so far */ looks?: LookUps): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
@@ -1101,6 +1111,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       took();
       if (asks) key.onAnswer?.();
       const usage = new UsageScanner();
+      const calls = looks && new CallsIn(stream);
       // the speed the app shows (Models: tok/s of each model): a streamed piece with something in it is about one token
       const dec = new TextDecoder();
       /** what the agent does not have yet: an answer that may turn out to be nothing but a tool call written as text */
@@ -1114,6 +1125,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       };
       const pump = (chunk: Uint8Array): void => {
         usage.feed(chunk);
+        calls?.feed(chunk);
         kept.push(chunk);
         this.touch(key);
         if (stream) recordTokens(h.caps.key, streamedPieces(dec.decode(chunk, { stream: true })));
@@ -1135,6 +1147,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const back = !!call && kept.length > 0;
       if (!back) {
         give();
+        // (counted before the agent has the end of it: its next request may be here at once)
+        looks?.called(calls!.end(), (key.tools ?? []).map((t) => t.name), closed);
         res.end(ends?.end());
         if (call) this.wrote.set(key, call);
       }

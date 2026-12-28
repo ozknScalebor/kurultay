@@ -1,5 +1,6 @@
 import { numbered, type FileDiff } from './diff.js';
 import type { Card, ChangeMap, Use } from './change-map.js';
+import { maskCode } from './outline.js';
 
 /**
  * How a change is given to a reviewer: whole when it is small – with the changed methods and the places that use them
@@ -163,32 +164,46 @@ function withCards(parts: Part[], cards: Card[]): Part[] {
 
 const row = (n: number, text: string) => ` ${String(n).padStart(5)}  ${cut(text)}`;
 
-/** how many lines above a place say where it stands */
+/** how many lines above a place say where it stands, and the most lines one of them has (a method's head may go on over some) */
 const HEADS = 5;
-/** of each line of a file, the nearest line above it that stands further out (0: none); worked out once a file */
-const outer = new WeakMap<string[], Int32Array>();
+const HEAD_LINES = 8;
+/** what is no head, and ends none: a label (C's `out:`, C++'s `public:`; not `else:`), and a line for the preprocessor (not JavaScript's private `#name`) */
+const NO_HEAD = /^\s*(?:#(?!(?!(?:(?:el)?ifn?(?:def)?|else|endif|define|undef|include(?:_next)?|import|pragma|region|endregion|error|warning|line|nullable|using)\b)[A-Za-z_$])|(?!(?:else|try|finally|default|do|except|ensure|begin|rescue|then)\b)(?:(?:public|private|protected)\s+)?[\w$]+\s*:\s*$)/;
+/** a file: of each line, the nearest line above it that stands further out (0: none); worked out once */
+const read = new WeakMap<string[], { code: string[]; up: Int32Array }>();
 /**
  * The lines above a line that it stands in – its loop, its method, its class –, by their indentation alone, so the same
- * way in every language. A bracket on a line of its own and a comment are none.
+ * way in every language. What a comment or a text over several lines has is none, nor is a bracket on a line of its own
+ * or the end of a head that goes on (`) throws IOException {`). Each with the last line it goes on to.
  */
-function headsAbove(lines: string[], line: number): number[] {
-  let up = outer.get(lines);
-  if (!up) {
-    up = new Int32Array(lines.length + 1);
+function headsAbove(lines: string[], line: number): Array<{ from: number; to: number }> {
+  let file = read.get(lines);
+  if (!file) {
+    file = { code: maskCode(lines.join('\n')).split('\n'), up: new Int32Array(lines.length + 1) };
     const open: Array<{ n: number; indent: number }> = [];
-    lines.forEach((l, i) => {
+    for (const [i, l] of file.code.entries()) {
       const front = /^\s*/.exec(l)![0];
       const indent = front.length + 3 * (front.split('\t').length - 1);
-      const head = /[\p{L}\p{N}_$]/u.test(l) && !/^\s*(?:\/\/|\/?\*|#)/.test(l);
+      const no = !l.trim() || NO_HEAD.test(l);
+      const head = !no && /[\p{L}\p{N}_$]/u.test(l) && !/^\s*[)\]]/.test(l);
       // (the bracket under a method's head does not end it)
-      while (open.length && l.trim() && open.at(-1)!.indent >= indent + (head ? 0 : 1)) open.pop();
-      up![i + 1] = open.at(-1)?.n ?? 0;
+      while (open.length && !no && open.at(-1)!.indent >= indent + (head ? 0 : 1)) open.pop();
+      file.up[i + 1] = open.at(-1)?.n ?? 0;
       if (head) open.push({ n: i + 1, indent });
-    });
-    outer.set(lines, up);
+    }
+    read.set(lines, file);
   }
-  const out: number[] = [];
-  for (let n = up[line] ?? 0; n && out.length < HEADS; n = up[n]!) out.unshift(n);
+  const { code, up } = file;
+  const out: Array<{ from: number; to: number }> = [];
+  for (let n = up[line] ?? 0; n && out.length < HEADS; n = up[n]!) {
+    let to = n;
+    for (let depth = 0; to < Math.min(line, n + HEAD_LINES); to++) {
+      const l = code[to - 1]!.trimEnd();
+      depth += (l.match(/[([]/g)?.length ?? 0) - (l.match(/[)\]]/g)?.length ?? 0);
+      if (depth <= 0 || (!/[([,]$/.test(l) && !/^\s*[)\]]/.test(code[to] ?? ''))) break;
+    }
+    out.unshift({ from: n, to: Math.min(to, n + HEAD_LINES - 1, line - 1) });
+  }
   return out;
 }
 
@@ -198,10 +213,11 @@ export function windows(lines: string[], at: Array<{ line: number; mark?: string
   let last = 0;
   for (const { line, mark } of [...at].sort((a, b) => a.line - b.line)) {
     for (const h of heads ? headsAbove(lines, line) : []) {
-      if (h <= last || h >= line - around) continue;
-      if (last && h > last + 1) out.push('  …');
-      out.push(row(h, lines[h - 1]!));
-      last = h;
+      for (let n = Math.max(h.from, last + 1); n <= h.to && n < line - around; n++) {
+        if (last && n > last + 1) out.push('  …');
+        out.push(row(n, lines[n - 1]!));
+        last = n;
+      }
     }
     const from = Math.max(last + 1, line - around);
     const to = Math.min(lines.length, line + around);
@@ -264,9 +280,17 @@ export function placesList(uses: Use[], max = 40): { text: string; left: number 
 /** the most places that are shown with nothing but their line, and the most characters of them */
 const LINES_SHOWN = 40;
 const LINES_CHARS = 6000;
+const ROUND_NAME = 160;
 
-/** the places with the line itself, for a reader who cannot open them, those nearest to the file `to` first; `left`: how many there was no room for */
-export async function placeLines(map: Pick<ChangeMap, 'read'>, uses: Use[], to: string): Promise<{ text: string; left: number }> {
+/** a line, or what stands around the name in a long one */
+function lineAt(line: string, name: string): string {
+  const l = line.trim();
+  const from = l.length <= ROUND_NAME ? 0 : Math.max(0, Math.min(l.search(new RegExp(`(?<![\\p{L}\\p{N}_$])${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![\\p{L}\\p{N}_$])`, 'u')) - ROUND_NAME / 2, l.length - ROUND_NAME));
+  return `${from ? '… ' : ''}${l.slice(from, from + ROUND_NAME)}${from + ROUND_NAME < l.length ? ' …' : ''}`;
+}
+
+/** the places of a name with the line itself, for a reader who cannot open them, those nearest to the file `to` first: those there was room for, and how many are left */
+export async function placeLines(map: Pick<ChangeMap, 'read'>, uses: Use[], to: string, name: string): Promise<{ text: string; shown: Use[]; left: number }> {
   const dirs = to.split('/');
   const away = new Map<string, number>();
   for (const { path } of uses) {
@@ -275,12 +299,14 @@ export async function placeLines(map: Pick<ChangeMap, 'read'>, uses: Use[], to: 
     away.set(path, at < 0 ? -dirs.length : -at);
   }
   const out: string[] = [];
+  const shown: Use[] = [];
   let size = 0;
   for (const u of [...uses].sort((a, b) => away.get(a.path)! - away.get(b.path)!)) {
-    const l = `    ${u.path}:${u.line}: ${((await map.read(u.path))?.[u.line - 1] ?? '').trim().slice(0, 160)}`;
+    const l = `    ${u.path}:${u.line}: ${lineAt((await map.read(u.path))?.[u.line - 1] ?? '', name)}`;
     if (out.length >= LINES_SHOWN || (out.length && size + l.length > LINES_CHARS)) break;
     out.push(l);
+    shown.push(u);
     size += l.length + 1;
   }
-  return { text: out.join('\n'), left: uses.length - out.length };
+  return { text: out.join('\n'), shown, left: uses.length - out.length };
 }

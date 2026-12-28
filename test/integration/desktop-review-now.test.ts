@@ -60,6 +60,7 @@ describe('what a review waits for is said while it runs', () => {
   });
   after(() => {
     delete process.env.TEST_AGENT_DEAF;
+    delete process.env.TEST_AGENT_MCP_LATE;
     return kit.close();
   });
 
@@ -109,6 +110,47 @@ describe('what a review waits for is said while it runs', () => {
     });
   }
 
+  it('it looks something up, it writes – a finding it hands over, too –, and the next conversation is opened; the lists of the window are not read again for that', async () => {
+    const { root, look } = await local({ 'src/calc.js': CALC.replace('* 2', '* 3') });
+    const [read1, beside, found] = ['read', 'beside', 'found'].map((n) => join(kit.home, `go-on-${n}`)) as [string, string, string];
+    // (its MCP servers are there a moment after a conversation opened: it stands open that long before it is asked)
+    process.env.TEST_AGENT_MCP_LATE = '1000';
+    script = (step) => [
+      { ...read, toolCall: { name: 'read_file', args: { path: 'src/use.js', until: read1, beside } } } as MockReply,
+      { content: '', toolCall: { name: 'review_comment', args: { path: 'src/calc.js', line: 2, severity: 'major', comment: 'It is three now.', until: found } } } as MockReply,
+      { content: 'It multiplies by three now. '.repeat(20), chunkMs: 60 } as MockReply,
+    ][step];
+    const live: boolean[] = [];
+    const hear = (c: { topic: string; live?: true }) => { if (c.topic === 'local-review') live.push(!!c.live); };
+    await svc.call('local.start', { root });
+    try {
+      const first = await waitsFor(look, 'Looking things up');
+      await until(() => new Promise((r) => setTimeout(() => r(true), 500)), 1000, 'the changes before');
+      svc.on('change', hear);
+      writeFileSync(read1, '');
+      // (a finding of the same answer was on its way while it read: that goes on)
+      const same = await waitsFor(look, 'Writing');
+      writeFileSync(beside, '');
+      const second = await until(async () => {
+        const r = structuredClone(await look());
+        return r?.now?.what === 'Writing' && r.now.at > same.now!.at ? r : undefined;
+      }, 60_000, 'the next finding');
+      assert.deepEqual([second.activity, (second as LocalReviewState).findings, second.now!.at > first.now!.at], [['read src/use.js'], [], true], 'the finding is on its way');
+      await until(() => live.length, 10_000, 'the window is told');
+      svc.off('change', hear);
+      assert.deepEqual([...new Set(live)], [true], 'only of the review itself');
+      writeFileSync(found, '');
+      await until(async () => ((await look()) as LocalReviewState).findings.length, 60_000, 'the finding');
+      await waitsFor(look, 'Writing');
+      await waitsFor(look, 'Opening a conversation');
+      const done = await over(look) as LocalReviewState;
+      assert.deepEqual([done.status, done.now, done.findings.length], ['done', undefined, 1]);
+    } finally {
+      svc.off('change', hear);
+      delete process.env.TEST_AGENT_MCP_LATE;
+    }
+  });
+
   it('an agent that does not start: said; stopped, nothing is left of it', async () => {
     const { root, look } = await local({ 'src/calc.js': CALC.replace('* 2', '* 3') });
     process.env.TEST_AGENT_DEAF = 'initialize';
@@ -126,8 +168,8 @@ describe('what a review waits for is said while it runs', () => {
   it('a request that is not with the model yet: its server takes no more at a time, or the model is paused', async () => {
     const many = (n: number) => `export function f${n}(a) {\n${Array.from({ length: 250 }, (_, i) => `  a += ${i};`).join('\n')}\n  return a;\n}\n`;
     const { root, look } = await local({ 'src/m1.js': many(1), 'src/m2.js': many(2) });
-    const [asked, thought] = [gate(), gate()];
-    script = () => ({ content: 'It is read.', after: asked.shut, thinks: thought.shut });
+    const [asked, thought, last] = [gate(), gate(), gate()];
+    script = (_step, brief) => (/This change was reviewed in/.test(brief) ? { content: 'It is read.', after: last.shut } : { content: 'It is read.', after: asked.shut, thinks: thought.shut });
     await svc.call('local.start', { root });
     const router = (svc as unknown as { agentRouter(): Router }).agentRouter();
     // the first part is with the model, the second waits behind it: the one that waits longer is told
@@ -136,16 +178,27 @@ describe('what a review waits for is said while it runs', () => {
     await until(() => router.slotsFor('e').queued === 1, 60_000, 'the second request');
     assert.equal((await look())?.now?.what, 'Waiting for the model');
     asked.open();
-    await waitsFor(look, 'Waiting: the model\'s server has all the requests it takes');
+    const busy = await waitsFor(look, 'Waiting: the model\'s server has all the requests it takes');
     thought.open();
+    // the parts are done: the look over the whole is what goes on now, and nothing is told of them any more
+    const whole = await until(async () => {
+      const r = structuredClone(await look());
+      return (r as LocalReviewState).phase === 'looking over the whole change' && r?.now?.what === 'Waiting for the model' ? r : undefined;
+    }, 60_000, 'the look over the whole');
+    assert.ok(whole.now!.at > busy.now!.at, 'counted from its own request');
+    last.open();
     assert.equal((await over(look)).status, 'done');
 
     // the model did not answer other work a moment ago: nobody is asked before it is back
     const pause = (until: number) => { for (const h of router.list()) h.health.circuitOpenUntil = until; };
     pause(Date.now() + 60_000);
+    const again = gate();
+    script = () => ({ content: 'It is read.', after: again.shut });
     await svc.call('local.start', { root });
-    await waitsFor(look, 'Waiting: the model did not answer before and is paused');
+    const paused = await waitsFor(look, 'Waiting: the model did not answer before and is paused');
     pause(0);
+    assert.ok((await waitsFor(look, 'Waiting for the model')).now!.at > paused.now!.at, 'it is with the model now');
+    again.open();
     assert.equal((await over(look)).status, 'done');
   });
 });
