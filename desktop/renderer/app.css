@@ -92,6 +92,8 @@ main.screen { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; scrollbar-
 
 /* ---------- the sidebar: the brand, the places, the panel of the place, the models ---------- */
 nav.side { position: relative; width: 300px; flex: none; height: 100vh; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; font-size: 13px; }
+/* a press that moves a little is a click on what was pressed: the browser would drag the link away, and open nothing */
+.side a { -webkit-user-drag: none; }
 .side .brand { display: flex; align-items: center; gap: 8px; padding: 14px 12px 8px 16px; }
 .side .brand .home { display: inline-flex; align-items: center; gap: 9px; color: var(--text); text-decoration: none; border-radius: var(--r); padding: 2px 4px 2px 0; }
 .side .brand .home:hover { text-decoration: none; }
