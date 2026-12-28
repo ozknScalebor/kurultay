@@ -267,20 +267,22 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** start the agent process and run the ACP handshake */
   async start(): Promise<AcpInitResult> {
-    if (this.spec.sideChannel) {
+    // (its port was free when it was looked for, and the agent opens it a second later: taken meanwhile by another
+    // program or another agent that starts, the agent ends at once – it gets a second try, with another port)
+    for (let tries = this.spec.sideChannel ? 2 : 0; tries > 0; tries--) {
       const side = await newSideChannel().catch(() => undefined);
-      if (side) {
-        try {
-          return await this.launch(side);
-        } catch (e) {
-          if (!(e instanceof SideChannelError) || this.closed) throw e;
-          // its sub-agents could not be heard (the port taken meanwhile, something on this computer in between):
-          // started again without them – one that asks would wait for ever
-          const given = this.client;
-          this.client = undefined;
-          this.subAgents?.close();
-          await given?.close().catch(() => undefined);
-        }
+      if (!side) break;
+      try {
+        return await this.launch(side);
+      } catch (e) {
+        if (!(e instanceof SideChannelError) || this.closed) throw e;
+        // its sub-agents could not be heard (something on this computer in between): started again without them – one
+        // that asks would wait for ever
+        const given = this.client;
+        if (given?.alive) tries = 0;
+        this.client = undefined;
+        this.subAgents?.close();
+        await given?.close().catch(() => undefined);
       }
     }
     return this.launch();

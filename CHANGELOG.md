@@ -5,6 +5,7 @@
 - **The sidebar stands still while something works.** It was drawn anew every second, and what was under the pointer with it: the icons on top and the rows flickered, their tooltip went, and a click that fell between two drawings opened nothing. Icons and rows stay where they are now, only what changed in them is written anew.
 - A click on an icon or a row of the sidebar counts when the hand moves a little on it. From four pixels on it was taken for dragging the link away, and nothing opened.
 - *Review*: the list of projects closed while one typed in it, when something was working. *Search the work* did not show the rest again when its text was deleted after such a drawing.
+- OpenCode started without its sub-agents now and then: when another program took its port in the second it needs to start. It gets another one.
 
 ## v0.6.4
 

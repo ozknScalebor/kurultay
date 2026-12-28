@@ -486,10 +486,38 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     const rt = runtime((ctx) => (ctx.side ? ['-e', 'process.exit(1)'] : [FAKE]));
     rt.on('exit', (c) => exits.push(c));
     await rt.start();
-    assert.deepEqual(launches.map((c) => !!c.side), [true, false]);
+    assert.deepEqual(launches.map((c) => !!c.side), [true, true, false]);
     const { sessionId } = await rt.newSession(tmpdir());
     assert.equal(await rt.prompt(sessionId, 'hello'), 'end_turn');
     assert.deepEqual(exits, []);
+  });
+
+  it('its port is taken by another program while it starts: it gets another one, and its sub-agents are heard', async () => {
+    const taken = createServer();
+    open.push({ close: () => new Promise((r) => taken.close(r)) });
+    const api = new FakeInterface();
+    const rt = runtime(({ side }) => {
+      if (launches.length > 1) { void api.start(side!.port); return [FAKE]; }
+      // (as OpenCode: it cannot open its port, and ends)
+      taken.listen(side!.port, '127.0.0.1');
+      return ['-e', `require('node:net').createServer().listen(${side!.port}, '127.0.0.1')`];
+    });
+    const steps: string[] = [];
+    rt.on('event', (_s, e) => { if (e.type === 'tool') steps.push(e.step.title); });
+    await rt.start();
+    open.push(api);
+    assert.deepEqual(launches.map((c) => !!c.side), [true, true]);
+    const { sessionId } = await rt.newSession(tmpdir());
+    api.send('session.created', { info: { id: 'c1', parentID: sessionId } });
+    api.send('message.part.updated', { part: { type: 'tool', tool: 'bash', callID: 'x', sessionID: 'c1', state: { status: 'running', input: { command: 'npm test' } } } });
+    await until('its step', () => steps.includes('npm test'));
+  });
+
+  it('one that runs but does not come up is not tried twice: that is not its port', async () => {
+    const refuses = `process.stdin.once('data', (d) => console.log(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(d).id, error: { code: -32603, message: 'no' } })))`;
+    const rt = runtime((ctx) => (ctx.side ? ['-e', refuses] : [FAKE]));
+    await rt.start();
+    assert.deepEqual(launches.map((c) => !!c.side), [true, false]);
   });
 
   it('a question asked with Kurultay\'s tool: the person is asked before the call, the call gets the answer; declined, it is told to go on', async () => {
