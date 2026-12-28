@@ -84,6 +84,8 @@ export interface FakeAzure {
   /** what the server took: thread and comment posts, thread updates, pull requests opened */
   posts: Array<{ pr: number; kind: 'thread' | 'comment' | 'update' | 'create'; body: Record<string, unknown> }>;
   hits: string[];
+  /** requests that wait for their answer */
+  pending: number;
   /** more projects of the collection, with no pull request in them */
   others: string[];
   /** active pull requests the list leaves out (the token does not see the project in it) */
@@ -173,6 +175,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     builds: [],
     posts: [],
     hits: [],
+    pending: 0,
     unlisted: new Set(),
     refuseLines: new Set(),
     git,
@@ -345,6 +348,8 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     const q = url.searchParams;
     fresh();
     az.hits.push(`${req.method} ${path}`);
+    az.pending++;
+    res.once('close', () => az.pending--);
     const send = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(value));
     const auth = req.headers.authorization ?? '';
     const pass = auth.startsWith('Basic ') ? Buffer.from(auth.slice(6), 'base64').toString('utf8').split(':').slice(1).join(':') : '';

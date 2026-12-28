@@ -948,10 +948,16 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     rmSync(kept, { force: true });
     /** the reads of comments by a look at the list (Azure DevOps gives no number with it: each is read with every list, that is `beyond` nothing) */
     const looked = async (svc: DesktopService) => {
-      const hits = () => (kind === 'gitlab' ? gl.gl!.hits : gl.az!.hits).filter((h) => /\/(discussions|threads)$/i.test(h)).length;
+      const server = kind === 'gitlab' ? gl.gl! : gl.az!;
+      const hits = () => server.hits.filter((h) => /\/(discussions|threads)$/i.test(h)).length;
+      // (the list is there after a second, the comments are read on behind it: one before that is not at its end joins the next)
+      const rest = async () => {
+        for (let n = -1; n !== hits() || server.pending; await sleep(400)) n = hits();
+      };
+      await rest();
       const before = hits();
       const { items } = await list(svc);
-      for (let n = -1; n !== hits(); await sleep(400)) n = hits();
+      await rest();
       return { all: hits() - before, beyond: hits() - before - (kind === 'azure' ? items.length : 0) };
     };
     const reads = async (svc: DesktopService) => (await looked(svc)).beyond;

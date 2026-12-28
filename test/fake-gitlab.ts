@@ -57,6 +57,8 @@ export interface FakeGitLab {
   fork?: { id: number; bare: string };
   /** requests by path, for "was the server asked" */
   hits: string[];
+  /** requests that wait for their answer */
+  pending: number;
   /** the token the server takes (anything else: 401) */
   token: string;
   /** open merge requests the list leaves out (the token does not see the project in it, it moved between two pages) */
@@ -188,6 +190,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     posts: [],
     replies: [],
     hits: [],
+    pending: 0,
     token: opts.token ?? 'glpat-test',
     unlisted: new Set(),
     countOf: new Map(),
@@ -277,6 +280,8 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       const url = new URL(req.url ?? '/', 'http://x');
       const path = url.pathname;
       g.hits.push(`${req.method} ${path}`);
+      g.pending++;
+      res.once('close', () => g.pending--);
       await g.hold;
       const q = url.searchParams;
       const send = (status: number, value: unknown, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
