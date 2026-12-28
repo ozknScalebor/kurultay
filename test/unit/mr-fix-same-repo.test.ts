@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sameRepo } from '../../src/desktop/mr-fix.js';
+import { sameRepo } from '../../src/desktop/same-repo.js';
 
 /** Is a folder's remote the merge request's repository? A "no" downloads a second copy of a project that is open. */
 describe('the remote of a folder and the repository of a merge request', () => {

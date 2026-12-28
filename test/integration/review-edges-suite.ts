@@ -91,6 +91,11 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   const posts = () => gl.posts();
   const stateFile = (iid: number) => join(home, 'reviews', 'state', `${id(iid).replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
   const tree = (iid: number) => join(home, 'reviews', 'trees', `${gl.dir}-${iid}`);
+  /** the work tree of a review of an earlier version, or of one the app was closed in */
+  const old = (iid: number) => {
+    mkdirSync(tree(iid), { recursive: true });
+    writeFileSync(join(tree(iid), 'left.txt'), 'left');
+  };
   const emptyQueue = () => writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
 
   before(async () => {
@@ -347,8 +352,11 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     await setup(svc);
     await list(svc);
     const told: string[] = [];
+    // (its work tree goes with it: looked at before its last word)
+    let left: { broken: boolean; hacked: boolean } | undefined;
     script = (step, r) => {
       if (step > 0) told.push(String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? ''));
+      if (step === 3) left = { broken: readFileSync(join(tree(5), 'src', 'a.cpp'), 'utf8').includes('broken'), hacked: existsSync(join(tree(5), 'hacked.txt')) };
       return [
         call('write_file', { path: 'src/a.cpp', content: 'broken' }),
         call('run_command', { command: 'echo hacked > hacked.txt' }),
@@ -359,8 +367,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     const st = await review(svc, 5);
     assert.deepEqual([told[0], told[1]], ['the user refused', 'the user refused to run it']);
     assert.match(told[2], /int|return/, 'reading is fine');
-    assert.equal(readFileSync(join(tree(5), 'src', 'a.cpp'), 'utf8').includes('broken'), false);
-    assert.equal(existsSync(join(tree(5), 'hacked.txt')), false);
+    assert.deepEqual(left, { broken: false, hacked: false });
     assert.equal(st.status, 'draft');
     assert.equal(st.error, undefined);
     assert.match(st.summary ?? '', /^İşaretsiz bölme var\.\n\nSatıra konamayan bulgular:\n- src\/a\.cpp:999: Değişiklikte olmayan satır\.(?:\n\nProjede kullanıldığı yer|$)/, 'the closing word without the JSON, and what has no line to stand on');
@@ -544,43 +551,43 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     emptyQueue();
   });
 
-  it('merge requests that were merged or closed: their work trees are taken away, the others stay; while one is being reviewed its tree is not touched', async () => {
+  it('a work tree is there while its review runs, also when the merge request is closed meanwhile; those an earlier version kept are taken away', async () => {
     const svc = service();
     await setup(svc);
     await list(svc);
-    // the trees of !5 and !6 (reviewed before), and of !2
     script = (step) => [finish('Tamam.')][step];
     await review(svc, 2);
     await svc.call('reviews.discard', { id: id(2) });
-    for (const iid of [2, 5, 6]) assert.ok(existsSync(tree(iid)), `the tree of !${iid}`);
+    await until(() => !existsSync(tree(2)), 10_000, 'the tree of the review that ended to go');
+    // (kept until the merge request was closed: !5 is, !6 is not)
+    for (const iid of [5, 6]) old(iid);
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     script = (step) => [comment('src/a.cpp', 8, 'nit', 'Bir not.'), { content: '', toolCall: { name: 'finish', args: { summary: 'Tamam.' } }, after: held } as MockReply][step];
     await svc.call('reviews.start', { id: id(7) });
     await until(async () => ((await get(svc, id(7))).review?.findings.length ?? 0) === 1, 60_000, 'the finding');
     gl.shut(5);
-    gl.shut(6);
     gl.shut(7);
     const l = await list(svc);
-    assert.deepEqual(l.items.map((m) => m.iid).sort(), [1, 2, 3, 4, 8]);
+    assert.deepEqual(l.items.map((m) => m.iid).sort(), [1, 2, 3, 4, 6, 8]);
     // taken away in the background, after the list came
-    await until(async () => !existsSync(tree(5)) && !existsSync(tree(6)), 10_000, 'the trees of the closed ones to go');
-    assert.deepEqual([5, 6, 7, 2].map((iid) => existsSync(tree(iid))), [false, false, true, true]);
+    await until(async () => !existsSync(tree(5)) && !existsSync(tree(6)), 10_000, 'the old trees to go');
+    assert.ok(existsSync(tree(7)), 'the one that is read stays');
     // the record of a review stays (the history of the queue links to it)
     assert.ok(existsSync(stateFile(5)) && existsSync(stateFile(6)));
     release();
     await until(async () => !((await svc.call('reviews.list', {})) as { running: string[] }).running.length, 60_000, 'the review of the closed merge request to end');
-    await list(svc);
-    await until(async () => !existsSync(tree(7)), 10_000, 'taken away at the next look');
+    await until(async () => !existsSync(tree(7)), 10_000, 'taken away with the end of its review');
+    gl.shut(6);
     // the clone itself still works for the next review
     script = (step) => [finish('Tamam.')][step];
     const st = await review(svc, 2);
     assert.deepEqual([st.status, st.error], ['draft', undefined]);
   });
 
-  it('the list of merge requests does not wait while the work trees of closed ones are taken away (a large one takes seconds)', { timeout: 60_000 }, async () => {
+  it('neither the list of merge requests nor the end of a review waits while work trees are taken away (a large one takes seconds); a new review of the same merge request does', { timeout: 60_000 }, async () => {
     let release = () => {};
-    const held = new Promise<void>((r) => (release = r));
+    let held = new Promise<void>((r) => (release = r));
     const asked: string[] = [];
     const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0, reviewRemoveTree: async (dir) => {
       asked.push(dir);
@@ -589,23 +596,31 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     } });
     svcs.push(s);
     await setup(s);
-    await list(s);
-    assert.ok(existsSync(tree(2)));
-    gl.shut(2);
+    for (const iid of [2, 3]) old(iid);
     const l = await list(s);
-    assert.ok(!l.items.some((m) => m.iid === 2), 'the list came while the tree is still being taken away');
+    assert.ok(l.items.length, 'the list came while the trees are still there');
     await until(async () => asked.length === 1, 10_000, 'the tree to be taken away');
     assert.equal(asked[0], tree(2));
     // a look while one is taken away does not start a second removal at the same time …
-    assert.ok(existsSync(tree(3)));
-    gl.shut(3);
+    old(8);
     await list(s);
     assert.equal(asked.length, 1);
     release();
-    await until(async () => !existsSync(tree(2)), 10_000, 'the tree to go');
-    // … but what it found closed is taken away after it
-    await until(async () => !existsSync(tree(3)), 10_000, 'the tree of the merge request closed meanwhile to go');
-    assert.deepEqual(asked, [tree(2), tree(3)]);
+    // … but what it found is taken away after it
+    await until(async () => ![2, 3, 8].some((iid) => existsSync(tree(iid))), 10_000, 'the trees to go');
+    assert.deepEqual([...new Set(asked)], [tree(2), tree(3), tree(8)]);
+
+    held = new Promise<void>((r) => (release = r));
+    script = (step) => [finish('Tamam.')][step];
+    assert.equal((await review(s, 2)).status, 'draft');
+    assert.ok(existsSync(tree(2)), 'the review is over, its tree is still being taken away');
+    await s.call('reviews.start', { id: id(2) });
+    await sleep(500);
+    assert.deepEqual([(await get(s, id(2))).running, existsSync(join(tree(2), '.git'))], [true, true], 'the new one waits');
+    release();
+    await until(async () => !((await s.call('reviews.list', {})) as { running: string[] }).running.length, 60_000, 'the end of the second review');
+    const d = await get(s, id(2));
+    assert.deepEqual([d.review?.status, d.review?.error], ['draft', undefined]);
   });
 
   it('a fix for the head of a method that a line further down cannot work with – one the merge request does not show – is no suggestion: the reviewer is told, and gives one that fits', async () => {

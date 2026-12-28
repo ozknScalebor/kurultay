@@ -4320,6 +4320,7 @@ const REVIEW_GROUPS = [
 ];
 const REVIEW_SCOPES = [['all', 'All'], ['forme', 'For me to review'], ['mine', 'Mine']];
 const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor'], ['nit', 'Nit']];
+  ['reviewing', 'Reviewing'],
 
 /** A finding as Markdown: where it stands, how grave it is, what the reviewer says and the fix. */
 function findingText(f) {

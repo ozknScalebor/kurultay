@@ -146,16 +146,19 @@ describe('a merge request review around its draft', () => {
     git(other, 'add', '-A');
     git(other, 'commit', '-qm', 'other');
     git(other, 'worktree', 'add', '-q', '--detach', place);
-    script = () => call('finish', { summary: 'Fine.' });
+    let read: unknown[] | undefined;
+    script = () => {
+      read ??= [/a \/ b/.test(readFileSync(join(place, 'src', 'total.c'), 'utf8')), existsSync(join(place, 'other.txt'))];
+      return call('finish', { summary: 'Fine.' });
+    };
     await svc.call('reviews.start', { id: gl.id(7) });
     const d = await ended(gl.id(7));
     assert.equal(d.review?.status, 'draft', d.review?.error ?? d.error);
-    assert.match(readFileSync(join(place, 'src', 'total.c'), 'utf8'), /a \/ b/);
-    assert.ok(!existsSync(join(place, 'other.txt')));
+    assert.deepEqual(read, [true, false]);
   });
 
   it('the clones of two projects whose names differ in one letter beyond ASCII are two; a clone made under the plain name goes on for the project it is of', async () => {
-    const reviews = new Reviews({ config: () => ({ azure: { url: 'https://ado.local/tfs/Def', token: 't' } }) } as unknown as ReviewsDeps);
+    const reviews = new Reviews({ config: () => ({ azure: { url: 'https://ado.local/tfs/Def', token: 't' } }), projects: () => [] } as unknown as ReviewsDeps);
     const project = (name: string) => {
       const at = tmpProject({ [`${name}.txt`]: name }, { git: true });
       git(at, 'add', '-A');

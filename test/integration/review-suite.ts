@@ -234,6 +234,14 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
       ][step];
     };
     const before = posts().length;
+    /** the work tree, as it is while the reviewer reads it */
+    const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
+    let there: { file: string; changed: string } | undefined;
+    const says = script;
+    script = (step, r) => {
+      there ??= { file: readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), changed: execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim() };
+      return says(step, r);
+    };
     const started = (await svc.call('reviews.start', { id: id(1) })) as ReviewState;
     assert.deepEqual([started.status, started.mode], ['running', 'manual']);
     assert.equal(((await svc.call('reviews.start', { id: id(1) })) as ReviewState).startedAt, started.startedAt, 'a second start joins the running review');
@@ -285,12 +293,12 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     assert.equal(posts().length, before);
     const item = entry(await list(svc), 1);
     assert.deepEqual([item.group, item.review?.status, item.review?.findings, item.review?.drafts, item.userNotes], ['draft', 'draft', 3, 3, 0]);
-    // the work tree is the merge request's branch
-    const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
-    assert.match(readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), /return total\(v\) \/ v\.size\(\);/);
+    // the work tree was the merge request's branch, and it is gone with the review
+    assert.match(there!.file, /return total\(v\) \/ v\.size\(\);/);
     assert.ok(readFileSync(join(home, 'reviews', 'repos', gl.dir, '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
-    // asked with the settings the tree was checked out with (line endings differ by machine)
-    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim(), '', 'Kurultay\'s own folder is not a change of the tree');
+    await until(() => !existsSync(tree), 20_000, 'the work tree to go');
+    // (asked with the settings the tree was checked out with: line endings differ by machine)
+    assert.equal(there!.changed, '', 'Kurultay\'s own folder is not a change of the tree');
   });
 
   it('the draft is edited and published: each finding on its line with the commits of the change, then the closing note', async () => {

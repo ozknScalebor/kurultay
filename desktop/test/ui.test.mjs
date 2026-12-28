@@ -3972,7 +3972,7 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   await side.getByRole('button', { name: 'Refresh merge requests' }).click();
   await note.waitFor({ state: 'detached', timeout: 30_000 });
   // the screen without a merge request: how many there are of each kind
-  assert.deepEqual(await w.locator('.page .chip[data-count]').allTextContents(), ['Draft – not published: 0', 'Unreviewed: 1', 'Changed since review: 1', 'Reviewed: 2']);
+  assert.deepEqual(await w.locator('.page .chip[data-count]').allTextContents(), ['Reviewing: 0', 'Draft – not published: 0', 'Unreviewed: 1', 'Changed since review: 1', 'Reviewed: 2']);
   assert.deepEqual(errors, []);
 });
 
@@ -4306,7 +4306,8 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
     }
     // the groups of Review and of Jira fold too
     const rows = side.locator('a.item');
-    for (const [hash, group] of [['#/review', 'review:unreviewed'], ['#/jira', 'jira:work']]) {
+    // (the one being reviewed stands in a group of its own, first; it was in Unreviewed)
+    for (const [hash, group] of [['#/review', 'review:reviewing'], ['#/jira', 'jira:work']]) {
       await go(hash);
       await head(group).waitFor();
       const [n, had] = [Number(await head(group).locator('.badge').textContent()), await rows.count()];
@@ -4393,6 +4394,13 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await talk.waitFor({ timeout: 30_000 });
   await talk.locator('[data-jira-of="ABC-20"]').waitFor();
   assert.match(await talk.locator('[data-jira-of]').textContent(), /Kurultay's work for ABC-20 – 2 comments not answered yet\./);
+      if (group === 'review:reviewing') {
+        const groups = await side.locator('.day[data-group]').evaluateAll((els) => els.map((e) => [e.dataset.group, e.textContent]));
+        assert.equal(groups[0][0], 'reviewing', JSON.stringify(groups));
+        assert.match(await rows.first().textContent(), /Slow one/);
+        assert.equal(await rows.filter({ hasText: 'Slow one' }).count(), 1, 'and only there');
+        await shot('58-reviewing');
+      }
   assert.equal(await talk.locator('[data-discussion="r1"] [data-waiting]').count(), 1);
   assert.equal(await talk.locator('[data-discussion="r2"] [data-waiting]').count(), 1);
   assert.match(await talk.locator('[data-discussion="r1"]').textContent(), /Put the limit in a named constant\./);

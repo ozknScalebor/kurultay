@@ -172,7 +172,7 @@ export class GitRepo {
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
 
-  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
+  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
     const { args: pre, env: authEnv } = this.auth();
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const cwd = opts.cwd ?? this.dir;
@@ -184,7 +184,7 @@ export class GitRepo {
       const all = again ? anew(asked) : asked;
       const at = Date.now();
       const writes = WRITES.has(verbOf(args) ?? '');
-      const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000 };
+      const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000, input: opts.input };
       const r = await (rewrites(args) ? lasting(resolve(cwd), gitProcess(all, o), this.signal && abortLater(this.signal, WRITE_MS)) : gitProcess(all, { ...o, signal: this.signal, ...(writes ? { graceMs: WRITE_MS } : {}) }));
       // (the locks in a submodule's store say how far its checkout had come: checkOutMissing looks at them)
       if (r.ended) await this.unlock(cwd, at, !clones(args));
@@ -399,21 +399,26 @@ export class GitRepo {
     return failed;
   }
 
+  /** Is the repository's clone here? What is left of one that was broken off is taken away: git clones into an empty folder only. */
+  async cloned(url: string): Promise<boolean> {
+    // broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last. A fetch in such
+    // a clone brought no branch, and the repository could not be worked on any more
+    const at = join(this.dir, '.git');
+    const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
+    // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
+    const half = of?.code === 1 && !of.ended && !of.stdout.trim() && !of.stderr.trim();
+    // (or its .git is gone already)
+    if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
+    return existsSync(at);
+  }
+
   /** The shared clone of the repository: cloned once, fetched on every later call. */
   async sync(url: string): Promise<void> {
     // (git-lfs would sign in with what is in the address, whatever git is told)
     if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
     // a failure says the address it used: the one to compare with the server's in Settings › Git
     const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`) : e);
-    // a clone that was broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last.
-    // A fetch in it brought no branch, and the repository could not be worked on any more
-    const at = join(this.dir, '.git');
-    const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
-    // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
-    const half = of?.code === 1 && !of.ended && !of.stdout.trim() && !of.stderr.trim();
-    // (and what is left of one whose .git is gone already: git clones into an empty folder only)
-    if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
-    if (!existsSync(at)) {
+    if (!(await this.cloned(url))) {
       mkdirSync(this.dir, { recursive: true });
       await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch(async (e: unknown) => {
         // stopped: nothing half made stays
