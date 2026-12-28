@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fixFor, sameLine, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
-import { addressOf, cloneFolder, GitRepo } from '../integrations/gitlab.js';
+import { addressOf, cloneFolder, GitError, GitRepo } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
 import { saysDone } from '../integrations/jira-worker.js';
@@ -17,7 +17,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
-import { firstCopy } from './first-copy.js';
+import { copyAnew, firstCopy } from './first-copy.js';
 import { saidThere, type Said } from './review-flow.js';
 import { fileText, goWith, judge, refit, repeated, rulesBudget, sameComment, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import { sameRepo } from './same-repo.js';
@@ -372,7 +372,7 @@ interface MrSide {
 }
 
 /** what git says when a repository does not have something its history names, or has it damaged */
-const GAP = /unable to read|unable to find|missing (blob|tree|commit|object)|bad (object|tree)|could not (read|parse)( object| commit)? [0-9a-f]{40}|is corrupt|is empty|invalid sha1 pointer|unresolved deltas?|cannot read existing object|data stream error|failed to read (object|delta)|unable to unpack|offset beyond end|\.(pack|idx) (does not|is )|did not send all necessary objects/i;
+const GAP = /unable to read|unable to find|missing (blob|tree|commit|object)|bad (object|tree)|could not (read|parse)( object| commit)? [0-9a-f]{40}|is corrupt|is empty|invalid sha1 pointer|unresolved deltas?|cannot read existing object|data stream error|failed to read (object|delta)|unable to unpack|offset beyond end|invalid parent position|\.(pack|idx) (does not|is )|did not send all necessary objects/i;
 
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; missing?: string; me?: MrUser; error?: string };
@@ -722,7 +722,7 @@ export class Reviews {
    * A clone brought up to the server's. The first time it is made from the person's own folder of the repository, when
    * they have it open here: the server then sends only what that does not have yet. Their folder is only read.
    */
-  private async bring(clone: GitRepo, repo: { path: string; urls: string[] }, url: string, signal?: AbortSignal, show: (phase: string) => void = () => undefined): Promise<void> {
+  private async bring(clone: GitRepo, repo: { path: string; urls: string[] }, url: string, signal?: AbortSignal, show: (phase: string) => void = () => undefined, own?: string): Promise<void> {
     let here = await clone.cloned(url);
     if (!here) {
       const [kind, server] = [this.kind(), serverOf(this.kind(), this.gitlab())];
@@ -735,7 +735,7 @@ export class Reviews {
     }
     await clone.sync(url).catch(async (e: unknown) => {
       if (!here) throw e;
-      await this.fill(clone, url, e, signal, show);
+      await this.fill(clone, url, e, signal, show, own);
       await clone.sync(url);
     });
     show('fetching the branch');
@@ -743,16 +743,33 @@ export class Reviews {
 
   /**
    * After a failure: when the copy lacks something – the folder it was made from did not have it either, and nothing had
-   * asked for it; a file of it was lost –, the server sends everything once more, beside what is there: other reviews read
-   * on this copy now. Any other failure is thrown as it is.
+   * asked for it; a file of it was lost –, the server sends everything once more. That is the copy from now on; or it comes
+   * beside what is there, when somebody works on this one now. Any other failure is thrown as it is. `own`: the review's
+   * own work tree (it is made anew).
    */
-  private async fill(clone: GitRepo, url: string, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void): Promise<void> {
-    if (signal?.aborted || !GAP.test(errorMessage(e))) throw e;
+  private async fill(clone: GitRepo, url: string, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void, own?: string): Promise<void> {
+    if (signal?.aborted || !GAP.test(e instanceof GitError ? e.said : errorMessage(e))) throw e;
     show('downloading the project – its copy here is not complete');
-    await clone.refill(url).catch(() => {
+    await ((await this.unused(clone, own)) ? copyAnew(clone.dir, url, this.gitlab(), signal) : clone.refill(url)).catch(() => {
       throw signal?.aborted ? signal.reason : e;
     });
     show('fetching the branch');
+  }
+
+  /** Is a copy nobody's now: no work tree on it but `own` (another review, Fix with AI), and no branch of somebody's work? */
+  private async unused(clone: GitRepo, own?: string): Promise<boolean> {
+    const at = join(clone.dir, '.git', 'worktrees');
+    try {
+      for (const n of existsSync(at) ? readdirSync(at) : []) {
+        const tree = dirname(resolve(at, n, readFileSync(join(at, n, 'gitdir'), 'utf8').trim()));
+        if (existsSync(tree) && !(own && existsSync(own) && realpathSync.native(tree) === realpathSync.native(own))) return false;
+      }
+      const usual = (await clone.git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { allowFail: true })).stdout.trim().replace('refs/remotes/origin/', 'refs/heads/');
+      const branches = (await clone.git(['for-each-ref', '--format=%(refname)', 'refs/heads'])).stdout.split('\n').filter(Boolean);
+      return branches.every((b) => b === usual);
+    } catch {
+      return false;
+    }
   }
 
   /** git work on a clone: one after the other */
@@ -1131,7 +1148,7 @@ export class Reviews {
         const fork = await c.project(mr.sourceProjectId, signal).catch(() => undefined);
         if (fork?.httpUrl) await clone.git(['fetch', '--quiet', fork.httpUrl, `+refs/heads/${mr.sourceBranch}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
       }
-      if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
+      if (!(await has(mr.sha))) throw new GitError(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`, fetched.stderr);
       // (reviewed later from another computer, or Kurultay's own record is gone: the closing note names the commit)
       if (noted && !old?.sha.startsWith(noted)) {
         const ask = async (...args: string[]) => {
@@ -1171,11 +1188,11 @@ export class Reviews {
     };
     // two reviews of one repository share its clone: their git work on it goes one after the other
     const base = await this.gitQueue.turn(cloneDir, async () => {
-      await this.bring(clone, { path: project.path || mr.project, urls: [url, project.httpUrl, project.sshUrl] }, url, signal, show);
+      await this.bring(clone, { path: project.path || mr.project, urls: [url, project.httpUrl, project.sshUrl] }, url, signal, show, dir);
       try {
         return await layOut();
       } catch (e) {
-        await this.fill(clone, url, e, signal, show);
+        await this.fill(clone, url, e, signal, show, dir);
         return await layOut();
       }
     }, signal);

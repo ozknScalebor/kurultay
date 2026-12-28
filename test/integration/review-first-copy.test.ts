@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -171,7 +171,13 @@ describe('the first copy of a repository, from the person\'s folder', () => {
 
   it('names no file system may keep apart, or keep at all: all of them are in one file, as in a clone from the server; another repository\'s clone is never in the way', async () => {
     const names = ['Fix/one', 'fix/one', 'fix/two|three', 'fix/"four"'];
-    for (const n of names) git(seed, 'push', '-q', bare, `v1:refs/heads/${n}`);
+    // (the server keeps them: here all in one file as well – on Windows git cannot be asked to make them one by one)
+    git(bare, 'pack-refs', '--all');
+    const server = join(bare, 'packed-refs');
+    const were = readFileSync(server, 'utf8');
+    const [head, ...refs] = were.trimEnd().split(/\n(?!\^)/);
+    const name = (l: string) => Buffer.from(l.split('\n')[0]!.slice(41));
+    writeFileSync(server, `${[head, ...[...refs, ...names.map((n) => `${git(bare, 'rev-parse', 'v1')} refs/heads/${n}`)].sort((a, b) => Buffer.compare(name(a), name(b)))].join('\n')}\n`);
     try {
       const to = clone();
       // (team/app and team/app.new are two repositories)
@@ -189,7 +195,7 @@ describe('the first copy of a repository, from the person\'s folder', () => {
       assert.equal(git(to, 'rev-parse', 'origin/Fix/one'), git(bare, 'rev-parse', 'v1'));
       assert.ok(existsSync(join(other, 'theirs')));
     } finally {
-      for (const n of names) git(seed, 'push', '-q', bare, `:refs/heads/${n}`);
+      writeFileSync(server, were);
     }
   });
 
@@ -215,6 +221,26 @@ describe('the first copy of a repository, from the person\'s folder', () => {
     assert.deepEqual(names(), [whole]);
     git(to, 'fsck', '--full');
     assert.ok(!existsSync(`${to}~whole`));
+  });
+
+  it('a server that shows a long notice before git says anything: a tag that stands in the way is seen all the same', { skip: process.platform === 'win32' && 'a shell script as ssh' }, async () => {
+    const to = clone();
+    await new GitRepo(to).sync(url);
+    git(to, 'tag', 'late/mine', 'origin/main');
+    const script = join(base, 'ssh.sh');
+    writeFileSync(script, `#!/bin/sh\necho "${'Only for people of this company. '.repeat(40)}" >&2\nfor last; do :; done\ncd '${base}' && eval "$last"\n`);
+    chmodSync(script, 0o755);
+    const before = process.env.GIT_SSH_COMMAND;
+    process.env.GIT_SSH_COMMAND = script;
+    git(bare, 'tag', 'late', 'main');
+    try {
+      await new GitRepo(to).sync('git@git.example.invalid:app.git');
+      assert.deepEqual(git(to, 'tag', '--list', 'late*'), 'late');
+    } finally {
+      git(bare, 'tag', '-d', 'late');
+      if (before === undefined) delete process.env.GIT_SSH_COMMAND;
+      else process.env.GIT_SSH_COMMAND = before;
+    }
   });
 
   it('stopped: it ends, and nothing of it is left', async () => {

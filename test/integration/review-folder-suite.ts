@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it as test } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -35,7 +35,12 @@ const has = (cwd: string, sha: string): boolean => {
 type Item = { iid: number; group: string; running: boolean };
 type Detail = { group: string; running: boolean; review?: ReviewState };
 
-export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: the folder a review reads (${kind})`, () => {
+/** the first and the last scenario of each part – part 2: a folder or a copy that is damaged, or does not go together with the server */
+const PARTS = { 1: [1, 4], 2: [5, Infinity] };
+/** the suite on one git server: each server's parts in a test file of their own (a file has two minutes) */
+export const reviewFolderSuite = (kind: HostKind, part: keyof typeof PARTS = 1) => describe(`desktop service: the folder a review reads (${kind}, part ${part})`, () => {
+  let n = 0;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n >= PARTS[part][0]! && n <= PARTS[part][1]! ? test(...args) : undefined)) as typeof test;
   let gl: FakeHost;
   let mock: MockServerHandle;
   let script: (step: number, said: string) => MockReply | undefined;
@@ -216,6 +221,30 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     assert.ok(!has(clone(), mine));
   });
 
+  it('the old folder of a merge request is still being taken away when its next review starts: that waits for it', async () => {
+    let letGo = () => {};
+    const away = new Promise<void>((r) => (letGo = r));
+    let taking = 0;
+    const svc = await service();
+    const { deps } = (svc as unknown as { reviews: { deps: { removeTree?: (dir: string) => Promise<void> } } }).reviews;
+    deps.removeTree = async (dir) => {
+      if (!taking++) await away;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    };
+    script = () => finish('Tamam.');
+    await start(svc, 1);
+    await ended(svc, 1);
+    await until(() => taking === 1, 'the removal to begin');
+    phases.delete(1);
+    await start(svc, 1);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(!phases.get(1)?.includes('reviewing'), JSON.stringify(phases.get(1)));
+    letGo();
+    const d = await ended(svc, 1);
+    assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
+    await until(() => !trees().length, 'its folder to go');
+  });
+
   it('the person\'s folder does not have a file it should have: the copy cannot take in what is new, and is completed from the server', async () => {
     await nothingYet();
     const dir = theirs('app-damaged');
@@ -250,7 +279,7 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     }
   });
 
-  it('the person\'s folder lacks a file nobody had asked for: the first review that needs it gets it from the server, and the copy with everything on it stays', async () => {
+  it('the person\'s folder lacks a file nobody had asked for: the first review that needs it gets it from the server – beside what is there, when somebody works on the copy', async () => {
     await nothingYet();
     const dir = theirs('app-gap');
     gone(dir, 'origin/feat/2:src/a.py');
@@ -263,11 +292,18 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     const d = await ended(svc, 2);
     assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
     assert.ok(phases.get(2)!.some((p) => /its copy here is not complete/.test(p)), JSON.stringify(phases.get(2)));
-    assert.ok(existsSync(join(clone(), 'here')), 'nothing was taken away');
+    assert.ok(!existsSync(join(clone(), 'here')), 'nobody is on it: it is made anew');
     assert.ok(has(clone(), git(dir, 'rev-parse', 'origin/feat/2:src/a.py')));
     await until(() => !trees().length, 'its folder to go');
 
-    // a file of the copy itself is damaged, and it cannot take in what is new: the same
+    // a file of the copy itself is damaged, and it cannot take in what is new – and somebody works on it (Fix with AI, on a
+    // project that is not open here)
+    writeFileSync(join(clone(), 'here'), '');
+    const fix = join(tmpProject({}, { prefix: 'k-review-folder-' }), 'fix');
+    git(clone(), 'worktree', 'add', '--quiet', '--detach', fix, 'origin/main');
+    writeFileSync(join(fix, 'fix.txt'), 'on no server\n');
+    git(fix, 'add', '-A');
+    git(fix, 'commit', '-qm', 'fix');
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
     gone(clone(), 'refs/remotes/origin/feat/3:big.txt', true);
     gl.commit('feat/3', { 'big.txt': `${text(dir, 'HEAD:big.txt')}\none more` }, 'A line more');
@@ -277,30 +313,39 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     assert.deepEqual([e.review!.status, e.review!.error], ['draft', undefined]);
     assert.ok(phases.get(3)!.some((p) => /its copy here is not complete/.test(p)), JSON.stringify(phases.get(3)));
     assert.ok(existsSync(join(clone(), 'here')), 'nothing was taken away');
+    assert.equal(git(fix, 'log', '-1', '--format=%s'), 'fix');
+    assert.equal(git(fix, 'status', '--porcelain'), '');
     assert.deepEqual(readdirSync(join(home, 'reviews', 'repos')), [gl.dir], 'what was brought beside it is gone');
   });
 
-  it('the old folder of a merge request is still being taken away when its next review starts: that waits for it', async () => {
-    let letGo = () => {};
-    const away = new Promise<void>((r) => (letGo = r));
-    let taking = 0;
-    const svc = await service();
-    const { deps } = (svc as unknown as { reviews: { deps: { removeTree?: (dir: string) => Promise<void> } } }).reviews;
-    deps.removeTree = async (dir) => {
-      if (!taking++) await away;
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-    };
+  it('what is damaged is on no server any more – a tag of the person\'s own in their folder, a merged branch in the copy: one download mends it, and the next review needs none', async () => {
+    await nothingYet();
+    const dir = theirs('app-own');
+    git(dir, 'tag', '-a', '-m', 'mine', 'my-tag', 'main');
+    gone(dir, 'my-tag', true);
+    const svc = await service(dir);
     script = () => finish('Tamam.');
-    await start(svc, 1);
-    await ended(svc, 1);
-    await until(() => taking === 1, 'the removal to begin');
-    phases.delete(1);
-    await start(svc, 1);
-    await new Promise((r) => setTimeout(r, 1500));
-    assert.ok(!phases.get(1)?.includes('reviewing'), JSON.stringify(phases.get(1)));
-    letGo();
-    const d = await ended(svc, 1);
-    assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
-    await until(() => !trees().length, 'its folder to go');
+    const review = async (iid: number, n: number) => {
+      gl.commit(`feat/${iid}`, { 'src/a.py': `A = ${n}\n` }, `Now ${n}`);
+      gl.sync(iid);
+      phases.delete(iid);
+      await start(svc, iid);
+      const d = await ended(svc, iid);
+      assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined], `${n}`);
+      await until(() => !trees().length, 'its folder to go');
+      return phases.get(iid)!.filter((p) => /copying|downloading/.test(p)).map((p) => p.split(' ')[0]);
+    };
+    assert.deepEqual(await review(1, 41), ['copying', 'downloading']);
+    assert.deepEqual(await review(1, 42), []);
+    // (merged as one commit, and its branch deleted)
+    const last = git(gl.bare, 'rev-parse', 'feat/1');
+    gone(clone(), last, true);
+    git(gl.bare, 'update-ref', '-d', 'refs/heads/feat/1');
+    try {
+      assert.deepEqual(await review(2, 43), ['downloading']);
+      assert.deepEqual(await review(2, 44), []);
+    } finally {
+      git(gl.bare, 'update-ref', 'refs/heads/feat/1', last);
+    }
   });
 });

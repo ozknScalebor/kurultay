@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { kurultayHome } from '../config.js';
+import { kurultayHome, type GitLabConfig } from '../config.js';
 import { GitRepo, longPaths } from '../integrations/gitlab.js';
 import { sleep } from '../util/async.js';
 import { removeSoon } from '../util/remove.js';
@@ -90,6 +90,22 @@ async function copyInto(dir: string, from: Source, url: string, signal?: AbortSi
   if (from.usual === usual.name) await repo.git(['symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${usual.name}`]);
   await repo.git(['config', '--unset-all', 'remote.origin.tagOpt'], { allowFail: true });
   await repo.git(['remote', 'set-url', 'origin', url]);
+}
+
+/**
+ * The clone `dir` once more, from the server: the new one takes the place of the one that is there – which stays as it is when
+ * the server does not give it.
+ */
+export async function copyAnew(dir: string, url: string, git: GitLabConfig, signal?: AbortSignal): Promise<void> {
+  const [half, old] = [`${dir}~new`, `${dir}~old`];
+  try {
+    for (const d of [half, old]) await removeSoon(d, kurultayHome());
+    await new GitRepo(half, git, signal).sync(url);
+    await moved(dir, old, signal);
+    await moved(half, dir);
+  } finally {
+    for (const d of [half, old]) await removeSoon(d, kurultayHome()).catch(() => undefined);
+  }
 }
 
 /** a folder that was just written cannot be moved for a moment on Windows (an antivirus reads it) */

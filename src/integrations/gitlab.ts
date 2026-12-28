@@ -52,7 +52,12 @@ export function useSshPass(url: string, pass: string): void {
   sshPasses.set(sshName(url), pass);
 }
 
-export class GitError extends Error {}
+export class GitError extends Error {
+  /** `said`: all that git wrote – the message has its beginning (a server's notice before the sign-in may be all of that) */
+  constructor(message: string, readonly said = message) {
+    super(message);
+  }
+}
 
 /** What came of taking in others' commits (GitRepo.takeIn). */
 interface TakenIn {
@@ -201,7 +206,7 @@ export class GitRepo {
     };
     const to = NETWORK.has(args[0]) ? await this.goesTo(args, opts.cwd) : undefined;
     const r = to && remoteKind(to.url) === 'ssh' ? await this.overSsh(to, run, env) : await run([], to ? this.ownSignIn(to, env) : env);
-    if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+    if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`, r.stderr);
     return r;
   }
 
@@ -418,7 +423,7 @@ export class GitRepo {
     // (git-lfs would sign in with what is in the address, whatever git is told)
     if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
     // a failure says the address it used: the one to compare with the server's in Settings › Git
-    const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`) : e);
+    const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`, e.said) : e);
     if (!(await this.cloned(url))) {
       mkdirSync(this.dir, { recursive: true });
       await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch(async (e: unknown) => {
@@ -436,7 +441,7 @@ export class GitRepo {
       const fetched = (...args: string[]) => this.git(['fetch', '--quiet', '--prune', ...args, 'origin'], { timeoutMs: 30 * 60_000 });
       await fetched().catch(async (e: unknown) => {
         // a tag that is not the server's (any more) stands in the way of a new one ("release", and now "release/1.0"): it goes
-        if (e instanceof GitError && /'refs\/tags\/[^']+' exists|some local refs could not be updated/.test(e.message)) return fetched('--prune-tags', '--force');
+        if (e instanceof GitError && /'refs\/tags\/[^']+' exists|some local refs could not be updated/.test(e.said)) return fetched('--prune-tags', '--force');
         throw e;
       }).catch((e: unknown) => {
         throw from(e);
