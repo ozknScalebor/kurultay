@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { IssueChoice } from '../../src/integrations/jira-worker.js';
+import { gitHttpServer } from '../git-http-server.js';
 import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, restartApp, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
@@ -127,6 +128,8 @@ describe('Jira: a work that an earlier version took from its description keeps i
   });
 
   it('an address the person typed: only their own server is asked for its branches – what Kurultay signs in with there is not sent to another', async () => {
+    const path = join(home, 'config.json');
+    const before = readFileSync(path, 'utf8');
     let asked = 0;
     const other = createServer((_req, res) => {
       asked++;
@@ -139,7 +142,27 @@ describe('Jira: a work that an earlier version took from its description keeps i
       assert.equal(asked, 0);
       await assert.rejects(() => svc.call('jira.branches', { repo: `${fake.url}/team/none.git`, typed: true }), /the branches of .*none\.git could not be read/, 'its own is');
       assert.deepEqual((await svc.call('jira.branches', { repo: repoUrl(), typed: true }) as { default?: string }).default, 'main', 'one with no sign-in, too');
+      // by SSH nothing is sent – but no merge request could be opened there when the work is done
+      await assert.rejects(() => svc.call('jira.branches', { repo: 'git@git.example.invalid:team/app.git', typed: true }), /signs in to 127\.0\.0\.1 only/);
+      // the server gives itself another name in its own list than Settings has
+      const { fetch: real } = globalThis;
+      globalThis.fetch = async (url, init) => (/\/api\/v4\/projects\?/.test(String(url)) ? Response.json([{ path_with_namespace: 'team/app', http_url_to_repo: repo }]) : real(url, init));
+      try {
+        assert.deepEqual(((await svc.call('jira.repos', { search: 'app' })) as { repos: unknown[] }).repos.length, 1);
+      } finally {
+        globalThis.fetch = real;
+      }
+      await assert.rejects(() => svc.call('jira.branches', { repo, typed: true }), /could not be read/);
+      assert.ok(asked > 0);
+      // half an address looks like the short name in Settings
+      const { gitlab, ...rest } = JSON.parse(before) as { gitlab: { token: string } };
+      writeFileSync(path, JSON.stringify({ ...rest, gitlab: { ...gitlab, url: fake.url.replace('127.0.0.1', 'localhost') } }));
+      await assert.rejects(() => svc.call('jira.branches', { repo: 'http://localhost.example.invalid/team/app.git', typed: true }), /signs in to localhost only/);
+      // a token, and no server it is for
+      writeFileSync(path, JSON.stringify({ ...rest, gitlab: { token: gitlab.token } }));
+      await assert.rejects(() => svc.call('jira.branches', { repo, typed: true }), /the address of GitLab is not set/);
     } finally {
+      writeFileSync(path, before);
       other.close();
     }
   });
@@ -269,6 +292,26 @@ describe('Jira: the pipeline of a merge request is followed with the list', () =
       assert.doesNotMatch(manual.detail ?? '', /pipeline/);
     } finally {
       fake.hook.route = undefined;
+    }
+  });
+
+  it('the settings name the git server by a repository only (gitlab.repo): its token goes to that server, not to the one an issue is done on', async () => {
+    const path = join(home, 'config.json');
+    const before = readFileSync(path, 'utf8');
+    const { gitlab, ...rest } = JSON.parse(before) as { gitlab: { workDir: string; token: string } };
+    const other = await gitHttpServer(dirname(bare), 'oauth2', gitlab.token);
+    try {
+      writeFileSync(path, JSON.stringify({ ...rest, gitlab: { repo: `${fake.url}/team/app.git`, token: gitlab.token, workDir: gitlab.workDir } }));
+      fake.issues.push(issue('ABC-319', 'Elsewhere', 'x'));
+      await list(true);
+      ctl.script = (user, step) => (/ABC-319/.test(user) && step === 0 ? write('src/elsewhere.js') : undefined);
+      await svc.call('jira.run', { key: 'ABC-319', source: { kind: 'git', repo: `${other.url.replace('127.0.0.1', 'localhost')}/${basename(bare)}`, target: 'dev' }, mode: 'auto' });
+      await idle();
+      assert.ok(git(bare, 'branch', '--list', 'kurultay/ABC-319'), lines((await view('ABC-319')).log).join('\n'));
+      assert.deepEqual(other.seen.filter((s) => !s.agent.startsWith('git/')), [], 'only git went there');
+    } finally {
+      writeFileSync(path, before);
+      await other.close();
     }
   });
 });

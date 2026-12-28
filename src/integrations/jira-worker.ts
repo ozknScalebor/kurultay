@@ -22,7 +22,7 @@ import { mainRemote } from '../util/git-remote.js';
 import { branchName, cloneFolder, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CI_FAILED, CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
-import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
+import { ciApi, mrApi, openRequest, repoPathOf, requestName, serverOf, type CiApi, type MrApi } from './git-host.js';
 import { filesIn, markOf, removeAttachment, replaceMarks, spelled, titleOf } from '../attachments/store.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
@@ -502,8 +502,9 @@ export class JiraWorker {
     this.jira = config.jira;
     const { kind, cfg: gl } = activeGit(config);
     this.gitKind = kind;
-    // the app: the repository and the target are chosen in its window; the branch prefix is the one of Settings › Git
-    this.gitlab = opts.chosenPlace ? { ...gl, repo: undefined, targetBranch: undefined } : gl;
+    // the app: the repository and the target are chosen in its window; the branch prefix is the one of Settings › Git. (An
+    // address that is known by the repository only stays: the token is for that server, wherever an issue is done)
+    this.gitlab = opts.chosenPlace ? { ...gl, url: gl.url || serverOf(kind, gl), repo: undefined, targetBranch: undefined } : gl;
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
     branchName('ABC-1', this.gitlab.branchPrefix);

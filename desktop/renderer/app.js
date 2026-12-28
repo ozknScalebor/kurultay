@@ -4205,6 +4205,7 @@ async function runDialog(row, agent, opts = {}) {
     if (failed) set(gitInfo, failed);
     // (half an address is no repository: what was chosen before comes back)
     const keep = (repoSel.value === byAddress && !copy ? '' : repoSel.value) || startRepo;
+    byAddress = undefined;
     // the repository chosen before stays in the list (also when the server does not list it) – unless a word is looked for
     const all = keep && !search.value.trim() && !repos.some((r) => r.url === keep) ? [{ path: keep, url: keep }, ...repos] : repos;
     set(repoSel, all.length ? all.map((r) => h('option', { value: r.url, selected: r.url === keep }, r.path)) : h('option', { value: '' }, 'No repository found'));

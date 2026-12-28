@@ -5092,19 +5092,38 @@ export class DesktopService extends EventEmitter {
   /** The repositories of the git server (Run's window): a word of the name to look for. */
   private async jiraRepos(search: string) {
     const { kind, cfg: git } = activeGit(this.userConfig());
-    if (!git.token || !serverOf(kind, git)) throw new Error(`${hostName(kind)} is not set up – its address and token are in Settings › Git`);
-    return { repos: await mrApi(kind, git, this.opts.fetch).repos(search) };
+    const server = serverOf(kind, git);
+    if (!git.token || !server) throw new Error(`${hostName(kind)} is not set up – its address and token are in Settings › Git`);
+    const repos = await mrApi(kind, git, this.opts.fetch).repos(search);
+    for (const r of repos) this.cloneHosts.add(`${server} ${remoteHost(r.url)}`);
+    return { repos };
+  }
+
+  /** the names each git server (as Settings › Git has it) gives itself in its list of repositories: a public one, say, where Settings has the internal one */
+  private readonly cloneHosts = new Set<string>();
+
+  /**
+   * An address the person typed – also half of one – is asked for only when it is on the server of Settings › Git: what they
+   * sign in with there is sent to no other, and the merge request can be opened on that one alone.
+   */
+  private refuseOther(repo: string): void {
+    const { kind, cfg: git } = activeGit(this.userConfig());
+    if (!git.token && !git.password) return;
+    const server = serverOf(kind, git);
+    if (!server) throw new Error(`the address of ${hostName(kind)} is not set – enter it in Settings › Git first`);
+    const listed = this.cloneHosts.has(`${server} ${remoteHost(repo)}`);
+    const there = sameServer(kind, repo, server) || (kind === 'gitlab' && listed);
+    if (!there || (remoteKind(repo) === 'https' && !listed && !signsInTo(kind, repo, server))) throw new Error(`Kurultay signs in to ${serverName(kind, server)} only – choose a repository of it`);
   }
 
   /**
    * The branches of a repository (its clone address), the default one first – asked of git, any server. `typed`: an address
-   * the person typed, also half of one: what they sign in with on their own server is not sent to another.
+   * the person typed.
    */
   private async jiraBranches(repo: string, typed = false) {
     if (!repo.trim()) throw new Error('which repository?');
-    const { kind, cfg: git } = activeGit(this.userConfig());
-    const server = serverOf(kind, git);
-    if (typed && (git.token || git.password) && remoteKind(repo.trim()) === 'https' && !(server && signsInTo(kind, repo.trim(), server))) throw new Error(`Kurultay signs in to ${server ? serverName(kind, server) : `the ${hostName(kind)} of Settings › Git`} only – choose a repository of it`);
+    if (typed) this.refuseOther(repo.trim());
+    const { cfg: git } = activeGit(this.userConfig());
     const r = await new GitRepo(kurultayHome(), git).git(['ls-remote', '--symref', repo.trim(), 'HEAD', 'refs/heads/*'], { allowFail: true, timeoutMs: 60_000 });
     // git's own reason (its fatal line – the last one is often only "and the repository exists.")
     const lines = r.stderr.trim().split('\n').map((l) => l.trim()).filter(Boolean);
