@@ -942,7 +942,7 @@ export function signInFirst(env: NodeJS.ProcessEnv, cfg: Pick<GitLabConfig, 'url
 }
 
 /** a setting for one git command, in its environment: a secret is not on the disk or in the command line */
-function gitSetting(env: NodeJS.ProcessEnv, key: string, value: string): void {
+export function gitSetting(env: NodeJS.ProcessEnv, key: string, value: string): void {
   const n = Number(env.GIT_CONFIG_COUNT) || 0;
   env[`GIT_CONFIG_KEY_${n}`] = key;
   env[`GIT_CONFIG_VALUE_${n}`] = value;

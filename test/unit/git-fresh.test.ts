@@ -37,6 +37,8 @@ describe('git: is the branch behind its server', () => {
 
   it('tells a server that wants credentials from other failures', () => {
     assert.equal(failure("fatal: could not read Username for 'https://git.corp': terminal prompts disabled", 'https://git.corp/a.git').auth, 'https');
+    // (credential.interactive=false in the person's git settings: a newer git says it so)
+    assert.equal(failure('fatal: unable to get password from user', 'https://git.corp/a.git').auth, 'https');
     assert.equal(failure('remote: HTTP Basic: Access denied\nfatal: Authentication failed for', 'https://git.corp/a.git').auth, 'https');
     assert.equal(failure('git@git.corp: Permission denied (publickey).\nfatal: Could not read from remote repository.', 'git@git.corp:a.git').auth, 'ssh');
     assert.equal(failure('Host key verification failed.\nfatal: Could not read from remote repository.', 'git@git.corp:a.git').hostKey, true);
@@ -142,6 +144,8 @@ describe('git: is the branch behind its server', () => {
       writeFileSync(asks, `#!/bin/sh\necho "$1" >> '${window.replaceAll('\\', '/')}'\necho x\n`);
       chmodSync(asks, 0o755);
       git(project, 'config', 'core.askPass', asks.replaceAll('\\', '/'));
+      // (Windows sign-in, which a newer git tries by itself after a refusal, and an older one with this setting)
+      git(project, 'config', 'http.emptyAuth', 'true');
       const refused = await ask();
       assert.equal(existsSync(window), false, 'nothing is asked in a window');
       assert.deepEqual(seen.filter((x) => x === basic).length, 1, 'refused once');

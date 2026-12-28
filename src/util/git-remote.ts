@@ -71,7 +71,7 @@ export function remoteUser(url: string): string | undefined {
 export const sshRefused = (stderr: string): boolean => /Permission denied \(|passphrase|Load key .*: (incorrect|invalid)/i.test(stderr);
 
 /** HTTPS did not get in either: refused there, or not reached – SSH's own answer still stands */
-export const webRefused = (stderr: string): boolean => /Authentication failed|could not read (Username|Password)|terminal prompts disabled|Access denied|returned error: \d+|unable to access|repository .*not found|could not be found/i.test(stderr);
+export const webRefused = (stderr: string): boolean => /Authentication failed|could not read (Username|Password)|terminal prompts disabled|unable to get password from user|Access denied|returned error: \d+|unable to access|repository .*not found|could not be found/i.test(stderr);
 
 /**
  * The script SSH runs for a key's passphrase (SSH_ASKPASS): it prints the passphrase from the

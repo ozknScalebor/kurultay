@@ -1,7 +1,7 @@
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks } from '../util/git-lock.js';
 import { gitProcess, rewrites } from '../util/git-process.js';
-import { longPaths, ownGitDirs, PLAIN_NAMES, redact, schannelRetry, signInFirst, windowsTls } from '../integrations/gitlab.js';
+import { gitSetting, longPaths, ownGitDirs, PLAIN_NAMES, redact, schannelRetry, signInFirst, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -69,7 +69,7 @@ export function failure(stderr: string, url: string): FetchResult & { ok: false 
   const text = (said.length ? said : all).slice(-3).join(' ').slice(0, 400) || 'git fetch failed';
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)) return { ok: false, error: text, hostKey: true };
   const kind = remoteKind(url);
-  if (kind === 'https' && /Authentication failed|could not read (Username|Password)|terminal prompts disabled|HTTP Basic: Access denied|returned error: 40[13]|Invalid username or password/i.test(stderr)) return { ok: false, error: text, auth: 'https' };
+  if (kind === 'https' && /Authentication failed|could not read (Username|Password)|terminal prompts disabled|unable to get password from user|HTTP Basic: Access denied|returned error: 40[13]|Invalid username or password/i.test(stderr)) return { ok: false, error: text, auth: 'https' };
   if (kind === 'ssh' && sshRefused(stderr)) return { ok: false, error: text, auth: 'ssh' };
   return { ok: false, error: text };
 }
@@ -108,6 +108,8 @@ export async function netGit(root: string, url: string, args: string[], opts: { 
       // (without a helper git would ask by the person's askpass program: not when it is named, but empty)
       const first = { ...env, GIT_ASKPASS: '' };
       signInFirst(first, { url }, env.KURULTAY_GIT_USER, env.KURULTAY_GIT_PASS);
+      // (a newer git tries Windows sign-in by itself after a refusal, each time with the refused sign-in beside it: that is for the second try)
+      gitSetting(first, `http.${url}.emptyAuth`, 'false');
       const r = await go(first);
       if (!r.code || !(failure(r.stderr, url).auth || /returned error: 400\b|\blfs\b/i.test(r.stderr))) return r;
     }

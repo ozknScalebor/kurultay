@@ -47,6 +47,7 @@ describe('the same repository over HTTPS in place of SSH', () => {
     assert.ok(sshRefused('git@git.corp: Permission denied (publickey,password).\nfatal: Could not read from remote repository.'));
     assert.ok(!sshRefused('ssh: connect to host git.corp port 22: Connection timed out'));
     assert.ok(webRefused("fatal: Authentication failed for 'https://git.corp/a/b.git/'"));
+    assert.ok(webRefused('fatal: unable to get password from user'));
     assert.ok(!webRefused(' ! [rejected]        HEAD -> dev (non-fast-forward)'));
   });
 });
