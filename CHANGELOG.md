@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The sidebar stands still while something works.** It was drawn anew every second, and what was under the pointer with it: the icons on top and the rows flickered, their tooltip went, and a click that fell between two drawings opened nothing. Icons and rows stay where they are now, only what changed in them is written anew.
+- A click on an icon or a row of the sidebar counts when the hand moves a little on it. From four pixels on it was taken for dragging the link away, and nothing opened.
+- *Review*: the list of projects closed while one typed in it, when something was working. *Search the work* did not show the rest again when its text was deleted after such a drawing.
+- OpenCode started without its sub-agents now and then: when another program took its port in the second it needs to start. It gets another one.
 - **A merge request that is being reviewed stands under *Reviewing*.** It stayed in the group it was in, *Unreviewed* for most, until its review ended.
 - **The first review of a big project does not download it.** When the project is among your open projects, Kurultay makes its own copy from that folder – once, your folder is not touched – and fetches from the server only what is newer. A project that is not on your computer is downloaded as before. The files that a review lays out for its merge request are deleted when it ends; they stayed until the merge request was closed.
 - ***Queue* asks where the work is done, for every issue**, as *Run* does. *Queue all waiting* and *Run all waiting* are gone: each issue is handed over with its own place.

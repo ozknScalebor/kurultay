@@ -512,7 +512,7 @@ function readWhatIsThere(page) {
     };
   }
 }
-/** A button shown on hover: the side panel is drawn again when the models' usage changes and the row loses the hover – hover again, as a user does. */
+/** A button shown on hover: when the row changed its place meanwhile (a work that goes on comes first), it is hovered again, as a user does. */
 async function hoverClick(row, button) {
   for (let i = 0; ; i++) {
     await row.hover();
@@ -2364,16 +2364,14 @@ test('a new session from the sidebar, stopped while it works', async () => {
     await w.locator('.side .status button.minfo').hover();
     await w.evaluate(() => {
       const key = document.querySelector('.side .status button.minfo');
-      const side = document.querySelector('.side');
-      Object.assign(window, { __key: key, __keyOut: 0, __drawn: 0 });
+      Object.assign(window, { __key: key, __keyOut: 0, __asked: window.kurultayCalls['status.get'] });
       new window.MutationObserver((ms) => {
         for (const m of ms) {
           if ([...m.removedNodes].some((n) => n === key || n.contains?.(key))) window.__keyOut++;
-          if (m.target === side) window.__drawn++;
         }
-      }).observe(side, { childList: true, subtree: true });
+      }).observe(document.querySelector('.side'), { childList: true, subtree: true });
     });
-    await w.waitForFunction(() => window.__drawn >= 3, null, { timeout: 30_000 });
+    await w.waitForFunction(() => window.kurultayCalls['status.get'] - window.__asked > 3, null, { timeout: 30_000 });
     const kept = await w.evaluate(() => ({ out: window.__keyOut, same: window.__key === document.querySelector('.side .status button.minfo'), hover: window.__key.matches(':hover') }));
     assert.deepEqual(kept, { out: 0, same: true, hover: true }, 'Models\' key stays put under the pointer');
     await activity.getByRole('button', { name: 'Stop' }).click();
@@ -5366,6 +5364,11 @@ test('Search the work: a click elsewhere closes it and what is typed goes there;
     await side.locator('.scroll[data-old]').waitFor({ state: 'detached' });
     assert.equal(await box.inputValue(), 'login');
     assert.ok(await focused(message), 'the focus stays in the message');
+    // … and what it had left out is there again when its text goes
+    await box.fill('');
+    await row('Write the report').waitFor({ timeout: 5000 });
+    await box.fill('login');
+    await row('Write the report').waitFor({ state: 'detached' });
 
     // a click elsewhere closes it; what is typed goes there
     await message.click();
@@ -5406,6 +5409,267 @@ test('Search the work: a click elsewhere closes it and what is typed goes there;
     await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor({ timeout: 10_000 });
     await home();
     await closed();
+  } finally {
+    await second.close();
+  }
+});
+
+test('the sidebar while something works: what is under the pointer stays as it is, a press opens what was pressed, the focus stays on its row', async () => {
+  // a start of its own: the core's lists are the test's, and it says when something changed – as it does every second while a work runs
+  const second = await _electron.launch(launchOptions(tmp('k-ui-steady-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 700 });
+    const at = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+    const session = (n, more) => ({ id: `s${n}`, title: `Work ${n}`, status: 'done', updatedAt: at(n), ...more });
+    const mr = (n, project) => ({ id: `m${n}`, iid: n, project, title: `Change ${n}`, group: 'unreviewed', author: { username: 'ali', name: 'Ali' }, sourceBranch: `b${n}`, targetBranch: 'main' });
+    const lists = {
+      look: 0,
+      'projects.list': [{ path: '/p/app', name: 'app', branch: 'main', sessions: [session(99, { title: 'Runs', status: 'running' }), ...Array.from({ length: 30 }, (_, i) => session(30 - i))] }],
+      'jira.queue': { paused: true, history: [], items: Array.from({ length: 40 }, (_, i) => ({ key: `ABC-${i}`, title: `Issue ${i}`, state: 'queued', position: i + 1 })) },
+      'reviews.list': { configured: true, fetchedAt: at(1), items: Array.from({ length: 12 }, (_, i) => mr(i + 1, `team/p${i + 1}`)) },
+    };
+    await second.evaluate(({ ipcMain }, made) => {
+      const core = ipcMain._invokeHandlers.get('call');
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', async (e, method, params) => {
+        // (`late`: the git server answers last, after everything else was drawn)
+        if (method === 'reviews.list' && made.late) await new Promise((r) => setTimeout(r, made.late));
+        if (method in made) return { ok: true, value: made[method] };
+        const r = await core(e, method, params);
+        // (Jira's mark at the foot says which look this is: the sidebar has drawn it when its name is there)
+        return method === 'status.get' && r.ok ? { ...r, value: { ...r.value, jira: `Jira ${made.look}` } } : r;
+      });
+      globalThis.__lists = made;
+    }, lists);
+    /** the core says that something changed, and the sidebar has read its lists again (it does so at most once a second) … */
+    const read = async (more = {}) => {
+      Object.assign(lists, more, { look: lists.look + 1 });
+      const calls = () => w.evaluate(() => window.kurultayCalls['status.get'] ?? 0);
+      const before = await calls();
+      await second.evaluate(({ BrowserWindow }, made) => {
+        Object.assign(globalThis.__lists, made);
+        BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'projects' });
+      }, lists);
+      while ((await calls()) === before) await w.waitForTimeout(50);
+      await w.waitForTimeout(400);
+    };
+    /** … and is drawn with them */
+    const drawn = async (more) => {
+      await read(more);
+      await w.locator(`.side .svcmark.jira[title^="Jira ${lists.look} "]`).waitFor();
+    };
+    const side = w.locator('.side');
+    const icon = (name) => side.locator('.places').getByRole('link', { name, exact: true });
+    const row = (title) => side.locator('.sess', { has: w.locator(`a[title="${title}"]`) });
+    const middle = async (el) => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const go = async (hash) => {
+      await w.evaluate((h) => (location.hash = h), hash);
+      await w.waitForFunction((h) => location.hash === h, hash);
+      await drawn();
+    };
+    const hash = () => w.evaluate(() => location.hash);
+    await side.locator('.places').waitFor();
+    await go('#/new');
+    await row('Runs').waitFor();
+
+    // looked at frame by frame while it is drawn again, twice: the same element, lit all the time
+    for (const [name, el] of [['an icon', icon('Projects')], ['New session', side.locator('button.new')], ['a row', row('Work 28').locator('a')], ['Settings', side.locator('.foot').getByRole('link', { name: 'Settings', exact: true })]]) {
+      await w.mouse.move(...(await middle(el)));
+      await w.waitForTimeout(300);
+      await el.evaluate(async (e) => {
+        // (once it is lit)
+        await Promise.all((e.closest('.wk') ?? e).getAnimations({ subtree: true }).map((a) => a.finished));
+        const lit = (x) => { const c = window.getComputedStyle(x.closest('.wk') ?? x); return `${c.backgroundColor} ${c.backgroundImage} ${window.getComputedStyle(x).color}`; };
+        const seen = (window.__seen = { on: true, frames: 0, other: 0, look: new Set([lit(e)]) });
+        const r = e.getBoundingClientRect();
+        const frame = () => {
+          const now = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(e.tagName);
+          seen.frames++;
+          if (now !== e || !e.matches(':hover')) seen.other++;
+          if (now) seen.look.add(lit(now));
+          if (seen.on) window.requestAnimationFrame(frame);
+        };
+        window.requestAnimationFrame(frame);
+      });
+      await drawn();
+      await drawn();
+      const seen = await w.evaluate(() => { window.__seen.on = false; return { ...window.__seen, look: [...window.__seen.look] }; });
+      assert.ok(seen.frames > 5, `${name}: ${seen.frames} frames`);
+      assert.equal(seen.other, 0, `${name}: the same element under the pointer in each of ${seen.frames} frames`);
+      assert.equal(seen.look.length, 1, `${name} is lit all the time: ${seen.look.join(' | ')}`);
+    }
+    // … and the mark of what runs goes on, it does not begin again
+    const beat = () => row('Runs').locator('.smark').evaluate((e) => e.getAnimations()[0].currentTime);
+    const before = await beat();
+    await drawn();
+    assert.ok((await beat()) > before + 200, 'the mark goes on');
+
+    // pressed while it is drawn again
+    const press = async (el, meanwhile) => {
+      const [x, y] = await middle(el);
+      await w.mouse.move(x, y);
+      await w.mouse.down();
+      await meanwhile([x, y]);
+      await w.mouse.up();
+    };
+    await press(icon('Jira'), () => read());
+    await w.waitForFunction(() => location.hash === '#/jira');
+    // … a row, when others come above it: they come once it is let go
+    await go('#/projects');
+    await press(row('Work 29').locator('a'), async () => {
+      const top = await row('Work 29').evaluate((e) => e.getBoundingClientRect().top);
+      await read({ 'projects.list': [{ path: '/p/first', name: 'first', sessions: [session(100), session(101)] }, ...lists['projects.list']] });
+      assert.equal(await row('Work 29').evaluate((e) => e.getBoundingClientRect().top), top, 'the pressed row stays under the pointer');
+    });
+    await w.waitForFunction(() => location.hash === '#/s/s29');
+    await row('Work 101').waitFor();
+    // … when the screen moves on by itself meanwhile (a session that was just sent opens)
+    await press(icon('Queue'), async () => {
+      await w.evaluate(() => (location.hash = '#/s/s28'));
+      await row('Work 28').waitFor();
+      await w.waitForTimeout(200);
+    });
+    await w.waitForFunction(() => location.hash === '#/queue');
+    await go('#/new');
+    await press(side.getByRole('button', { name: 'Search the work' }), async () => {
+      await w.evaluate(() => (location.hash = '#/s/s28'));
+      await w.waitForTimeout(200);
+    });
+    await side.getByRole('searchbox', { name: 'Search the work' }).waitFor();
+    await w.keyboard.press('Escape');
+    // … and when the hand moves a little: a click, not a link dragged away
+    await press(icon('Skills'), async ([x, y]) => {
+      await w.mouse.move(x + 3, y);
+      await w.mouse.move(x + 8, y);
+    });
+    await w.waitForFunction(() => location.hash === '#/skills');
+    // a press that ended where the page did not hear it holds nothing back
+    await go('#/new');
+    await icon('Jira').evaluate((e) => e.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true })));
+    await w.mouse.move(800, 300);
+    await drawn({ 'projects.list': [{ ...lists['projects.list'][1], sessions: [session(102), ...lists['projects.list'][1].sessions] }] });
+    await row('Work 102').waitFor({ timeout: 5000 });
+
+    // what stays does what the new one does: the key that opened the models' list closes it, and the bin of a session
+    // knows of the work tree it has got since
+    const models = side.locator('button.minfo');
+    for (const open of ['true', 'false']) {
+      await models.click();
+      await side.locator(`button.minfo[aria-expanded="${open}"]`).waitFor();
+    }
+    const [app] = lists['projects.list'];
+    await drawn({ 'projects.list': [{ ...app, sessions: app.sessions.map((x) => (x.title === 'Work 29' ? { ...x, tree: '/trees/29' } : x)) }] });
+    await row('Work 29').hover();
+    await row('Work 29').getByRole('button', { name: 'Delete session Work 29' }).click();
+    const sure = w.getByRole('alertdialog');
+    await sure.getByText('Its work tree goes too').waitFor();
+    await sure.getByRole('button', { name: 'Cancel' }).click();
+    // … and Search was drawn on Home, and is pressed on another place
+    await go('#/queue');
+    await side.getByRole('button', { name: 'Search the work' }).click();
+    await side.getByRole('searchbox', { name: 'Search the work' }).waitFor();
+    assert.equal(await hash(), '#/new');
+    await read();
+    await w.keyboard.type('work 27');
+    await row('Work 26').waitFor({ state: 'detached' });
+    await row('Work 27').waitFor();
+    await w.keyboard.press('Escape');
+    await row('Work 26').waitFor();
+
+    // the keyboard stays on its row, also when another one comes above it
+    await row('Work 30').locator('a').focus();
+    await drawn({ 'projects.list': [{ ...lists['projects.list'][0], sessions: [session(103), ...lists['projects.list'][0].sessions] }] });
+    await row('Work 103').waitFor();
+    assert.equal(await w.evaluate(() => document.activeElement?.title), 'Work 30');
+    // a row that only changes its place takes the focus with it
+    await drawn({ 'projects.list': [{ ...lists['projects.list'][0], sessions: lists['projects.list'][0].sessions.map((x) => (x.title === 'Work 30' ? { ...x, updatedAt: at(500) } : x)) }] });
+    assert.equal(await side.locator('[data-group="done"] .wk').first().locator('a').getAttribute('title'), 'Work 30', 'the newest is first');
+    assert.equal(await w.evaluate(() => document.activeElement?.title), 'Work 30');
+
+    // the list of another place begins at its top; the same one stays where it was read
+    const list = side.locator('.scroll');
+    await list.evaluate((e) => (e.scrollTop = 200));
+    await drawn();
+    assert.equal(await list.evaluate((e) => e.scrollTop), 200);
+    for (const place of ['#/projects', '#/queue']) {
+      await go(place);
+      assert.equal(await list.evaluate((e) => e.scrollTop), 0, place);
+      if (place === '#/projects') {
+        await side.locator('.smore').click();
+        await row('Work 1').waitFor();
+      }
+      await list.evaluate((e) => (e.scrollTop = 200));
+      assert.equal(await list.evaluate((e) => e.scrollTop), 200, `${place} is long enough`);
+    }
+
+    // Review: the open list of projects stays while things change – one looks for a project in it, and picks that one,
+    // also when another project came above it meanwhile
+    await go('#/review');
+    const items = side.locator('a.item');
+    const project = side.getByLabel('Project', { exact: true });
+    const find = w.getByLabel('Find in the list');
+    await items.nth(11).waitFor();
+    await project.selectOption('team/p8');
+    await items.filter({ hasText: 'p8!8' }).waitFor();
+    await project.click();
+    await find.waitFor();
+    await read();
+    await w.keyboard.type('p7');
+    await read({ 'reviews.list': { ...lists['reviews.list'], items: [mr(20, 'team/a'), ...lists['reviews.list'].items] } });
+    assert.equal(await project.getAttribute('aria-expanded'), 'true');
+    await w.keyboard.press('Enter');
+    await find.waitFor({ state: 'detached' });
+    await items.filter({ hasText: 'p7!7' }).waitFor();
+    assert.deepEqual([await project.inputValue(), await items.count()], ['team/p7', 1]);
+    await w.mouse.click(800, 400);
+    await side.locator('option[value="team/a"]').waitFor({ state: 'attached' });
+    assert.deepEqual([await project.inputValue(), await items.count()], ['team/p7', 1]);
+    // … nor does the last one of the list lose its place to another
+    await project.selectOption('team/p9');
+    await w.mouse.click(800, 400);
+    await drawn({ late: 800, 'reviews.list': { ...lists['reviews.list'], items: [mr(22, 'team/b'), ...lists['reviews.list'].items] } });
+    await side.locator('option[value="team/b"]').waitFor({ state: 'attached' });
+    assert.deepEqual([await project.inputValue(), await items.count()], ['team/p9', 1]);
+    await project.selectOption('team/p7');
+    await w.mouse.click(800, 400);
+    // … left without a choice, the panel is drawn with what came meanwhile; and it closes when the screen moves on by itself
+    await drawn({ late: 0 });
+    await project.click();
+    await find.waitFor();
+    await read({ 'reviews.list': { ...lists['reviews.list'], items: [mr(23, 'team/p7'), ...lists['reviews.list'].items] } });
+    assert.equal(await items.count(), 1, 'it waits while the list is open');
+    await w.mouse.click(800, 400);
+    await find.waitFor({ state: 'detached' });
+    await items.nth(1).waitFor({ timeout: 5000 });
+    await project.click();
+    await find.waitFor();
+    await w.evaluate(() => (location.hash = '#/s/s28'));
+    await find.waitFor({ state: 'detached' });
+    await row('Work 28').waitFor();
+    await go('#/review');
+    // a box that was left with no word of it (the screen changed while the window was behind another) holds nothing back
+    await go('#/new');
+    await side.getByRole('button', { name: 'Search the work' }).click();
+    await w.waitForFunction(() => document.activeElement?.matches('.sfind'));
+    await read();
+    await w.evaluate(() => {
+      const unheard = new window.AbortController();
+      window.addEventListener('blur', (e) => e.stopImmediatePropagation(), { capture: true, signal: unheard.signal });
+      window.addEventListener('hashchange', () => setTimeout(() => unheard.abort()), { signal: unheard.signal });
+      location.hash = '#/review';
+    });
+    await items.first().waitFor();
+    await side.getByLabel('Filter merge requests').click();
+    await read({ 'reviews.list': { ...lists['reviews.list'], items: [mr(21, 'team/p7'), ...lists['reviews.list'].items] } });
+    assert.equal(await items.count(), 2, 'it waits while one is in a box');
+    await w.mouse.click(800, 400);
+    await items.nth(2).waitFor({ timeout: 5000 });
+    // … and its search fills the list that is on the page
+    await project.selectOption('');
+    await items.nth(15).waitFor();
+    await side.getByLabel('Filter merge requests').fill('Change 12');
+    await w.waitForFunction(() => document.querySelectorAll('.side a.item').length === 1);
   } finally {
     await second.close();
   }

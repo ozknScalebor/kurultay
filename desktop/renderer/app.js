@@ -17,13 +17,19 @@ async function call(method, params = {}) {
 
 // ---------- DOM helpers ----------
 
+/** what an element does (its on… of h): the sidebar's elements stay when it is drawn again, and get those of the new ones (drawOver) */
+const DOES = new WeakMap();
+
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'style') el.setAttribute('style', v);
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k.startsWith('on') && typeof v === 'function') {
+      el.addEventListener(k.slice(2).toLowerCase(), v);
+      DOES.set(el, { ...DOES.get(el), [k.slice(2).toLowerCase()]: v });
+    }
     else if (k === 'html') el.innerHTML = v; // only for the static icons below
     else if (k === 'value') el.value = v;
     else if (k === 'checked') el.checked = !!v;
@@ -94,6 +100,8 @@ function selectMenus() {
     pop.remove();
     sel.setAttribute('aria-expanded', 'false');
     if (focus && sel.isConnected) sel.focus();
+    // (the sidebar waits for this with its redraw)
+    sel.dispatchEvent(new window.Event('shut'));
   };
   const choose = (x) => {
     if (!x || x.o.disabled) return;
@@ -199,10 +207,9 @@ function selectMenus() {
       open(sel);
     }
   }, true);
-  // the page moves under the list (a scroll, the window resized or left): it closes
+  // the page moves under the list (a scroll, another screen, the window resized or left): it closes
   document.addEventListener('scroll', (e) => cur && !cur.pop.contains(e.target) && close(false), true);
-  window.addEventListener('resize', () => close(false));
-  window.addEventListener('blur', () => close(false));
+  for (const moved of ['screenleave', 'resize', 'blur']) window.addEventListener(moved, () => close(false));
 }
 
 /** Replace the children (arrays of nodes are flattened, unlike replaceChildren). */
@@ -706,13 +713,13 @@ function projectTree(r, p, opts = {}) {
   const more = shut ? 0 : p.sessions.length - shown.length;
   // one row is marked: the open session's – the project's own only for its page, or while it is closed over that session
   const on = opts.on || (shut && p.sessions.some(chosen));
-  return h('div', {},
+  return h('div', { 'data-row': p.path },
     h('div', { class: `proj${on ? ' on' : ''}`, title: p.path },
       opts.link ? h('a', { class: 'pl', href: `#/projects/${encodeURIComponent(p.path)}` }, icon('folder'), h('span', { class: 'nm' }, p.name)) : [icon('folder'), h('span', { class: 'nm' }, p.name)],
       h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
       h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash')),
       p.sessions.length ? h('button', { class: 'pfold', type: 'button', title: shut ? `Show the sessions (${p.sessions.length})` : 'Hide the sessions', 'aria-label': `Sessions of ${p.name}`, 'aria-expanded': String(!shut), onclick: () => { SHUT.toggle(key); renderSide(); } }, h('span', { class: 'foldmark', 'aria-hidden': 'true' }, icon('right'))) : null),
-    shown.map((x) => h('div', { class: `sess${chosen(x) ? ' on' : ''}` },
+    shown.map((x) => h('div', { class: `sess${chosen(x) ? ' on' : ''}`, 'data-row': x.id },
       h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
       h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),
     more ? h('button', { class: 'smore', type: 'button', 'aria-label': `Show ${more} more of ${p.name}`, onclick: () => { allSessions.add(p.path); renderSide(); } }, `${more} more`) : null,
@@ -733,13 +740,11 @@ function dayOf(iso) {
 const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code' };
 const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
-/** where the sidebar's list was scrolled to before a new screen was shown (see show) */
-let sideTop;
 /** the list of another place was opened: the row of what is open is still to be brought in sight */
 let sideFind = false;
 
-/** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
-let sideWaits = false;
+/** the list or box of the sidebar the user is in: it waits with its redraw until that is left (a redraw would close an open list) */
+let sideWaits = null;
 
 /** The search of the sessions list: open, what it looks for, and whether it was opened just now (only then it takes the focus). */
 const SEARCH = { open: false, text: '', opened: false };
@@ -750,16 +755,20 @@ function closeSearch() {
   renderSide();
 }
 
-/** the mouse button is down: a redraw now would take the pressed row away and its click would be lost */
-let pressed = false;
+/** what the mouse button is down on: a redraw now could take it from under the pointer, and its click would be lost */
+let pressed = null;
+/** the sidebar is drawn once what was pressed in it has had its click */
+let sidePressed = false;
 /** the press began in the search: text selected from there to outside it is no click elsewhere */
 let pressedInSearch = false;
 window.addEventListener('pointerdown', (e) => {
-  pressed = true;
+  pressed = e.target;
   pressedInSearch = !!e.target.closest?.('.sfindrow');
 }, true);
 const RELEASED = ['pointerup', 'pointercancel'];
-for (const end of RELEASED) window.addEventListener(end, () => (pressed = false), true);
+for (const end of RELEASED) window.addEventListener(end, () => (pressed = null), true);
+// let go of where the page does not hear it (another window came in front): the press is over, too
+window.addEventListener('pointermove', (e) => pressed && !e.buttons && window.dispatchEvent(new window.PointerEvent('pointercancel')), true);
 /** `draw`, once no mouse button is down: what was pressed has had its click then */
 function whenReleased(draw) {
   const done = () => {
@@ -867,7 +876,7 @@ function workRow(x) {
   const link = h('a', { href: x.href, title: x.title },
     h('span', { class: 'wl1' }, h('span', { class: 'wt' }, x.title), h('span', { class: 'wr' }, mark(x.mark, x.title), x.right)),
     h('span', { class: 'wl2' }, h('span', { class: 'ww mono' }, x.where), x.tag ? h('span', { class: `wtag mono t-${x.tagKind}` }, x.tag) : null));
-  return h('div', { class: `wk${x.kind === 'session' ? ' sess' : ''}${x.on ? ' on' : ''}`, 'data-kind': x.kind },
+  return h('div', { class: `wk${x.kind === 'session' ? ' sess' : ''}${x.on ? ' on' : ''}`, 'data-kind': x.kind, 'data-row': x.key },
     link,
     x.kind === 'session' ? h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x.x) }, icon('trash')) : null);
 }
@@ -924,37 +933,64 @@ function diffSized(box) {
 }
 
 /**
- * The parts of a block drawn again that did not change stay the same elements (the rail is drawn again
- * many times a second while models work): a part under the pointer drawn anew loses its hover – Models'
- * key flickered – and a click on it may be lost.
- */
-function sameParts(old, next) {
-  if (!old || old.tagName !== next.tagName || old.className !== next.className) return next;
-  // the block itself stays, and in it every part that did not change: they are never taken out and put back (a part
-  // taken out loses its hover – with the models' list open, its usage bars change at every refresh and Models' key
-  // flickered in that rhythm)
-  const kids = [...old.children];
-  const used = new Set();
-  const parts = [...next.children].map((n, i) => {
-    const o = kids.find((k, j) => !used.has(k) && j >= i - 1 && k.outerHTML === n.outerHTML);
-    if (!o) return n;
-    used.add(o);
-    return o;
-  });
-  setInPlace(old, parts);
-  return old;
-}
-
-/**
  * set(), but the children that stay are left where they are: the others go first, then the new ones are put in
- * their places around them – a child that stays is never taken out (it keeps its hover, its focus, its scroll).
+ * their places around them – a child that stays is never taken out (it keeps its hover, its focus, its scroll), and one
+ * that stands somewhere else now is moved there with them.
  */
 function setInPlace(el, ...kids) {
-  const list = kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false).map((k) => (k instanceof Node ? k : document.createTextNode(String(k))));
+  const list = nodesOf(kids);
   const keep = new Set(list);
   for (const c of [...el.childNodes]) if (!keep.has(c)) c.remove();
-  list.forEach((k, i) => { const at = el.childNodes[i]; if (at !== k) el.insertBefore(k, at ?? null); });
+  list.forEach((k, i) => { const at = el.childNodes[i]; if (at !== k) el[k.parentNode === el ? 'moveBefore' : 'insertBefore'](k, at ?? null); });
   return el;
+}
+const nodesOf = (kids) => kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false).map((k) => (k instanceof Node ? k : document.createTextNode(String(k))));
+
+/**
+ * The sidebar is drawn again every second while something works, with all its rows and handlers made anew. Put in the
+ * place of the old ones they flickered – an element that comes under the pointer has no hover yet, and fades into it –
+ * and a click was lost when it fell between the press and the release. So the new ones are drawn over the old: what is the
+ * same place or row stays the same element and takes the words, the attributes and the handlers of the new one.
+ * (A handler of these parts must find what it changes on the page: the elements it was made with may never get there.)
+ */
+function drawIn(el, ...kids) {
+  const left = [...el.childNodes];
+  return setInPlace(el, nodesOf(kids).map((n) => {
+    const place = placeOf(n);
+    const i = left.findIndex((o) => placeOf(o) === place);
+    return i < 0 ? n : drawOver(left.splice(i, 1)[0], n);
+  }));
+}
+/** which one of its kind an element is: a row, a link, a group, a button by its name – else the next one that looks like it */
+const placeOf = (n) => (n.nodeType === Node.ELEMENT_NODE
+  ? `${n.nodeName} ${n.dataset.row ?? n.dataset.fold ?? n.getAttribute('href') ?? n.getAttribute('aria-label') ?? n.classList[0] ?? ''}`
+  : n.nodeName);
+function drawOver(old, next) {
+  if (old.nodeType !== Node.ELEMENT_NODE) {
+    if (old.data !== next.data) old.data = next.data;
+    return old;
+  }
+  // (of a select: read before its options go over to the old one)
+  const chosen = next.value;
+  if (old.isEqualNode(next)) {
+    // nothing changed in it, as in most rows of a long list
+    const those = next.querySelectorAll('*');
+    old.querySelectorAll('*').forEach((e, i) => takeOver(e, those[i]));
+  } else {
+    for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+    drawIn(old, [...next.childNodes]);
+  }
+  takeOver(old, next, chosen);
+  return old;
+}
+/** what the page does not say of an element: what it does, and what is written or chosen in a field */
+function takeOver(old, next, value = next.value) {
+  const [was, now] = [DOES.get(old), DOES.get(next)];
+  for (const [on, fn] of Object.entries(was ?? {})) old.removeEventListener(on, fn);
+  for (const [on, fn] of Object.entries(now ?? {})) old.addEventListener(on, fn);
+  if (was || now) DOES.set(old, now);
+  if (/^(INPUT|SELECT)$/.test(old.nodeName) && old.value !== value) old.value = value;
 }
 
 /**
@@ -1005,24 +1041,24 @@ function serviceMark(k, name, ok) {
 
 /** Home: the work in its groups, the search on top when it is open. */
 function homePanel(r) {
-  const words = SEARCH.open ? SEARCH.text.toLowerCase().split(/\s+/).filter(Boolean) : [];
-  const rows = workRows(r).filter((x) => words.every((w) => `${x.title} ${x.where} ${x.tag ?? ''}`.toLowerCase().includes(w)));
+  // (all of them: the search narrows what is shown, and shows the others again when its text goes)
+  const rows = workRows(r);
   const byAt = (a, b) => (b.at ?? '').localeCompare(a.at ?? '');
   const groups = [
     ['work', 'In work', 'var(--orange)', rows.filter((x) => x.group === 'work').sort((a, b) => (a.mark === 'running' ? 0 : 1) - (b.mark === 'running' ? 0 : 1) || byAt(a, b))],
     ['done', 'Done', 'var(--green)', rows.filter((x) => x.group === 'done').sort(byAt)],
   ];
-  const find = SEARCH.open ? h('input', { class: 'sfind', type: 'search', placeholder: 'Search the work – title, project, branch, issue …', 'aria-label': 'Search the work', value: SEARCH.text }) : null;
-  if (find) {
-    find.addEventListener('input', () => {
-      SEARCH.text = find.value;
-      set(list, fill());
-    });
-    find.addEventListener('keydown', (e) => {
+  const find = SEARCH.open ? h('input', { class: 'sfind', type: 'search', placeholder: 'Search the work – title, project, branch, issue …', 'aria-label': 'Search the work', value: SEARCH.text,
+    oninput: (e) => {
+      SEARCH.text = e.currentTarget.value;
+      set(side.querySelector('.scroll'), fill());
+    },
+    onkeydown: (e) => {
       if (e.key === 'Escape') closeSearch();
-    });
+    } }) : null;
+  if (find) {
     // only when it was opened: drawn again (work goes on), it leaves the focus where the user is
-    if (SEARCH.opened) window.queueMicrotask(() => find.focus());
+    if (SEARCH.opened) window.queueMicrotask(() => side.querySelector('.sfind')?.focus());
     SEARCH.opened = false;
   }
   const list = h('div', { class: 'scroll', 'aria-label': 'Work' });
@@ -1124,16 +1160,26 @@ async function bugDialog() {
 }
 
 function renderSide() {
-  const at = document.activeElement;
-  if (at && side.contains(at) && (at.tagName === 'SELECT' || at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)))) {
-    if (!sideWaits) {
-      sideWaits = true;
-      at.addEventListener('blur', () => {
-        sideWaits = false;
+  const focus = document.activeElement;
+  // (a long list has a box to search in, beside the page: that has the focus, not the select)
+  const at = side.querySelector('select[aria-expanded="true"]') ?? (side.contains(focus) ? focus : null);
+  if (at && (at.tagName === 'SELECT' || at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)))) {
+    // (one that was left unheard – the screen changed while the window was behind another – holds nothing back)
+    if (sideWaits !== at) {
+      sideWaits = at;
+      const left = new window.AbortController();
+      for (const end of ['blur', 'shut']) at.addEventListener(end, () => {
+        left.abort();
+        sideWaits = null;
         // drawn once the focus has moved on (the click that took it may itself redraw), and the click is done
         whenReleased(() => renderSide());
-      }, { once: true });
+      }, { signal: left.signal });
     }
+    return;
+  }
+  if (side.contains(pressed)) {
+    if (!sidePressed) whenReleased(() => { sidePressed = false; renderSide(); });
+    sidePressed = true;
     return;
   }
   const r = route();
@@ -1141,7 +1187,7 @@ function renderSide() {
   side.classList.toggle('folded', !!FOLD.left);
   if (FOLD.left) {
     side.dataset.place = p;
-    set(side, sideStrip());
+    drawIn(side, sideStrip());
     return;
   }
   const refreshBtn = h('button', { class: `iconbtn${S.refreshing ? ' spin' : ''}`, title: 'Refresh from Jira', 'aria-label': 'Refresh Jira issues', onclick: async () => {
@@ -1163,10 +1209,12 @@ function renderSide() {
     PLACES.map(([id, href, name, label]) => ri(id, href, name, label)),
     h('span', { class: 'grow' }),
     h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'data-search': '', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
-      SEARCH.open = !(SEARCH.open && p === 'home');
+      // (where the person is now: the screen may have moved on since this was drawn)
+      const home = place() === 'home';
+      SEARCH.open = !(SEARCH.open && home);
       SEARCH.opened = SEARCH.open;
       if (!SEARCH.open) SEARCH.text = '';
-      if (p !== 'home') location.hash = '#/new';
+      if (!home) location.hash = '#/new';
       else renderSide();
     } }, icon('search')),
     (() => {
@@ -1227,15 +1275,14 @@ function renderSide() {
   const status = S.status ?? { models: [] };
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
   const same = side.dataset.place === p;
-  const keep = same ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
+  const keep = same ? side.querySelector('.scroll')?.scrollTop : 0;
   side.dataset.place = p;
-  const before = side.querySelector(':scope > .status');
-  setInPlace(side,
+  drawIn(side,
     brand,
     places,
     head,
     body,
-    sameParts(before, h('div', { class: 'status' },
+    h('div', { class: 'status' },
       // only while a test runs; when it ends the marks say the rest
       status.testing ? h('div', { class: 'testing', role: 'status', 'data-testing': status.testing }, mark('running', 'testing'), status.testing === 'full' ? 'Measuring the models …' : 'Testing the models …') : null,
       // Models: the models with their usage bars, opening upwards; closed by default (Settings keeps the choice)
@@ -1246,12 +1293,10 @@ function renderSide() {
         bugButton(),
         h('span', { class: 'grow' }),
         ...[['jira', status.jira, status.jiraOk], [status.gitKind === 'azure' ? 'azure' : 'gitlab', status.git, status.gitOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
-    )),
+    ),
   );
-  if (keep) {
-    const list = side.querySelector('.scroll');
-    if (list) list.scrollTop = keep;
-  }
+  const list = side.querySelector('.scroll');
+  if (list && keep !== undefined) list.scrollTop = keep;
   // another place's list: what is open is in sight (once its list is read)
   if (!same) sideFind = true;
   const chosen = sideFind && side.querySelector('.scroll :is(.item, .sess, .wk, .q).on');
@@ -4514,32 +4559,34 @@ function gitlabPanel(r) {
   // two lists, the project first: the projects that have open merge requests (each with how many it
   // has, of the kind chosen below), then the kind. Both only filter what is shown here: they never
   // redraw the panel, so a list stays open while the app updates other things.
-  const project = h('select', { class: 'rvproject', 'aria-label': 'Project' });
-  const fillProjects = () => {
+  // (they fill what is on the page: the list and the select made here are not, when the panel was drawn over the one before)
+  const project = h('select', { class: 'rvproject', 'aria-label': 'Project', onchange: (e) => {
+    reviewFilter.set({ project: e.currentTarget.value });
+    fill(side.querySelector('.scroll'));
+  } });
+  const fillProjects = (sel) => {
     const cur = reviewFilter.get();
     const counts = new Map();
     for (const m of reviewsInScope(cur.scope)) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
     // a chosen project with no merge request (of this kind, or any more) stays in the list: it is still the filter
     const names = [...new Set([...counts.keys(), ...(cur.project ? [cur.project] : [])])].sort((a, b) => a.localeCompare(b));
     // (no number at "All projects": it reads as that many projects; how many merge requests there are is under the filter)
-    set(project, h('option', { value: '', selected: !cur.project }, 'All projects'), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
-    project.value = cur.project;
+    set(sel, h('option', { value: '', selected: !cur.project }, 'All projects'), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
+    sel.value = cur.project;
   };
-  project.addEventListener('change', () => {
-    reviewFilter.set({ project: project.value });
-    fill();
-  });
-  const scope = h('select', { class: 'rvscope', 'aria-label': 'Which merge requests' }, REVIEW_SCOPES.map(([v, l]) => h('option', { value: v, selected: f.scope === v }, l)));
-  scope.addEventListener('change', () => {
-    reviewFilter.set({ scope: scope.value });
-    fillProjects();
-    fill();
-  });
-  const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Search in these – title, author, branch …', 'aria-label': 'Filter merge requests', value: f.text });
+  const scope = h('select', { class: 'rvscope', 'aria-label': 'Which merge requests', onchange: (e) => {
+    reviewFilter.set({ scope: e.currentTarget.value });
+    fillProjects(side.querySelector('.rvproject'));
+    fill(side.querySelector('.scroll'));
+  } }, REVIEW_SCOPES.map(([v, l]) => h('option', { value: v, selected: f.scope === v }, l)));
+  const text = h('input', { class: 'rvfind', type: 'search', placeholder: 'Search in these – title, author, branch …', 'aria-label': 'Filter merge requests', value: f.text, oninput: (e) => {
+    reviewFilter.set({ text: e.currentTarget.value });
+    fill(side.querySelector('.scroll'));
+  } });
   const list = h('div', { class: 'scroll', 'aria-label': 'Merge requests' });
-  const fill = () => {
+  const fill = (to) => {
     const shown = reviewsShown();
-    set(list,
+    set(to,
       h('div', { class: 'sub' }, data.fetchedAt ? [data.error ? 'tried ' : 'read ', since(data.fetchedAt)] : 'not read yet', ` · ${shown.length === data.items.length ? plural(data.items.length, 'merge request') : `${shown.length} of ${data.items.length}`}${data.more ? ' (the server has more)' : ''}`),
       data.error ? h('div', { class: 'note', style: 'color:var(--red)', title: data.error }, data.error.slice(0, 200)) : null,
       data.missing && !data.error ? h('div', { class: 'note', title: data.missing }, data.missing.slice(0, 200)) : null,
@@ -4556,12 +4603,8 @@ function gitlabPanel(r) {
       }),
       shown.length || data.error || (data.missing && !data.items.length) ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
   };
-  text.addEventListener('input', () => {
-    reviewFilter.set({ text: text.value });
-    fill();
-  });
-  fillProjects();
-  fill();
+  fillProjects(project);
+  fill(list);
   return [h('div', { class: 'rvfilter' }, project, scope, text), list];
 }
 
@@ -6774,12 +6817,11 @@ function show() {
     r.name === 'review' ? reviewScreen(r.arg) :
     sessionScreen(undefined);
   S.screen = screen;
-  // taking the sidebar off the page and putting it back loses where its list was scrolled to: kept for renderSide
-  sideTop = side.querySelector('.scroll')?.scrollTop;
-  set(app, side, screen.el);
+  // the sidebar stays on the page, with what is pressed in it right now – the focus of what was chosen in it goes
+  if (side.contains(document.activeElement)) document.activeElement.blur();
+  setInPlace(app, side, screen.el);
   leftBoxes();
   renderSide();
-  sideTop = undefined;
   // the panel of questions, skills and reviews reads its list when it opens
   if (['ask', 'skills', 'review'].includes(place(r))) void loadSide();
   screen.focus?.();

@@ -440,6 +440,19 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(rt.askedIn(sid)!.length, 3, 'to shorten it by hand asks for nothing');
   });
 
+  it('… told also when it is finished by the time OpenCode tells of it for the first time (a busy computer)', async () => {
+    const { api, rt, sid, evs, said } = await lossy();
+    rt.opts.askPermission = async () => {
+      const { info } = message('m1', sid, true);
+      for (let i = 0; i < 2; i++) api.send('message.updated', { sessionID: sid, info: { ...info, finish: 'stop' } });
+      await until('the shortening', () => evs.some((e) => e.type === 'shortened'));
+      return 'allow';
+    };
+    assert.equal(await rt.prompt(sid, `messages ${JSON.stringify([{ messageId: 'm1', text: '## Objective' }, { messageId: 'm2', text: 'Done.' }])}`), 'end_turn');
+    assert.deepEqual(said(), ['Done.']);
+    assert.equal(evs.filter((e) => e.type === 'shortened').length, 1);
+  });
+
   it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {
     const { api, rt, sid, evs, said } = await lossy();
     api.statuses = { [sid]: { type: 'busy' } };
@@ -473,10 +486,38 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     const rt = runtime((ctx) => (ctx.side ? ['-e', 'process.exit(1)'] : [FAKE]));
     rt.on('exit', (c) => exits.push(c));
     await rt.start();
-    assert.deepEqual(launches.map((c) => !!c.side), [true, false]);
+    assert.deepEqual(launches.map((c) => !!c.side), [true, true, false]);
     const { sessionId } = await rt.newSession(tmpdir());
     assert.equal(await rt.prompt(sessionId, 'hello'), 'end_turn');
     assert.deepEqual(exits, []);
+  });
+
+  it('its port is taken by another program while it starts: it gets another one, and its sub-agents are heard', async () => {
+    const taken = createServer();
+    open.push({ close: () => new Promise((r) => taken.close(r)) });
+    const api = new FakeInterface();
+    const rt = runtime(({ side }) => {
+      if (launches.length > 1) { void api.start(side!.port); return [FAKE]; }
+      // (as OpenCode: it cannot open its port, and ends)
+      taken.listen(side!.port, '127.0.0.1');
+      return ['-e', `require('node:net').createServer().listen(${side!.port}, '127.0.0.1')`];
+    });
+    const steps: string[] = [];
+    rt.on('event', (_s, e) => { if (e.type === 'tool') steps.push(e.step.title); });
+    await rt.start();
+    open.push(api);
+    assert.deepEqual(launches.map((c) => !!c.side), [true, true]);
+    const { sessionId } = await rt.newSession(tmpdir());
+    api.send('session.created', { info: { id: 'c1', parentID: sessionId } });
+    api.send('message.part.updated', { part: { type: 'tool', tool: 'bash', callID: 'x', sessionID: 'c1', state: { status: 'running', input: { command: 'npm test' } } } });
+    await until('its step', () => steps.includes('npm test'));
+  });
+
+  it('one that runs but does not come up is not tried twice: that is not its port', async () => {
+    const refuses = `process.stdin.once('data', (d) => console.log(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(d).id, error: { code: -32603, message: 'no' } })))`;
+    const rt = runtime((ctx) => (ctx.side ? ['-e', refuses] : [FAKE]));
+    await rt.start();
+    assert.deepEqual(launches.map((c) => !!c.side), [true, false]);
   });
 
   it('a question asked with Kurultay\'s tool: the person is asked before the call, the call gets the answer; declined, it is told to go on', async () => {
