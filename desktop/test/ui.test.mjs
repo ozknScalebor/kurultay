@@ -40,7 +40,7 @@ const mrPosts = [];
 /** Kurultay's answers in the threads of a merge request */
 const mrReplies = [];
 /** what the reviewer of the mock does, step by step: one finding on the file the merge request changes, then its closing word */
-/** the review of "Slow one": 'hold' – one finding, then it waits until reviewHeld lets go; 'fail' – it says nothing at all */
+/** the review of "Slow one": 'hold' – one finding, then it waits until reviewHeld lets go; 'silent' – it thinks until then; 'fail' – it says nothing at all */
 let slowReview = 'hold';
 /** set while the agent of the session that is stopped must keep working */
 let stopHeld;
@@ -79,7 +79,7 @@ const reviewScript = (task, step) =>
     ? slowReview === 'fail'
       ? { content: '' }
       : slowReview === 'silent'
-      ? { content: '', after: reviewHeld }
+      ? { content: '', thinks: reviewHeld }
       : slowReview === 'left out'
       ? [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 1, severity: 'major', comment: 'Bu başlığın altında **hiç not yok**.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not eklendi, 2 sorun var.' } } }][step]
       : [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not.' } }, after: reviewHeld }][step]
@@ -3809,6 +3809,16 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   const run = w.locator('[aria-label="Review progress"]');
   await run.getByText('1 finding so far').waitFor({ timeout: 120_000 });
   assert.match(await run.locator('.rvphase b').textContent(), /^Reviewing/);
+  // what it waits for, and how long: counted on by the screen itself, the rest of it stays as it is
+  await run.locator('.rvnow', { hasText: 'Waiting for the model …' }).waitFor({ timeout: 30_000 });
+  const waited = async () => /^(?:(\d+)m )?(\d+)s$/.exec(await run.locator('[data-waited]').textContent()).slice(1).reduce((n, x) => n * 60 + Number(x ?? 0), 0);
+  const stopIt = await run.getByRole('button', { name: 'Stop', exact: true }).elementHandle();
+  const s = await waited();
+  for (const end = Date.now() + 30_000; (await waited()) < s + 2;) {
+    assert.ok(Date.now() < end, 'the seconds go on');
+    await w.waitForTimeout(200);
+  }
+  assert.ok(await stopIt.evaluate((e) => e.isConnected), 'Stop is the same button');
   await w.locator('.issuehead .pill', { hasText: 'Reviewing' }).waitFor();
   const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
   await draft.getByRole('heading', { name: 'Findings so far' }).waitFor();
@@ -3855,7 +3865,13 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
     slowReview = how;
     reviewHeld = new Promise((r) => (letGo = r));
     await w.getByRole('button', { name: button, exact: true }).click();
-    if (how === 'silent') await run.locator('.rvphase b', { hasText: 'Reviewing' }).waitFor({ timeout: 120_000 });
+    // (its log is empty: what it does is said all the same)
+    if (how === 'silent') {
+      await run.locator('.rvphase b', { hasText: 'Reviewing' }).waitFor({ timeout: 120_000 });
+      await run.locator('.rvnow', { hasText: 'Thinking …' }).waitFor({ timeout: 30_000 });
+      assert.equal(await run.locator('.rvact').count(), 0);
+      await shot('53-review-thinking');
+    }
     else await run.getByText('1 finding so far').waitFor({ timeout: 120_000 });
     await w.getByRole('button', { name: 'Stop', exact: true }).click();
     letGo();

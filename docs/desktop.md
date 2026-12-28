@@ -146,6 +146,8 @@ The same steps for every agent and every language; Kurultay prepares them, the a
 6. Every finding is checked by a conversation that tries to refute it. It is taken out only when a line of the code proves it wrong: another line than the one the finding is about, quoted as it stands, with a reason that speaks of it. What was taken out stands under a closed line, *findings left out by the second look*, with the reason; it is never published, and the closing word is written again without it (when the agent does not write one, there is none). One the code does not settle stands under **Not certain** with a question; it is published as a question, and *Apply all* leaves it alone.
 7. What was not looked at stands under **Not reviewed**, with the reason; new methods no use of was found are named in the summary.
 
+While it runs, the review's log shows what the agent opened and searched last, and under it what the review waits for now and for how long: *Starting the agent*, *Waiting for the model* (the request is with its server and no word came back yet), *Thinking*, *Looking things up*, *Writing* – or that the model is paused, or its server takes no more requests. With two conversations at a time it is the one that waits longest.
+
 In every other step the agent may search and open files 30 times for each message it is sent. Then it is told to answer with what it has, and when it searches on all the same, its tools are taken away; what it had found is kept. (In a big project a model searched on and on, and no agent ends that by itself.)
 
 ## Review, Local

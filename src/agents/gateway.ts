@@ -869,7 +869,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       // here failed a request whose model had just come back)
       if (!back) { list = this.candidates(asked, key, promptTokens, tools, pictures); break; }
       if (back > waitUntil) break;
-      if (!said) this.bus?.info('gateway', `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
+      if (!said) {
+        this.bus?.info('gateway', `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
+        this.bus?.emitEvent('llm.wait', { data: { label: key.label, asked, talk: readBy, why: 'paused' } });
+      }
       said = true;
       this.touch(key);
       await new Promise<void>((r) => {
@@ -904,7 +907,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
-        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead, ending, closed);
+        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead, ending, closed, readBy);
         if (r === 'done' || r === 'broken') {
           if (tools) told.delete(talk);
           if (r === 'done') reading?.answered();
@@ -979,12 +982,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent, 'broken' when it broke off there or the agent left, else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** what the answer ends with */ ending?: string, /** its tools stay here (what it calls all the same is known by them) */ closed = false): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** what the answer ends with */ ending?: string, /** its tools stay here (what it calls all the same is known by them) */ closed = false, /** its conversation, when it is known */ talk = ''): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // not for its small requests (fast)
     if (asked !== 'fast') this.hold(key, h.caps.key);
+    if (slots.inUse >= slots.limit) this.bus?.emitEvent('llm.wait', { source: h.caps.key, data: { label: key.label, asked, talk, why: 'busy' } });
     try { await slots.acquire(outer.signal); } catch { return 'broken'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);
@@ -1034,7 +1038,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       return Object.fromEntries(lengths.map(([k, n]) => [k, Math.min(room, few(k, n) ? h.caps.maxOutputTokens || 8192 : n)]));
     };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
-    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
+    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(talk ? { talk } : {}), ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
     const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {

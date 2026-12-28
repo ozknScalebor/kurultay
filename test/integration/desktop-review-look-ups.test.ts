@@ -45,11 +45,16 @@ describe('a review whose model looks things up without end', () => {
   const BIG = { 'src/calc.js': 'export function rate(a, b) {\n  return a * 3 * b;\n}\n', ...Object.fromEntries([1, 2, 3, 4].map((n) => [`src/m${n}.js`, `export function f${n}(a) {\n${Array.from({ length: 150 }, (_, i) => `  a += ${i};`).join('\n')}\n  return a;\n}\n`])) };
 
   before(async () => {
+    // (the stand-in agent has no end of its own in the way, like the real ones)
+    process.env.TEST_AGENT_STEPS = '60';
     kit = await desktopAgentKit('k-look-ups');
     kit.script = ({ req }) => searches(req);
     svc = kit.service();
   });
-  after(() => kit.close());
+  after(() => {
+    delete process.env.TEST_AGENT_STEPS;
+    return kit.close();
+  });
 
   it('a local review in parts: every conversation ends after so many, what was found is kept and said so; no tool goes to the ones that answer for the places', async () => {
     const root = kit.project(FILES);

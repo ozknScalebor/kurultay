@@ -4,6 +4,7 @@
 
 - **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. In each step of a review the agent looks things up 30 times at most; then it answers with what it has, and what it had found is kept. The same for both agents, for a merge request and for a local review.
 - **The places that use a changed method are answered for without a search.** All of them are looked at as before, from the lines around each one with its method and class, which Kurultay shows. What these lines do not say goes to the check of the findings, and what that cannot settle stands under *Not certain*.
+- **A running review says what it waits for, and for how long:** *Starting the agent*, *Waiting for the model*, *Thinking*, *Looking things up*, *Writing* – or that the model is paused, or its server takes no more requests. Its log has a line only when the agent opens or searches something: until then *Reviewing* stood over nothing, for minutes with a model that thinks long.
 
 ## v0.6.4
 

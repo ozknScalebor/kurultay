@@ -35,6 +35,8 @@ for (const agent of ['opencode', 'qwen'] as const) {
     let summaries = 0;
     let n = 0;
     const found: string[] = [];
+    const bus = new EventBus();
+    const sids: string[] = [];
     const tool: KurultayTool = { name: 'review_comment', description: 'Record a finding', inputSchema: { type: 'object', properties: { comment: { type: 'string' } } }, call: (a) => { found.push(String(a.comment)); return { ok: true, text: 'Taken' }; } };
 
     before(async () => {
@@ -65,7 +67,7 @@ for (const agent of ['opencode', 'qwen'] as const) {
       };
       mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm16', quality: 'good', tools: true, ctx: 16_384, handler }]);
       const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m1', 'mock', { contextWindow: 131_072 }), caps('m16', 'mock', { contextWindow: 16_384, maxOutputTokens: 2048 })]);
-      host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+      host = new AgentHost({ router: () => router, bus, clientVersion: 'test' });
     });
     after(async () => {
       await host?.close();
@@ -85,6 +87,7 @@ for (const agent of ['opencode', 'qwen'] as const) {
       if (looks) host.toolsAgain(h);
       const sid = (await h.rt.newSession(work, looks ? h.mcp : [])).sessionId;
       host.limitLooks(h, sid, looks);
+      sids.push(sid);
       if (looks) await host.toolsReady(h);
       return async (words: string) => {
         let said = '';
@@ -106,6 +109,9 @@ for (const agent of ['opencode', 'qwen'] as const) {
       assert.deepEqual([searches('A'), searches('B')], [4 + 1, 2 + 1]);
       assert.deepEqual(of('NONE').map((r) => r.tools), [[]]);
       assert.deepEqual(found.toSorted(), ['A', 'B']);
+      // the requests say whose they are (a review says since when each waits for the model)
+      const talks = bus.history.filter((e) => e.type === 'llm.request' && e.data?.asked !== 'fast').map((e) => e.data?.talk);
+      assert.deepEqual(sids.slice(0, 2).map((sid) => talks.filter((t) => t === sid).length), [of('A').length, of('B').length]);
       assert.match(of('B').at(-1)!.last, /\[Kurultay\] You have looked things up 3 times for this message/);
       seen = [];
       assert.equal(await b('CONVERSATION-B Now the note.'), 'The answer of B.');

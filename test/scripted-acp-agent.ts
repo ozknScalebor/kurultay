@@ -17,6 +17,7 @@
  *   deaf                         – starts a command and hears nothing any more (its process id is in the step's title: "build in 123")
  * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load, session/prompt) – as the "deaf" step
  * does in a turn; =model: it asked the model, and says nothing of the answer.
+ * TEST_AGENT_STEPS=<n>: how many requests a turn may have (default 20).
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -192,7 +193,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
 }
 
 async function loop(s: Session, signal: AbortSignal): Promise<string> {
-  for (let step = 0; step < 60; step++) {
+  for (let step = 0; step < Number(process.env.TEST_AGENT_STEPS ?? 20); step++) {
     if (signal.aborted) return 'cancelled';
     let res: Response;
     try {

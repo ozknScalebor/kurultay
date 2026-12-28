@@ -15,6 +15,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
+import type { ReviewNow } from './review-now.js';
 import { fileText, goWith, judge, refit, repeated, rulesBudget, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
@@ -87,6 +88,8 @@ export interface LocalReviewState {
   endedAt?: string;
   phase?: string;
   activity?: string[];
+  /** what the reviewer waits for now (while it runs) */
+  now?: ReviewNow;
   /** the agent chosen for this one review (none: the one of Settings › Agents) */
   use?: AgentId;
   /** the model chosen for this review (a model name); none: the best one */
@@ -499,7 +502,7 @@ export class LocalReviews {
       })
       .then(() => {
         st.phase = undefined;
-        st.activity = undefined;
+        st.activity = st.now = undefined;
         st.endedAt = new Date().toISOString();
         this.running.delete(key);
         this.deps.endUsage(`local-review:${key}`);
@@ -644,6 +647,10 @@ export class LocalReviews {
       onStep: (text) => {
         st.activity = [...(st.activity ?? []), text].slice(-6);
         st.steps = (st.steps ?? 0) + 1;
+        this.deps.changed('local-review', st.root, 400);
+      },
+      onNow: (now) => {
+        st.now = now;
         this.deps.changed('local-review', st.root, 400);
       },
     });

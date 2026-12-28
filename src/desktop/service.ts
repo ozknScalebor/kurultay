@@ -50,6 +50,7 @@ import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runn
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ReviewWaits, WAITS } from './review-now.js';
 import { reviewFlow, type Talk } from './review-flow.js';
 import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -5764,6 +5765,8 @@ export class DesktopService extends EventEmitter {
    * conversations of one agent process (review-flow.ts). Models are the gateway's choice; a model kept for the Jira work is not used.
    */
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
+    const waits = new ReviewWaits((now) => r.onNow?.(now));
+    waits.set('open', WAITS.start);
     await abortable(this.agentsReady(), r.signal);
     const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
     const small = this.windowSays('review', agent, r.model);
@@ -5776,6 +5779,10 @@ export class DesktopService extends EventEmitter {
     this.runEvents.set(r.label, (e) => {
       r.onEvent?.(e);
       if (e.type === 'llm.request' && e.source) model = short(e.source);
+      // (of a conversation that is told what it waits for: not of the agent's small requests, a title)
+      const talk = e.data?.asked === 'fast' ? '' : String(e.data?.talk ?? '');
+      if (waits.is(talk) && e.type === 'llm.wait') waits.set(talk, e.data?.why === 'paused' ? WAITS.paused : WAITS.busy);
+      if (waits.is(talk) && e.type === 'llm.request') waits.set(talk, WAITS.model, true);
       if (e.type === 'llm.enough') r.onStep?.(`looked things up ${String(e.data?.n)} times – it answers with what it has`);
       if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
       const what = unseenText(e, unseen);
@@ -5803,6 +5810,7 @@ export class DesktopService extends EventEmitter {
     let again = true;
     const open = async (looks: number): Promise<Talk> => {
       r.signal.throwIfAborted();
+      waits.set('open', h ? WAITS.open : WAITS.start);
       // (an agent that ended meanwhile is started again)
       const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, signal: r.signal, permissions: 'read-only', tools, mcpServers: this.userMcp(), ...stuck });
       const first = run !== h;
@@ -5815,13 +5823,13 @@ export class DesktopService extends EventEmitter {
       }
       r.signal.throwIfAborted();
       // (one that only answers from what it is given has no tools, Kurultay's and the person's neither: nothing is waited for)
-      const waits = looks > 0;
-      if (!first && again && waits) host.toolsAgain(run);
-      const sid = (await abortable(run.rt.newSession(r.root, waits ? run.mcp : []), r.signal)).sessionId;
+      const tooled = looks > 0;
+      if (!first && again && tooled) host.toolsAgain(run);
+      const sid = (await abortable(run.rt.newSession(r.root, tooled ? run.mcp : []), r.signal)).sessionId;
       host.limitLooks(run, sid, looks);
       // its review_comment at hand from its first request: an agent that connects its MCP servers in the background
       // (Qwen Code) sent the first one without it – a model that answered at once had to write its findings as text
-      const ready = !waits || await Promise.race([host.toolsReady(run, first ? undefined : 2000), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]);
+      const ready = !tooled || await Promise.race([host.toolsReady(run, first ? undefined : 2000), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]);
       if (!ready && first) r.onStep?.('the agent did not get Kurultay\'s review tool in time – its findings are taken from its answer');
       if (!ready && !first) again = false;
       r.signal.throwIfAborted();
@@ -5829,11 +5837,27 @@ export class DesktopService extends EventEmitter {
       let word = new ClosingWord();
       /** the steps told already, and the calls of Kurultay's own tools */
       const told = new Set<string>();
+      /** the steps that go on, and those that ended */
+      const going = new Set<string>();
+      const over = new Set<string>();
       const onEvent = (id: string, e: AgentEvent) => {
         if (id !== sid) return;
         const first = word.on(e);
-        if (e.type !== 'tool' || told.has(e.step.id)) return;
+        // (what comes after the turn's end is waited for by nobody)
+        const now = waits.is(sid);
+        if (now && e.type === 'thought') waits.set(sid, WAITS.think);
+        if (now && e.type === 'text') waits.set(sid, WAITS.write);
+        if (e.type !== 'tool') return;
         const own = isKurultayTool(e.step.title) || /review_comment/.test(e.step.title);
+        if (e.step.status === 'completed' || e.step.status === 'failed') {
+          over.add(e.step.id);
+          // (its end may be told after the model's next word)
+          if (going.delete(e.step.id) && !going.size && now === WAITS.look) waits.set(sid, WAITS.model);
+        } else if (now && !own && !over.has(e.step.id)) {
+          going.add(e.step.id);
+          waits.set(sid, WAITS.look);
+        }
+        if (told.has(e.step.id)) return;
         if (first && !own) steps++;
         const line = own ? undefined : stepLine(e.step, r.root);
         if (own || line) told.add(e.step.id);
@@ -5844,7 +5868,9 @@ export class DesktopService extends EventEmitter {
       return {
         say: async (text) => {
           word = new ClosingWord();
-          const stop = await run.rt.prompt(sid, text, r.signal);
+          going.clear();
+          waits.set(sid, WAITS.model, true);
+          const stop = await run.rt.prompt(sid, text, r.signal).finally(() => waits.end(sid));
           const said = word.text.trim();
           // (a tool call written as text is no word of a review)
           return { text: host.textCall(run)?.text === said ? '' : said, stop };
@@ -5854,6 +5880,7 @@ export class DesktopService extends EventEmitter {
     try {
       // one conversation at a time is opened: which of two got the tools could not be told
       let opening: Promise<unknown> = Promise.resolve();
+      waits.end('open');
       const result = await reviewFlow(
         {
           root: r.root, role: r.role, intro: r.intro, files: r.files, before: r.before, said: r.said, language: r.language ?? 'Turkish', signal: r.signal,
@@ -5862,7 +5889,7 @@ export class DesktopService extends EventEmitter {
         {
           open: (looks) => {
             const go = () => open(looks);
-            const t = opening.then(go, go);
+            const t = opening.then(go, go).finally(() => waits.end('open'));
             opening = t.catch(() => undefined);
             return t;
           },
@@ -5877,6 +5904,7 @@ export class DesktopService extends EventEmitter {
       if (r.signal.aborted) return { summary: '', status: 'stopped', model, steps };
       return { summary: '', status: 'failed', model, steps, error: errorMessage(e) };
     } finally {
+      waits.close();
       for (const t of talking) t.rt.off('event', t.onEvent).off('files', onFiles);
       if (h) host.active(h, false);
       this.runEvents.delete(r.label);
