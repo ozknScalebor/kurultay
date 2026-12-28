@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. In each step of a review the agent looks things up 30 times at most; then it answers with what it has, and what it had found is kept. The same for both agents, for a merge request and for a local review.
+- **The places that use a changed method are answered for without a search.** All of them are looked at as before, from the lines around each one with its method and class, which Kurultay shows. What these lines do not say goes to the check of the findings, and what that cannot settle stands under *Not certain*.
+
 ## v0.6.4
 
 - **The agent keeps your order when its conversation is shortened.** A conversation that became too long for the model's window went on with the model's own summary alone. A small model left out what you had asked: the agent asked what it was to do, and the turn ended as if the work were done. Each summary ends with what you asked now, word for word, and with where an attached file is. What you asked before that is told as over: the agent goes back to it when you say "go on", and does not carry out by itself what it had done already or what you had stopped. It is told how far it had read a large file.

@@ -7,18 +7,22 @@
  *      all of it in 400 lines: one conversation looks at everything, then 7
  *   3  else in parts of at most 400 lines
  *   4  each part in a conversation of its own: its lines, its methods whole, their classes' outline
- *   5  the places that use a changed method: each is answered for (a method changed only inside: when 4 says callers feel it)
+ *   5  the places that use a changed method: each is answered for (a method changed only inside: when 4 says callers feel it),
+ *      from the code Kurultay shows of it: nothing is searched or opened there, what that code does not say is unsure
  *   6  a look over the whole, from the summaries: what no part could see alone
  *   7  every finding is checked again by somebody who tries to refute it: right, wrong (with the line that shows it), or unsure;
  *      when that took findings out, the closing word is written again for those that stay
  *   8  the findings, the unsure ones as questions, and what was not looked at
+ *
+ * Every other conversation looks things up only so often (LOOKS), then it answers with what it has: a model searches on
+ * and on in a big project, and no agent ends that.
  */
 import { isTooLong } from '../llm/client.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { FileDiff } from '../review/diff.js';
 import { generated, mapChange, type Card, type ChangeMap, type Use } from '../review/change-map.js';
 import { CONTROL, maskCode, skeleton } from '../review/outline.js';
-import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placesList, windows, type Part } from '../review/parts.js';
+import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placeLines, placesList, windows, type Part } from '../review/parts.js';
 import { errorMessage } from '../util/async.js';
 import { tryExtractJson } from '../util/text.js';
 import { findingsInText, NO_FINDINGS, reviewNudge, textOf, toComment, wordsBeside, writeIn, type ReviewLanguage, type ReviewRunRequest } from './review-agent.js';
@@ -31,8 +35,8 @@ export interface Talk {
 }
 
 export interface FlowHost {
-  /** a new conversation with the agent: it knows nothing of the others */
-  open(): Promise<Talk>;
+  /** a new conversation with the agent: it knows nothing of the others. `looks`: how often it may search or open a file for one message; 0: it has no tools */
+  open(looks: number): Promise<Talk>;
   /** the person's notes on this review so far */
   notes(): ReviewNote[];
   /** where the review_comment tool of every conversation hands its findings */
@@ -81,6 +85,8 @@ const CLOSE_BY = 10;
 const AT_ONCE = 2;
 /** findings one conversation checks */
 const CHECK_AT_ONCE = 8;
+/** how often the reviewer searches or opens a file for one message (what the change touches is before it already) */
+export const LOOKS = 30;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
@@ -133,7 +139,7 @@ const GIVE = `How to give the findings:
 - You only read here: do not try to change files or run commands – they are refused.`;
 const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Write it once, before that JSON when you give one. Do not repeat the findings there: they are checked once more and listed beside it.';
 const CLOSE_PART = '- Your last message, apart from the JSON, says in one or two sentences what these lines do and what you could not check. Do not repeat the findings.';
-const READ_LITTLE = 'Open a file only to answer a question you have about this code, and read only the lines that answer it.';
+const READ_LITTLE = `Open a file only to answer a question you have about this code, and read only the lines that answer it. You can search and open files ${LOOKS} times in all, so begin with what matters most.`;
 
 interface Candidate {
   /** F1, F2 … */
@@ -293,11 +299,11 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     return r.text;
   };
   /** a conversation; what it says when it failed. Three that fail in a row: the model or the agent is gone, no more are opened */
-  const talk = async <T>(fn: (t: Talk) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
+  const talk = async <T>(fn: (t: Talk) => Promise<T>, looks = LOOKS): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
     stopped();
     if (failed >= GIVE_UP) return { ok: false, error: lastError };
     try {
-      const value = await fn(await host.open());
+      const value = await fn(await host.open(looks));
       failed = 0;
       return { ok: true, value };
     } catch (e) {
@@ -398,14 +404,14 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     let ids = 0;
     const place = (card: Card, u: Use): Place => ({ ...u, id: `U${++ids}`, card });
     const lookedAt = (c: Card) => c.kind !== 'body';
-    /** the places of one method with their code; a place is named by its id in front of its line */
-    const placesText = async (places: Place[]): Promise<string> => {
+    /** the places of one method with their code; a place is named by its id in front of its line (`alone`: for a reader who has only this) */
+    const placesText = async (places: Place[], alone = false): Promise<string> => {
       const by = new Map<string, Place[]>();
       for (const p of places) by.set(p.path, [...(by.get(p.path) ?? []), p]);
       const out: string[] = [];
       for (const [path, list] of by) {
         const lines = (await map.read(path)) ?? [];
-        out.push(`${path} – ${list.map((p) => `${p.id}: line ${p.line}${p.declares ? ' (declares it)' : ''}`).join(', ')}`, windows(lines, list, 5));
+        out.push(`${path} – ${list.map((p) => `${p.id}: line ${p.line}${p.declares ? ' (declares it)' : ''}`).join(', ')}`, windows(lines, list, alone ? 4 : 5, alone));
       }
       return out.join('\n');
     };
@@ -654,7 +660,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         const first = mine.findIndex(inCard);
         const last = mine.findLastIndex(inCard);
         const lines = card.kind === 'field' || card.kind === 'removed' || first < 0 ? [] : mine.slice(first, last + 1);
-        const shown = lines.length > 120 ? [...lines.slice(0, 120), `  (${lines.length - 120} more lines of it: read them in the file)`] : lines;
+        const shown = lines.length > 120 ? [...lines.slice(0, 120), `  (${lines.length - 120} more lines of it, not shown)`] : lines;
         const head = [cardLine(card), shown.length ? `  Its change:\n${shown.join('\n')}` : ''].filter(Boolean).join('\n');
         let some: Place[] = [];
         let text = '';
@@ -664,22 +670,23 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
           text = '';
         };
         for (const p of [...all].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line)) {
-          const next = await placesText([...some, p]);
+          const next = await placesText([...some, p], true);
           if (some.length && !fits(`${head}\n${next}`)) {
             flush();
             some = [p];
-            text = await placesText(some);
+            text = await placesText(some, true);
           } else {
             some.push(p);
             text = next;
           }
         }
         flush();
-        const more = maybeText(card);
-        if (more) {
-          if (units.at(-1)?.card === card) units.at(-1)!.text += `\n${more}`;
+        if (card.maybe.length) {
+          const { text: lines1, left } = await placeLines(map, card.maybe, card.path);
+          const more = `  The same name in places that seem to belong to something else, each with its line alone (say something of one only when it is this one all the same, and broken):\n${lines1}`;
+          const own = units.at(-1);
+          if (own?.card === card && fits(`${own.text}\n${more}`)) own.text += `\n${more}`;
           else units.push({ card, places: [], text: `${head}\n${more}` });
-          const { left } = placesList(card.maybe);
           if (left) skipped.push({ card, left });
         }
       }
@@ -705,16 +712,16 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         const places = units1.flatMap((u) => u.places);
         const r = await talk((t) => answers(t, [
           'You check the places in a project that use what a change touched; you do not change anything. For every place below: does it still work with the change?',
-          `The change is in the files already: the code below is as it is now. ${READ_LITTLE}`,
+          'All there is to go by is below: the change is in the code already, it is as it is now. You have no tools here, so search for nothing and open nothing. What these lines do not say is "unsure": somebody else looks it up after you.',
           units1.map((u) => u.text).join('\n\n'),
           notesSection(host.notes()),
-          `Answer for every place (${places.map((p) => p.id).join(', ') || 'you opened'}) in one \`\`\`json block at the end of your last message:\n{"places": [{"id": "U1", "answer": "fine", "why": ""}, {"id": "U2", "answer": "broken", "severity": "major", "why": "what goes wrong there, and when"}]}\nanswer is one of: fine; broken – it does not compile, or does something wrong now; unsure – these lines and what you read do not say; unrelated – it is something else with the same name.\nA place you opened that is not in the list and is broken: {"path": "...", "line": 12, "method": "${units1[0]!.card.id}", "answer": "broken", "why": "..."}. ${inLanguage}`,
+          `${places.length ? `Answer for every place (${places.map((p) => p.id).join(', ')})` : 'Answer'} in one \`\`\`json block at the end of your last message:\n{"places": [{"id": "U1", "answer": "fine", "why": ""}, {"id": "U2", "answer": "broken", "severity": "major", "why": "what goes wrong there, and when"}]}\nanswer is one of: fine; broken – it does not compile, or does something wrong now; unsure – these lines do not say; unrelated – it is something else with the same name.\nA place that is shown with its line alone, is this one all the same, and is broken goes in the list like this${places.length ? '' : ' (none: an empty list)'}: {"path": "...", "line": 12, "method": "${units1[0]!.card.id}", "answer": "broken", "why": "..."}. ${inLanguage}`,
         ].filter(Boolean).join('\n\n'), 'places', places.map((p) => p.id), (a) => {
           // a place it found by itself, under the method it belongs to
           const card = units1.find((u) => u.card.id === str(a.method))?.card;
           const c = toComment({ ...a, comment: str(a.why) || '?' });
           if (card && typeof c !== 'string' && str(a.answer).toLowerCase().startsWith('broken')) broken.set(card, [...(broken.get(card) ?? []), { p: place(card, { path: c.path, line: c.line }), why: str(a.why), severity: str(a.severity) }]);
-        }));
+        }), 0);
         done++;
         progress();
         if (!r.ok) {

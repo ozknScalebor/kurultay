@@ -5776,6 +5776,7 @@ export class DesktopService extends EventEmitter {
     this.runEvents.set(r.label, (e) => {
       r.onEvent?.(e);
       if (e.type === 'llm.request' && e.source) model = short(e.source);
+      if (e.type === 'llm.enough') r.onStep?.(`looked things up ${String(e.data?.n)} times – it answers with what it has`);
       if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
       const what = unseenText(e, unseen);
       if (what) r.onStep?.(what);
@@ -5800,7 +5801,7 @@ export class DesktopService extends EventEmitter {
     const stuck = this.stuckAsk(r.label, this.workName(r.label), { step: (_kind, text) => r.onStep?.(text) }, { onModel: (m) => r.onModel?.(m) });
     /** the agent reads Kurultay's tools again for every conversation (one process of its own each), or keeps those of the first */
     let again = true;
-    const open = async (): Promise<Talk> => {
+    const open = async (looks: number): Promise<Talk> => {
       r.signal.throwIfAborted();
       // (an agent that ended meanwhile is started again)
       const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, signal: r.signal, permissions: 'read-only', tools, mcpServers: this.userMcp(), ...stuck });
@@ -5813,11 +5814,14 @@ export class DesktopService extends EventEmitter {
         run.rt.on('files', onFiles);
       }
       r.signal.throwIfAborted();
-      if (!first && again) host.toolsAgain(run);
-      const sid = (await abortable(run.rt.newSession(r.root, run.mcp), r.signal)).sessionId;
+      // (one that only answers from what it is given has no tools, Kurultay's and the person's neither: nothing is waited for)
+      const waits = looks > 0;
+      if (!first && again && waits) host.toolsAgain(run);
+      const sid = (await abortable(run.rt.newSession(r.root, waits ? run.mcp : []), r.signal)).sessionId;
+      host.limitLooks(run, sid, looks);
       // its review_comment at hand from its first request: an agent that connects its MCP servers in the background
       // (Qwen Code) sent the first one without it – a model that answered at once had to write its findings as text
-      const ready = await Promise.race([host.toolsReady(run, first ? undefined : 2000), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]);
+      const ready = !waits || await Promise.race([host.toolsReady(run, first ? undefined : 2000), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]);
       if (!ready && first) r.onStep?.('the agent did not get Kurultay\'s review tool in time – its findings are taken from its answer');
       if (!ready && !first) again = false;
       r.signal.throwIfAborted();
@@ -5856,8 +5860,9 @@ export class DesktopService extends EventEmitter {
           onComment: r.onComment, onVerdict: r.onVerdict, onPhase: r.onPhase, onStep: r.onStep,
         },
         {
-          open: () => {
-            const t = opening.then(open, open);
+          open: (looks) => {
+            const go = () => open(looks);
+            const t = opening.then(go, go);
             opening = t.catch(() => undefined);
             return t;
           },

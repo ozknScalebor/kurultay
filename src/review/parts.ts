@@ -163,11 +163,46 @@ function withCards(parts: Part[], cards: Card[]): Part[] {
 
 const row = (n: number, text: string) => ` ${String(n).padStart(5)}  ${cut(text)}`;
 
-/** lines of a file as they are now, in windows around the lines given; windows that meet are one */
-export function windows(lines: string[], at: Array<{ line: number; mark?: string }>, around: number): string {
+/** how many lines above a place say where it stands */
+const HEADS = 5;
+/** of each line of a file, the nearest line above it that stands further out (0: none); worked out once a file */
+const outer = new WeakMap<string[], Int32Array>();
+/**
+ * The lines above a line that it stands in – its loop, its method, its class –, by their indentation alone, so the same
+ * way in every language. A bracket on a line of its own and a comment are none.
+ */
+function headsAbove(lines: string[], line: number): number[] {
+  let up = outer.get(lines);
+  if (!up) {
+    up = new Int32Array(lines.length + 1);
+    const open: Array<{ n: number; indent: number }> = [];
+    lines.forEach((l, i) => {
+      const front = /^\s*/.exec(l)![0];
+      const indent = front.length + 3 * (front.split('\t').length - 1);
+      const head = /[\p{L}\p{N}_$]/u.test(l) && !/^\s*(?:\/\/|\/?\*|#)/.test(l);
+      // (the bracket under a method's head does not end it)
+      while (open.length && l.trim() && open.at(-1)!.indent >= indent + (head ? 0 : 1)) open.pop();
+      up![i + 1] = open.at(-1)?.n ?? 0;
+      if (head) open.push({ n: i + 1, indent });
+    });
+    outer.set(lines, up);
+  }
+  const out: number[] = [];
+  for (let n = up[line] ?? 0; n && out.length < HEADS; n = up[n]!) out.unshift(n);
+  return out;
+}
+
+/** lines of a file as they are now, in windows around the lines given; windows that meet are one (`heads`: with the lines each place stands in) */
+export function windows(lines: string[], at: Array<{ line: number; mark?: string }>, around: number, heads = false): string {
   const out: string[] = [];
   let last = 0;
   for (const { line, mark } of [...at].sort((a, b) => a.line - b.line)) {
+    for (const h of heads ? headsAbove(lines, line) : []) {
+      if (h <= last || h >= line - around) continue;
+      if (last && h > last + 1) out.push('  …');
+      out.push(row(h, lines[h - 1]!));
+      last = h;
+    }
     const from = Math.max(last + 1, line - around);
     const to = Math.min(lines.length, line + around);
     if (last && from > last + 1) out.push('  …');
@@ -224,4 +259,28 @@ export function placesList(uses: Use[], max = 40): { text: string; left: number 
   for (const u of uses) (by.get(u.path) ?? by.set(u.path, []).get(u.path)!).push(u.line);
   const files = [...by];
   return { text: files.slice(0, max).map(([p, l]) => `    ${p}: ${l.slice(0, 20).join(', ')}${l.length > 20 ? ` and ${l.length - 20} more` : ''}`).join('\n'), left: files.slice(max).reduce((n, [, l]) => n + l.length, 0) + files.slice(0, max).reduce((n, [, l]) => n + Math.max(0, l.length - 20), 0) };
+}
+
+/** the most places that are shown with nothing but their line, and the most characters of them */
+const LINES_SHOWN = 40;
+const LINES_CHARS = 6000;
+
+/** the places with the line itself, for a reader who cannot open them, those nearest to the file `to` first; `left`: how many there was no room for */
+export async function placeLines(map: Pick<ChangeMap, 'read'>, uses: Use[], to: string): Promise<{ text: string; left: number }> {
+  const dirs = to.split('/');
+  const away = new Map<string, number>();
+  for (const { path } of uses) {
+    if (away.has(path)) continue;
+    const at = path.split('/').findIndex((d, i) => d !== dirs[i]);
+    away.set(path, at < 0 ? -dirs.length : -at);
+  }
+  const out: string[] = [];
+  let size = 0;
+  for (const u of [...uses].sort((a, b) => away.get(a.path)! - away.get(b.path)!)) {
+    const l = `    ${u.path}:${u.line}: ${((await map.read(u.path))?.[u.line - 1] ?? '').trim().slice(0, 160)}`;
+    if (out.length >= LINES_SHOWN || (out.length && size + l.length > LINES_CHARS)) break;
+    out.push(l);
+    size += l.length + 1;
+  }
+  return { text: out.join('\n'), left: uses.length - out.length };
 }

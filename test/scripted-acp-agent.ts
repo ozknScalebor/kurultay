@@ -192,7 +192,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
 }
 
 async function loop(s: Session, signal: AbortSignal): Promise<string> {
-  for (let step = 0; step < 20; step++) {
+  for (let step = 0; step < 60; step++) {
     if (signal.aborted) return 'cancelled';
     let res: Response;
     try {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { proves, reviewFlow, type FlowResult, type Said, type Verdict } from '../../src/desktop/review-flow.js';
+import { LOOKS, proves, reviewFlow, type FlowResult, type Said, type Verdict } from '../../src/desktop/review-flow.js';
 import type { ReviewNote } from '../../src/desktop/review-notes.js';
 import { repeated } from '../../src/desktop/review-shared.js';
 import type { ReviewComment } from '../../src/review/comment.js';
@@ -29,7 +29,7 @@ interface Setup {
   notes?: () => ReviewNote[];
   signal?: AbortSignal;
 }
-interface Run { r: FlowResult; asked: Array<{ n: number; text: string }>; findings: Map<string, ReviewComment>; verdicts: Map<string, Verdict>; phases: string[]; most: number }
+interface Run { r: FlowResult; asked: Array<{ n: number; text: string; looks: number }>; findings: Map<string, ReviewComment>; verdicts: Map<string, Verdict>; phases: string[]; most: number }
 
 async function flow(s: Setup): Promise<Run> {
   const root = tmpProject(s.base, { git: true, prefix: 'k-flow-' });
@@ -72,12 +72,12 @@ async function flow(s: Setup): Promise<Run> {
       onPhase: (t) => { phases.push(t); },
     },
     {
-      open: async () => {
+      open: async (looks) => {
         const n = ++talks;
         let turn = 0;
         return {
           say: async (text) => {
-            asked.push({ n, text });
+            asked.push({ n, text, looks });
             most = Math.max(most, ++now);
             try {
               await new Promise((res) => setTimeout(res, 2));
@@ -585,6 +585,40 @@ describe('a review, step by step: a change of several parts', () => {
     assert.equal(places.length, 1);
     assert.match(places[0]!.text, /src\/more\.ts – U\d+: line 3/);
     assert.match(places[0]!.text, /src\/use\.ts – U\d+: line 3/);
+  });
+
+  it('the places are answered for from what is shown: no tools there, each with the method and the class it stands in; every other conversation may look things up so often, and is told so', async () => {
+    const deep = `package a;\n\npublic class Deep {\n${'  // nothing\n'.repeat(20)}  @Override\n  public void run(Calc calc)\n  {\n${'    step();\n'.repeat(20)}    for (int i = 0; i < 3; i++) {\n${'      step();\n'.repeat(8)}      calc.rate(i);\n    }\n  }\n}\n`;
+    const calc = 'package a;\n\npublic class Calc {\n  int rate(int a) {\n    return a * 2;\n  }\n}\n';
+    const x = await flow({ base: { 'a/Calc.java': calc, 'a/Deep.java': deep }, change: { ...long(4), 'a/Calc.java': calc.replace('int a)', 'int a, int b)') }, say: (t, { n, find }) => {
+      if (n === 1) find({ path: 'src/m0.ts', line: 2, comment: 'why?' });
+      return calm(t) ?? 'ok';
+    } });
+    const places = x.asked.filter((a) => isPlaces(a.text));
+    assert.deepEqual([places.length, places[0]!.looks], [1, 0]);
+    assert.doesNotMatch(places[0]!.text, /Open a file|read them in the file/);
+    const text = places[0]!.text.split('\n');
+    const from = text.findIndex((l) => /a\/Deep\.java – U\d+: line 56$/.test(l));
+    assert.deepEqual(text.slice(from + 1, from + 8), ['     3  public class Deep {', '  …', '    25    public void run(Calc calc)', '  …', '    47      for (int i = 0; i < 3; i++) {', '  …', '    52        step();']);
+    const others = x.asked.filter((a) => !isPlaces(a.text));
+    assert.ok(others.some((a) => isCheck(a.text)) && others.length > 3);
+    assert.deepEqual([...new Set(others.map((a) => a.looks))], [LOOKS]);
+    for (const a of others) assert.match(a.text, new RegExp(`You can search and open files ${LOOKS} times in all`));
+  });
+
+  it('places that seem to belong to another class are shown with their line, those nearest to the method first, and only so many: the rest is named; one that is this one all the same can be broken', async () => {
+    const other = (i: number) => `package z;\nclass Other${i} {\n  void go(Tool t) {\n    t.rate(${i});\n  }\n}\n`;
+    const calc = 'package a;\n\npublic class Calc {\n  int rate(int a) {\n    return a * 2;\n  }\n}\n';
+    const far = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`aa/z${i}/Other${i}.java`, other(i)]));
+    const x = await flow({ base: { 'b/c/Calc.java': calc, 'b/c/near/Near.java': other(100), ...far }, change: { ...long(4), 'b/c/Calc.java': calc.replace('int a)', 'int a, int b)') }, say: (t) => (isPlaces(t) ? json({ places: [{ path: 'b/c/near/Near.java', line: 4, method: /(M\d+) Calc\.rate/.exec(t)![1], answer: 'broken', why: 'one argument' }] }) : calm(t) ?? 'ok') });
+    const places = x.asked.filter((a) => isPlaces(a.text));
+    assert.equal(places.length, 1);
+    const shown = places[0]!.text.split('\n').filter((l) => /^ {4}\S+\.java:\d+: /.test(l));
+    assert.equal(shown[0], '    b/c/near/Near.java:4: t.rate(100);');
+    assert.equal(shown.length, 40);
+    assert.match(places[0]!.text, /\nAnswer in one ```json block/, 'none has a number');
+    assert.deepEqual(x.r.gaps, ['21 places with the same name were not looked at one by one (they seem to belong to another class): Calc.rate (21)']);
+    assert.ok([...x.findings.values()].some((f) => f.path === 'b/c/Calc.java' && /`b\/c\/near\/Near\.java:4` – one argument/.test(f.comment)));
   });
 
   it('it does not say whether callers feel it, asked again too: they are looked at', async () => {
