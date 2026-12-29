@@ -538,6 +538,12 @@ describe('desktop service', () => {
     // and the issue put in it again starts by itself (it waited there for Go on)
     fake.issue.fields.description += '\nOne more thing.';
     await svc.call('jira.list', { refresh: true });
+    // (how far a run came before its Stop is not the same on every machine: its model does not answer until then, and
+    // the issue is as it was before for the tests after this one)
+    const before = readFileSync(join(home, 'jira-state.json'), 'utf8');
+    let free = () => {};
+    const gate = new Promise<void>((r) => (free = r));
+    jiraScript = () => ({ content: '', after: gate }) as MockReply;
     for (const time of ['first', 'second']) {
       await svc.call('jira.queue.add', { key: 'ABC-7' });
       await until(async () => ((await svc.call('jira.list')) as { busy: boolean }).busy, 10_000, `the queued run, the ${time} time`);
@@ -550,6 +556,9 @@ describe('desktop service', () => {
       q = (await svc.call('jira.queue.remove', { key: 'ABC-7' })) as Q;
       assert.deepEqual([q.paused, q.items], [false, []]);
     }
+    free();
+    jiraScript = undefined;
+    writeFileSync(join(home, 'jira-state.json'), before);
     q = (await svc.call('jira.queue.clearHistory')) as Q;
     assert.deepEqual(q.history, []);
   });
