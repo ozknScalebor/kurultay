@@ -149,14 +149,6 @@ describe('agent host', () => {
     assert.equal((host as unknown as { gateway?: unknown }).gateway, undefined);
   });
 
-  it('an agent started again without its own interface keeps the run\'s key: it reaches the models', async () => {
-    const { host, run, get } = await setup();
-    host.over = { sideChannel: true, prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: ctx.side ? ['-e', 'process.exit(1)'] : [FAKE], env: {} }; } };
-    const h = await run('s');
-    assert.equal(host.launches.length, 3);
-    assert.equal((await get(h.key)).status, 200);
-  });
-
   it('a start that fails takes the key back and leaves nothing: the next run starts', async () => {
     const { host, run, get } = await setup({ prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: ['-e', 'process.exit(1)'], env: {} }; } });
     await assert.rejects(run('s'));

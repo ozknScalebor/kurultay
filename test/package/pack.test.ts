@@ -45,7 +45,7 @@ describe('offline distribution', () => {
     assert.ok(existsSync(join(dir, 'runtime', isWin ? 'node.exe' : 'node')));
     assert.ok(existsSync(join(dir, 'config_template.json')), 'the configuration template is in the portable folder');
     // the bundled agents: pins, settings schemas, licences – and, when they were fetched (CI does), their programs
-    for (const f of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', join('agents', 'schemas', 'opencode.json'), join('licenses', 'agents')]) assert.ok(existsSync(join(dir, f)), f);
+    for (const f of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', join('agents', 'schemas', 'opencode.json'), join('agents', 'opencode', 'server.js'), join('licenses', 'agents')]) assert.ok(existsSync(join(dir, f)), f);
     const lock = JSON.parse(readFileSync(join(ROOT, 'agents.lock.json'), 'utf8')) as { agents: Record<string, { version: string }> };
     for (const id of Object.keys(lock.agents)) {
       if (!existsSync(join(ROOT, 'vendor', 'agents', id, '.kurultay-agent.json'))) continue;

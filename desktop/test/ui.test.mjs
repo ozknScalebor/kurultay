@@ -1014,13 +1014,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await coreTabs.getByRole('tab').nth(1).waitFor();
   assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
-  assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6/);
+  assert.match(await coreCard.textContent(), /OpenCode 2\.7\.0/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
   await coreCard.locator('button.info[data-about="compaction.auto"]').hover();
-  assert.match(await tip.innerText(), /Enable automatic compaction when context is full[\s\S]*Default: true[\s\S]*agentCore\.opencode › "compaction\.auto"/);
+  assert.match(await tip.innerText(), /Conversation compaction behavior[\s\S]*agentCore\.opencode › "compaction\.auto"/);
   await coreCard.getByLabel('compaction.auto', { exact: true }).selectOption('false');
   // what Kurultay decides is not listed: one line says how many, its explanation why
-  assert.equal(await coreCard.locator('.corerow[data-key="provider"]').count(), 0);
+  assert.equal(await coreCard.locator('.corerow[data-key="providers"]').count(), 0);
   await coreCard.locator('.corefixed', { hasText: /^\d+ settings set by Kurultay/ }).hover();
   assert.match(await tip.innerText(), /cannot be changed here[\s\S]*local gateway[\s\S]*read from opencode serve/);
   // its head (version, buttons), the search and the groups do not touch: no border on another
@@ -1036,7 +1036,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // what it starts with: the file Kurultay writes for it, with the setting in it
   await coreCard.getByRole('button', { name: 'What it starts with' }).click();
   const launch = w.getByRole('alertdialog', { name: 'What OpenCode starts with' });
-  assert.match(await launch.textContent(), /opencode\.json[\s\S]*"compaction": \{\s*"auto": false\s*\}[\s\S]*OPENCODE_CONFIG=<agent folder>/);
+  assert.match(await launch.textContent(), /opencode-ask-commands\.json[\s\S]*"compaction": \{[\s\S]*?"auto": false,[\s\S]*OPENCODE_CONFIG=<agent folder>/);
   await launch.getByRole('button', { name: 'Close' }).first().click();
   await coreCard.getByRole('button', { name: 'Reset to defaults' }).click();
   const reset = w.getByRole('alertdialog', { name: 'Reset OpenCode?' });

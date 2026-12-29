@@ -196,7 +196,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       // (indented, as nearly all code is: OpenCode takes what its patch's lines have in front in common off them)
       writeFileSync(target, Array.from({ length: 40 }, (_, i) => (i % 10 === 8 ? '    the same\n' : `    line ${i + 1}\n`)).join(''));
       const call = (name: string, args: Record<string, string>) => turn(`CALL_TOOL ${name} ${JSON.stringify(args)}`);
-      const names = id === 'qwen' ? { read: 'read_file', path: 'file_path', old: 'old_string', new: 'new_string' } : { read: 'read', path: 'filePath', old: 'oldString', new: 'newString' };
+      const names = id === 'qwen' ? { read: 'read_file', path: 'file_path', old: 'old_string', new: 'new_string' } : { read: 'read', path: 'path', old: 'oldString', new: 'newString' };
       await call(names.read, { [names.path]: target });
       const log = new WorkLog('session');
       for (const e of (await call('edit', { [names.path]: target, [names.old]: '    the same\n    line 30\n    line 31', [names.new]: '    the same\n    line thirty\n    and a half\n    line 31' })).evs) log.onAgentEvent(e, spec.title, work);
@@ -312,7 +312,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       it('an edit one makes in the middle of a file is shown at the file\'s own lines, too', { skip: id === 'opencode' ? false : 'its edits come with the whole file' }, async () => {
         const target = join(work, 'long.txt');
         writeFileSync(target, Array.from({ length: 40 }, (_, i) => `    line ${i + 1}\n`).join(''));
-        const x = await run('ask-commands', `CALL_TOOL edit ${JSON.stringify({ filePath: target, oldString: '    line 30', newString: '    line thirty' })}`);
+        const x = await run('ask-commands', `CALL_TOOL edit ${JSON.stringify({ path: target, oldString: '    line 30', newString: '    line thirty' })}`);
         assert.match(readFileSync(target, 'utf8'), /line thirty/, tell(x));
         const log = new WorkLog('session');
         for (const e of x.evs) log.onAgentEvent(e, spec.title, work);
@@ -364,7 +364,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
       it('a review: one can neither write nor run, nobody is asked, the turn ends', async () => {
         rmSync(ran, { force: true });
-        if (!expect.reviewTools.some((t) => /^(?:agent|task)$/.test(t))) {
+        if (!expect.reviewTools.some((t) => /^(?:agent|subagent)$/.test(t))) {
           // it has no tool to start one with: one that is asked for all the same does not work, and the turn ends
           const x = await run('read-only', 'RUN_CMD now');
           assert.equal(x.stop, 'end_turn', tell(x));

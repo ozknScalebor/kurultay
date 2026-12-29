@@ -4,6 +4,8 @@
  * written in the message box.)
  */
 
+import { endedWithIt } from '../agents/answer.js';
+
 export interface DiffComment {
   /** the turn whose changes were looked at */
   turn: string;
@@ -22,7 +24,7 @@ const quote = (s: string, max = 160) => {
 };
 
 /** told to an agent that ended its turn at a step the person rejected, without a word about it */
-export const refusedTell = (what: string): string => `[Kurultay] I rejected \`${what}\` and you stopped there. Do not try it again. In one or two sentences, in the language of my earlier messages, tell me what you could not do because of it and what I can do instead.`;
+export const refusedTell = (what: string, beside: string[] = []): string => `[Kurultay] I rejected \`${what}\` and you stopped there. Do not try it again. In one or two sentences, in the language of my earlier messages, tell me what you could not do because of it and what I can do instead.${endedWithIt(beside)}`;
 
 /** with a message a button wrote (in English): the agent goes on in the language of the conversation, not of the button */
 export const SAME_LANGUAGE = '[Kurultay] The message below was written by a button of the app: answer in the language of my earlier messages, not in the language of the button.';

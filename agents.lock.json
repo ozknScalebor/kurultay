@@ -3,19 +3,19 @@
   "agents": {
     "opencode": {
       "title": "OpenCode",
-      "version": "1.19.6",
+      "version": "2.7.0",
       "license": "MIT",
       "homepage": "https://opencode.ai",
       "npm": {
         "linux-x64": {
-          "package": "opencode-linux-x64",
-          "integrity": "sha512-SUQS023u46+2+wMUej1Cm8VSFpHUd2c6cO4m2r7suRaCgrdIjR1iXr7ebl31xb/gHzaYS65xnj1fxRqHpzhU1A==",
-          "bin": "node_modules/opencode-linux-x64/bin/opencode"
+          "package": "@opencode/cli-linux-x64",
+          "integrity": "sha512-BHQKQLSCXRDZwDoc1A1UpOoV/G1bvv8K0RZC9pOqJHyQ6P+O2qnbSdr7UyVRCDfpTS8MO8+KgfdbZYcgvjscZA==",
+          "bin": "node_modules/@opencode/cli-linux-x64/bin/opencode"
         },
         "win32-x64": {
-          "package": "opencode-windows-x64",
-          "integrity": "sha512-qCh34hNhX4yaNmOfXZXjxbai5Y/HXgTgWKaTk/5TfDEAs+0QWr9OFiebJU/J3tvZnCLktjsEMAXJsoYwKI2mxg==",
-          "bin": "node_modules/opencode-windows-x64/bin/opencode.exe"
+          "package": "@opencode/cli-windows-x64",
+          "integrity": "sha512-FgPDdn2VLfbhiqDivk/nPnvr/a+Jq+nIZYs549b51lV1JJ9ts4iQROeeSQK3B0X7ak3/GU1kyvEU/bSn3ST1sA==",
+          "bin": "node_modules/@opencode/cli-windows-x64/bin/opencode.exe"
         }
       },
       "extras": [
@@ -23,7 +23,7 @@
           "name": "ripgrep",
           "version": "15.1.0",
           "license": "MIT OR Unlicense",
-          "why": "OpenCode downloads ripgrep from GitHub when it is not on PATH; offline it must be there",
+          "why": "for the agent's searches and its commands (rg on PATH); without it OpenCode unpacks the one its build carries into the home folder at the first search",
           "download": {
             "linux-x64": {
               "url": "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz",

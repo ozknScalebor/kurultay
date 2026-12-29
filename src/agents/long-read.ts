@@ -2,11 +2,13 @@
  * A file larger than the window of the model, read by an agent in parts. OpenCode reads up to 50 KB at once whatever
  * the window is: at 32K every second part made the conversation too long, it was shortened, what was read was gone with
  * it, and the model began the file anew – without end (seen: 11 minutes, 6568 lines, not one written). So a part is
- * cut to what the window holds several of, the model is told what it had read before the conversation was shortened,
- * and one that still only goes round in circles is noticed.
+ * cut to what the window holds several of (agents/opencode/server.js does it where the file is read, here it is done for
+ * a model with a smaller window that takes over), the model is told what it had read before the conversation was
+ * shortened, and one that still only goes round in circles is noticed.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { tokensAtMost, truncateMiddle } from '../util/text.js';
 
 /** how much of a tool's answer goes to a model, in characters: about a fifth of its window (from 68K on more than an agent gives at once) */
@@ -22,11 +24,10 @@ interface Call { id?: string; function?: { name?: string; arguments?: string } }
 interface Msg { role?: string; content?: unknown; tool_call_id?: string; tool_calls?: Call[] }
 
 /** the beginning of a part of a file, as OpenCode's read tool gives it; its lines follow, each with its number */
-const PART = /^<path>([^\n]*)<\/path>\n<type>file<\/type>\n<content>\n/;
-const END = '\n</content>';
-/** what stands between the last line of a part and its end */
-const TRAILER = /\n\n\((?:Output capped|Showing lines|End of file)[^\n]*\)$/;
-const NUMBER = /^(\d+): /;
+const PART = /^Read file ([^\n]*), lines (\d+)-\d+((?: \([^\n]*\))?\n)(?=\d+: )/;
+/** the end of one the file goes on after, with what stands before it where it was cut (the same words in agents/opencode/server.js) */
+const TRAILER = /(?:\n\n\([^\n]*\))?\n\[Output truncated\. Continue reading with offset: \d+\]$/;
+const NOTE = '(The context window has room for these lines at once. Write down what you need from them before you read on – in the file you make, or in a few words: they are gone once the conversation is shortened.)';
 
 /** lines that were read one after the other (`more`: the file goes on after them) */
 interface Run { from: number; to: number; more: boolean }
@@ -39,20 +40,19 @@ interface Part extends Run {
 /** a part of a file that is no longer than this: with its last lines cut off, and where to go on */
 function part(text: string, max: number): { text: string; part: Part } | undefined {
   const head = PART.exec(text);
-  const end = head ? text.lastIndexOf(END) : -1;
-  if (!head || end < 0) return undefined;
-  const body = text.slice(head[0].length, end);
+  if (!head) return undefined;
+  const body = text.slice(head[0].length);
   const trailer = TRAILER.exec(body)?.[0] ?? '';
   const rows = body.slice(0, body.length - trailer.length);
   const lines = rows.split('\n');
-  const from = Number(NUMBER.exec(lines[0]!)?.[1] ?? 0);
-  if (!from) return undefined;
-  if (rows.length <= max) return { text, part: { path: head[1]!, from, to: from + lines.length - 1, more: /Use offset=\d+/.test(trailer) } };
+  const [path, from] = [head[1]!, Number(head[2])];
+  if (rows.length <= max) return { text, part: { path, from, to: from + lines.length - 1, more: !!trailer } };
   let size = 0;
   const kept = Math.max(1, lines.findIndex((l) => (size += l.length + 1) > max));
+  // (a long line at the end: nothing is left out, and there is nothing to go on with)
+  if (kept === lines.length) return { text, part: { path, from, to: from + kept - 1, more: !!trailer } };
   const to = from + kept - 1;
-  const why = `(Output capped at ${Math.max(1, Math.round(max / 1024))} KB, which the context window has room for. Showing lines ${from}-${to}. Use offset=${to + 1} to continue. Write down what you need from these lines before you read on – in the file you make, or in a few words: they are gone once the conversation is shortened.)`;
-  return { text: `${head[0]}${lines.slice(0, kept).join('\n')}\n\n${why}${text.slice(end)}`, part: { path: head[1]!, from, to, more: true } };
+  return { text: `Read file ${path}, lines ${from}-${to}${head[3]}${lines.slice(0, kept).join('\n')}\n\n${NOTE}\n[Output truncated. Continue reading with offset: ${to + 1}]`, part: { path, from, to, more: true } };
 }
 
 /** a part of a file as Qwen Code's read_file gives it (its path stands in the call): as much as fits, sometimes without its middle */
@@ -80,8 +80,8 @@ const said = (m: Msg): string | undefined => (typeof m.content === 'string' ? m.
 /** the file a call names */
 function pathIn(call: Call['function']): string | undefined {
   try {
-    const { filePath, file_path } = JSON.parse(call?.arguments ?? '') as { filePath?: unknown; file_path?: unknown };
-    const path = filePath ?? file_path;
+    const all = JSON.parse(call?.arguments ?? '') as { path?: unknown; file_path?: unknown };
+    const path = all.file_path ?? all.path;
     return typeof path === 'string' ? path : undefined;
   } catch {
     return undefined;
@@ -90,7 +90,7 @@ function pathIn(call: Call['function']): string | undefined {
 
 /** the file a call wrote (its answer says so: one that failed changed nothing) */
 const written = (call: Call['function'], answer: string): string | undefined =>
-  /^(write|edit|multiedit|write_file)$/i.test(call?.name ?? '') && /^(?:(?:Wrote file|Edit applied) successfully|Successfully (?:created and wrote|overwrote)|Created new file: |The file: [^\n]* has been updated\.)/.test(answer) ? pathIn(call) : undefined;
+  /^(write|edit|write_file)$/i.test(call?.name ?? '') && /^(?:(?:Wrote|Created) file successfully|Edited |Successfully (?:created and wrote|overwrote)|Created new file: |The file: [^\n]* has been updated\.)/.test(answer) ? pathIn(call) : undefined;
 
 const digest = (words: string): string => createHash('sha1').update(words).digest('hex');
 
@@ -167,9 +167,15 @@ export class Reading {
   /**
    * `parent`: the conversation it is a sub-agent of; `given`: the answers of tools in the conversation that a model got
    * already, and how much of each (in characters) – it stays the same, and what a message before was about is nothing new.
-   * `qwen`: the agent is Qwen Code, which cuts the answers of its tools itself; OpenCode's are cut here.
+   * `qwen`: the agent is Qwen Code, which cuts the answers of its tools itself; OpenCode's are cut here. `cwd`: the folder
+   * it works in, which OpenCode names its files from.
    */
-  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map(), readonly qwen = false) {}
+  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map(), readonly qwen = false, readonly cwd = '') {}
+
+  /** a file by one name, however a call names it */
+  private at(path: string): string {
+    return this.cwd ? resolve(this.cwd, path) : path;
+  }
 
   /**
    * The messages of a request as they go to the model. `max`: the longest answer of a tool, in characters; `left`: what
@@ -201,11 +207,13 @@ export class Reading {
       const had = this.given.get(key);
       const read = this.qwen ? qwenPart(text, call) : undefined;
       const cut = this.qwen ? { text, ...(read ? { part: read } : {}) } : cutTo(text, Math.min(had ?? max, max));
+      if (cut.part) cut.part.path = this.at(cut.part.path);
       put(i, cut.text);
       // (a part that was here and is a few words now was taken out: it is gone)
       if (cut.part || !this.parts.has(key)) last.all.add(key);
       last.given.set(key, had ?? max);
-      const file = written(call, text);
+      const named = written(call, text);
+      const file = named && this.at(named);
       if (file) writes.add(file);
       if (had !== undefined) return;
       if (file) this.wrote.add(file);
@@ -231,12 +239,13 @@ export class Reading {
         const cut = cutTo(text, share);
         put(i, cut.text);
         last.given.set(key, share);
-        last.parts.set(key, cut.part!);
+        last.parts.set(key, { ...cut.part!, path: this.at(cut.part!.path) });
       });
     }
     this.last = last;
     this.shortened = [...this.there].some((k) => !last.all.has(k));
-    if (this.shortened) this.told = this.tell(writes, max);
+    // (asked for a summary, OpenCode leaves the last messages out: the conversation is not shortened yet, and what the server has read already stays as it is)
+    if (this.shortened && !summary) this.told = this.tell(writes, max);
     for (const k of last.all) this.there.add(k);
     return out;
   }
@@ -272,7 +281,7 @@ export class Reading {
 
   /** The agent reports a step (no read) that is done: one no request shows when the conversation is shortened right after it. */
   did(words: string, files: string[]): void {
-    for (const f of files) this.wrote.add(f);
+    for (const f of files) this.wrote.add(this.at(f));
     const done = digest(words);
     if (this.calls.has(done)) return;
     this.calls.add(done);

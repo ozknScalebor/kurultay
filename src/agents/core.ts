@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLUGIN } from './opencode-settings.js';
 import { AGENTS, lockOf, type AgentId } from './specs.js';
 
 export type CoreType = 'boolean' | 'number' | 'text' | 'enum' | 'list' | 'json';
@@ -48,10 +49,21 @@ export function coreSchema(id: AgentId): CoreSchema {
 /** every setting of the agent with the user's value and the locks */
 export function coreFields(id: AgentId, values: Record<string, unknown> = {}): CoreField[] {
   const spec = AGENTS[id];
-  return coreSchema(id).settings.map((d) => {
+  return [...coreSchema(id).settings, ...earlier(id, values)].map((d) => {
     const locked = lockOf(spec, d.key);
     return { ...d, ...(locked ? { locked } : values[d.key] !== undefined ? { value: values[d.key] } : {}) };
   });
+}
+
+/** values kept from a version of the agent that had other settings: shown, so that they can be taken out */
+function earlier(id: AgentId, values: Record<string, unknown>): CoreSetting[] {
+  const known = new Set(coreSchema(id).settings.map((d) => d.key));
+  const { title, version } = AGENTS[id];
+  return Object.entries(values).filter(([key]) => !known.has(key)).map(([key, v]) => ({
+    key, group: 'earlier version',
+    type: typeof v === 'boolean' ? 'boolean' : typeof v === 'number' ? 'number' : typeof v === 'string' ? 'text' : Array.isArray(v) && v.every((x) => typeof x === 'string') ? 'list' : 'json',
+    description: `Kept from an earlier version of ${title}: ${version} has no setting of this name. Where it has the same setting under a new name it takes the value over by itself.`,
+  }));
 }
 
 /** a value from the screen as it is kept (and given to the agent); an error text when it cannot be */
@@ -95,7 +107,7 @@ export function coreValue(d: CoreSetting, v: unknown): { value: unknown } | { er
 export function applyCore(id: AgentId, kept: Record<string, unknown>, changes: Record<string, unknown>): { values: Record<string, unknown>; problems: string[] } {
   const out = { ...kept };
   const problems: string[] = [];
-  const byKey = new Map(coreSchema(id).settings.map((d) => [d.key, d]));
+  const byKey = new Map([...coreSchema(id).settings, ...earlier(id, kept)].map((d) => [d.key, d]));
   for (const [key, v] of Object.entries(changes)) {
     const d = byKey.get(key);
     if (!d) {
@@ -135,6 +147,8 @@ export function coreLaunch(id: AgentId, values: Record<string, unknown>): { file
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {
         const p = join(dir, f);
+        // (Kurultay's own part in it is no setting)
+        if (f === PLUGIN) continue;
         if (statSync(p).isDirectory()) walk(p);
         else if (statSync(p).size < 512 * 1024) files.push({ name: relative(home, p).replace(/\\/g, '/'), text: readFileSync(p, 'utf8') });
       }

@@ -3,14 +3,15 @@
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { partOf } from './long-read.js';
-import { opencodeOutputs, opencodeRewrite, qwenOutputs, qwenPrograms, removeFiles } from './records.js';
-import type { SideChannel } from './sub-agents.js';
+import { OPENCODE_CAPABILITIES } from './opencode-acp.js';
+import { opencodePlugin, opencodeSettings, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
+import { opencodeFolders, opencodeForget, opencodeMissed, opencodeReady, opencodeTerminals } from './opencode-store.js';
+import { qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 
 export type AgentId = 'opencode' | 'qwen';
 export const AGENT_IDS: AgentId[] = ['opencode', 'qwen'];
@@ -48,8 +49,10 @@ export interface LaunchContext {
   gitBash?: string;
   /** nobody watches the run (the Jira work, a review): the agent's own tools that ask the user are taken away */
   unattended?: boolean;
-  /** the agent serves its own interface here, and Kurultay reads its sub-agents there (see sub-agents.ts); none: no sub-agents */
-  side?: SideChannel;
+  /** the folder it works in */
+  cwd?: string;
+  /** the file in which Kurultay's part in the agent says that it is there, with the id of its process (AgentSpec.part) */
+  mark?: string;
 }
 
 export interface AgentLaunch { command: string; args: string[]; env: Record<string, string> }
@@ -75,14 +78,27 @@ export interface AgentSpec {
   stopHelpers?(home: string): void;
   /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
   interactive?(args: string[]): string[];
-  /** its sub-agents reach Kurultay only over its own interface, not over ACP (LaunchContext.side) */
-  sideChannel?: boolean;
+  /** what Kurultay tells it at the start that it can do (ACP clientCapabilities) */
+  capabilities?: Record<string, unknown>;
   /** it takes the question tool away from its sub-agents: they ask with Kurultay's (AgentRuntime.askPersonTool) */
   askPersonTool?: boolean;
   /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
   /** its records have no picture of a message in them: started again, it knows only that there was one */
   losesPictures?: boolean;
+  /** a part of Kurultay runs in it: it says in the file `LaunchContext.mark` that it is there */
+  part?: boolean;
+  /** the programs that run the commands of the agents in this home, by their ids: each ends a moment after its agent, and is in the folder until then */
+  terminals?(home: string): number[];
+  /** the files of a project it takes settings from while it works: an edit of one is asked wherever commands are */
+  sets?: RegExp;
+  /**
+   * Its records are ready before anything of it starts in its folder: once for each version (it may take over those of an
+   * earlier one). What it says of earlier conversations it could not take over – they are kept then.
+   */
+  ready?(o: { home: string; installDir: string; say?: (text: string) => void }): Promise<{ left?: string }>;
+  /** a conversation went on in an earlier version of the agent after this one took it over: this one would go on without what was said there */
+  behind?(o: { home: string; id: string }): Promise<boolean>;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -183,20 +199,15 @@ export function merge(a: Record<string, unknown>, b: Record<string, unknown>): R
   return out;
 }
 
-const xdg = (home: string): Record<string, string> => ({
-  XDG_CONFIG_HOME: ensure(join(home, 'config')),
-  XDG_DATA_HOME: ensure(join(home, 'data')),
-  XDG_CACHE_HOME: ensure(join(home, 'cache')),
-  XDG_STATE_HOME: ensure(join(home, 'state')),
-});
-
-const fastOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'fast') ?? ctx.models[0];
 const autoOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'auto') ?? ctx.models[0];
 
 function nodeLaunch(ctx: LaunchContext, script: string, args: string[], env: Record<string, string>): AgentLaunch {
   const node = ctx.node ?? { command: process.execPath };
   return { command: node.command, args: [script, ...args], env: { ...env, ...(node.env ?? {}) } };
 }
+
+/** the settings OpenCode 2 has (and those of OpenCode 1, which it still reads) that Kurultay decides */
+const lockedIn = (why: string, keys: string[]): Array<{ key: string; why: string }> => keys.map((key) => ({ key, why }));
 
 export const opencode: AgentSpec = {
   id: 'opencode',
@@ -205,90 +216,48 @@ export const opencode: AgentSpec = {
   bin: (p) => lockBin('opencode', p),
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
-  interactive: (args) => args.filter((a) => a !== 'acp'),
-  sideChannel: true,
+  // (alone: without it OpenCode starts a server for all of its windows, which stays when Kurultay is closed)
+  interactive: (args) => [...args.filter((a) => a !== 'acp'), '--standalone'],
+  capabilities: OPENCODE_CAPABILITIES,
+  part: true,
+  sets: SETS_OPENCODE,
   locked: [
-    ...['provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model'].map((key) => ({ key, why: WHY.gateway })),
-    { key: 'autoupdate', why: WHY.update },
-    ...['share', 'autoshare', 'enterprise', 'skills.urls', 'references', 'reference', 'plugin'].map((key) => ({ key, why: WHY.offline })),
-    { key: 'experimental.openTelemetry', why: WHY.telemetry },
-    ...['permission', 'tools'].map((key) => ({ key, why: WHY.permissions })),
-    { key: 'mcp', why: WHY.mcp },
-    { key: 'server', why: WHY.acp },
-    { key: 'snapshot', why: WHY.changes },
+    ...lockedIn(WHY.gateway, ['providers', 'provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model', 'default_agent']),
+    ...lockedIn(WHY.update, ['update', 'autoupdate']),
+    ...lockedIn(WHY.offline, ['share', 'autoshare', 'enterprise', 'websearch', 'identities', 'references', 'reference', 'plugins', 'plugin', 'skills.urls', 'experimental']),
+    ...lockedIn(WHY.permissions, ['permissions', 'permission', 'policies', 'tools']),
+    ...lockedIn(WHY.mcp, ['mcp']),
+    ...lockedIn(WHY.acp, ['server']),
+    ...lockedIn(WHY.changes, ['snapshots', 'snapshot', 'worktree']),
+    ...lockedIn(WHY.side, ['warming', 'compaction.background']),
+    ...lockedIn(WHY.turn, ['automations']),
   ],
   prepare(ctx) {
-    // a run nobody watches (the Jira work): its commands are asked, and Kurultay refuses the ones that reach outside the
-    // work folder (OpenCode itself asks about some of them only: not a redirection, curl or git push)
-    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: ctx.unattended ? 'ask' : 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
-    const sub = !!ctx.side;
-    const asks = sub && !ctx.unattended && ctx.permissions !== 'read-only';
-    // pictures go to the gateway as they are, which knows which model sees (undeclared, OpenCode leaves them out itself)
-    const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, attachment: true, modalities: { input: ['text', 'image'], output: ['text'] }, limit: { context: m.context, output: m.output } }]));
-    const locked = {
-      $schema: 'https://opencode.ai/config.json',
-      autoupdate: false,
-      share: 'disabled',
-      // Kurultay records the folder before a turn and shows what changed: OpenCode's own record of it before every
-      // step (a git store of the whole project) took seconds a step in a big project, for nothing Kurultay uses
-      snapshot: false,
-      enabled_providers: ['kurultay'],
-      provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', // (its own five minutes without an answer: Kurultay's gateway decides when a model is late)
-        options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey, headerTimeout: false, chunkTimeout: false }, models } },
-      model: `kurultay/${autoOf(ctx).id}`,
-      small_model: `kurultay/${fastOf(ctx).id}`,
-      // sub-agents (the task tool) only where Kurultay hears them: what one asks never comes over ACP, so it waited
-      // for an answer for ever – and the turn with it (OpenCode 1.19.6)
-      // the question tool reaches the person the same way, the agent's and its sub-agents'; a run nobody watches has none
-      permission: { ...perm, webfetch: 'deny', task: sub ? 'allow' : 'deny', ...(sub ? { question: asks ? 'allow' : 'deny' } : {}) },
-      // a sub-agent starts none of its own; the one that explores only reads (the permissions above would let it edit)
-      ...(sub ? { agent: { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } } } : {}),
+    ensure(ctx.home);
+    const { file: settings, env: said } = opencodeSettings({
+      home: ctx.home, baseUrl: ctx.baseUrl, apiKey: ctx.apiKey, models: ctx.models, auto: autoOf(ctx), permissions: ctx.permissions, unattended: !!ctx.unattended, cwd: ctx.cwd ?? process.cwd(),
+    }, withoutRules(userSettings(opencode, ctx.settings)), opencodePlugin(ctx.home));
+    // (a file for each way it runs, as for Qwen Code: it is read again when it changes, also in a turn)
+    const file = join(ctx.home, `opencode-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
+    writeFileSync(file, JSON.stringify(settings, null, 2));
+    return {
+      command: join(ctx.installDir, opencode.bin()),
+      args: ['acp'],
+      env: {
+        ...opencodeFolders(ctx.home),
+        ...ctx.fenceEnv,
+        ...pathWith(extraBinDirs('opencode', ctx.installDir)),
+        OPENCODE_CONFIG: file,
+        ...said,
+        ...(ctx.mark ? { KURULTAY_MARK: ctx.mark } : {}),
+        ...(ctx.gitBash ? { OPENCODE_GIT_BASH_PATH: ctx.gitBash } : {}),
+      },
     };
-    const cfg = merge(userSettings(opencode, ctx.settings), locked);
-    const file = join(ensure(ctx.home), 'opencode.json');
-    writeFileSync(file, JSON.stringify(cfg, null, 2));
-    const env: Record<string, string> = {
-      ...xdg(ctx.home),
-      ...ctx.fenceEnv,
-      ...pathWith(extraBinDirs('opencode', ctx.installDir)),
-      OPENCODE_CONFIG: file,
-      OPENCODE_DISABLE_AUTOUPDATE: '1',
-      OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
-      OPENCODE_DISABLE_MODELS_FETCH: '1',
-      OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
-      OPENCODE_DISABLE_CLAUDE_CODE: '1',
-      OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
-    };
-    // what is asked is not the project's to change where nobody watches: its own opencode.json wins over the file above,
-    // but not over this
-    if (ctx.unattended) {
-      const asked = { ...perm, external_directory: 'ask', webfetch: 'deny' };
-      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-        // an agent the project defines has permissions of its own: as a sub-agent only OpenCode's own two are started
-        permission: { ...locked.permission, ...asked, task: sub ? { '*': 'deny', general: 'allow', explore: 'allow' } : 'deny' },
-        agent: { build: { permission: asked }, general: { permission: { ...asked, task: 'deny' } }, explore: { permission: { ...asked, task: 'deny', edit: 'deny' } } },
-      });
-    }
-    if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
-    if (ctx.side) env.OPENCODE_SERVER_PASSWORD = ctx.side.password;
-    if (asks) env.OPENCODE_ENABLE_QUESTION_TOOL = '1';
-    return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
-  async forget({ home, installDir, id }) {
-    const data = join(home, 'data', 'opencode');
-    if (!existsSync(data)) return;
-    // (first: when it does not work it is tried again, and only the conversation says which they are)
-    await removeFiles(await opencodeOutputs(data, id));
-    // its records are a database: its own command deletes from it (nothing is fetched: no way out of the computer)
-    const nowhere = 'http://127.0.0.1:9';
-    await new Promise<void>((resolve, reject) => {
-      execFile(join(installDir, opencode.bin()), ['session', 'delete', id], {
-        cwd: home, timeout: 60_000, windowsHide: true,
-        env: { ...process.env, ...xdg(home), HTTP_PROXY: nowhere, HTTPS_PROXY: nowhere, ALL_PROXY: nowhere, OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1', OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1' },
-      }, (e) => (e ? reject(e) : resolve()));
-    });
-    await opencodeRewrite(data);
-  },
+  ready: ({ home, installDir, say }) => opencodeReady({ home, bin: join(installDir, opencode.bin()), version: opencode.version, ...(say ? { say } : {}) }),
+  behind: ({ home, id }) => opencodeMissed(home, id),
+  terminals: opencodeTerminals,
+  forget: ({ home, installDir, id }) => opencodeForget({ home, bin: join(installDir, opencode.bin()), version: opencode.version }, id),
 };
 
 /** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
@@ -336,6 +305,8 @@ export const qwen: AgentSpec = {
   modelValue: (id) => id,
   interactive: (args) => args.filter((a) => a !== '--acp'),
   askPersonTool: true,
+  // (its questions with their options, not as text)
+  capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),

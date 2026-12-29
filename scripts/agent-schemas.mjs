@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-/* global setTimeout */
+/* global Buffer */
 /**
  * The settings of each bundled agent, as Settings › Agents › Agent Core shows them: written to
  * agents/schemas/<id>.json from the agent's pinned version itself, never by hand.
  *
- *   OpenCode  – the Config schema of `opencode serve` (GET /doc: types, values, nesting), with the
- *               descriptions the binary annotates its config with
+ *   OpenCode  – the Config schema of `opencode serve` (GET /openapi.json: types, values, nesting), with
+ *               the descriptions the binary annotates its config with
  *   Qwen Code – getSettingsSchema() of the package (label, category, default, description, options)
  *
  * Run after `npm run fetch-agents` (the agents in vendor/agents) whenever agents.lock.json changes:
@@ -14,6 +14,7 @@
  * that each file names the pinned version.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -82,52 +83,50 @@ function structAt(text, i) {
 
 /** the description an expression is annotated with at its end (`….annotate({description:"…"})`) */
 function descriptionOf(expr) {
-  const m = [...expr.matchAll(/\.annotate\(\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*?description:"((?:[^"\\]|\\.)*)"/g)].at(-1);
-  return m ? JSON.parse(`"${m[1]}"`) : undefined;
+  const m = expr.match(/\.annotate\(\{description:(?:"((?:[^"\\]|\\.)*)"|`([^`\\]*)`)\}\)(?:\.pipe\([^()]*\))?$/);
+  return m ? (m[2] ?? JSON.parse(`"${m[1]}"`)) : undefined;
 }
 
-/** the struct an expression stands for: inline `A({…})` or a name defined as one elsewhere */
+/** the struct an expression stands for: inline `e({…})`, or a name that is a class or a value defined as one elsewhere */
 function innerStruct(text, expr) {
-  const inline = expr.match(/^(?:c\()?A\(\{/);
-  if (inline) return structAt(expr, expr.indexOf('{')).entries;
-  const ref = expr.match(/^c\(([A-Za-z_$][\w$]*)\)/) ?? expr.match(/^([A-Za-z_$][\w$]*)$/);
-  if (!ref) return undefined;
-  const at = text.search(new RegExp(`[,;\\s]${ref[1].replace(/\$/g, '\\$')}=A\\(\\{`));
-  if (at < 0) return undefined;
-  return structAt(text, text.indexOf('{', at)).entries;
+  if (/^\w+\(\{/.test(expr)) return structAt(expr, expr.indexOf('{')).entries;
+  const name = expr.match(/^([\w$]+)(?:\.|$)/)?.[1]?.replace(/\$/g, '\\$');
+  const at = name ? text.search(new RegExp(`(?:\\bclass ${name} extends [\\w$]+\\("[^"]*"\\)|[,;\\s]${name}=[\\w$]+)\\(\\{`)) : -1;
+  return at < 0 ? undefined : structAt(text, text.indexOf('({', at) + 1).entries;
 }
 
 async function opencode() {
   const bin = binOf('opencode');
   const home = scratch();
-  // the types and values: the server's own OpenAPI document
-  const port = 48000 + Math.floor(Math.random() * 1000);
-  const p = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], { cwd: home, env: { ...offlineEnv(home), OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1' }, stdio: 'ignore' });
+  // the types and values: the server's own OpenAPI document (it says where it listens in the first line it writes)
+  const password = randomBytes(24).toString('hex');
+  const p = spawn(bin, ['serve', '--stdio', '--port', '0'], { cwd: home, env: { ...offlineEnv(home), OPENCODE_PASSWORD: password, OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_MODELS_FETCH: '1' }, stdio: ['pipe', 'pipe', 'ignore'] });
   let doc;
   try {
-    for (let i = 0; i < 60 && !doc; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      doc = await new Promise((resolve) => {
-        const req = request({ host: '127.0.0.1', port, path: '/doc' }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(undefined); } }); });
-        req.on('error', () => resolve(undefined));
-        req.end();
-      });
-    }
+    const url = await new Promise((resolve, reject) => {
+      let said = '';
+      p.stdout.on('data', (d) => { said += d; if (said.includes('\n')) resolve(JSON.parse(said.slice(0, said.indexOf('\n'))).url); });
+      p.once('exit', () => reject(new Error('opencode serve ended')));
+    });
+    doc = await new Promise((resolve, reject) => {
+      const req = request(new URL('/openapi.json', url), { headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` } }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } }); });
+      req.on('error', reject);
+      req.end();
+    });
   } finally {
-    p.kill();
+    p.stdin.end();
   }
-  if (!doc) throw new Error('opencode serve did not give its /doc');
   const schemas = doc.components.schemas;
   const resolveRef = (s) => (s?.$ref ? schemas[s.$ref.split('/').pop()] : s);
   // the descriptions: the binary's config struct (Effect Schema, annotated)
-  const text = execFileSync('strings', ['-n', '20', bin], { maxBuffer: 1 << 30, encoding: 'latin1' }).split('\n').find((l) => /small_model:c\(o\)\.annotate/.test(l)) ?? '';
-  const at = text.search(/[,;\s]\w+=A\(\{\$schema:/);
-  const top = at >= 0 ? structAt(text, text.indexOf('{', at)).entries : [];
+  const text = execFileSync('strings', ['-n', '20', bin], { maxBuffer: 1 << 30, encoding: 'latin1' }).split('\n').find((l) => l.includes('("Config.Info")({')) ?? '';
+  const top = structAt(text, text.indexOf('("Config.Info")({') + '("Config.Info")('.length).entries;
   const described = new Map();
   const walkDesc = (entries, prefix, depth) => {
     for (const [k, expr] of entries) {
       const path = prefix ? `${prefix}.${k}` : k;
-      const d = descriptionOf(expr);
+      // (one without a word of its own: what is said of the group it stands in)
+      const d = descriptionOf(expr) ?? described.get(prefix);
       if (d) described.set(path, d);
       if (depth < 2) { const inner = innerStruct(text, expr); if (inner) walkDesc(inner, path, depth + 1); }
     }
@@ -142,10 +141,12 @@ async function opencode() {
       const parts = s.anyOf.map(resolveRef);
       const en = parts.flatMap((x) => x.enum ?? (x.type === 'boolean' ? ['true', 'false'] : []));
       if (parts.every((x) => x.enum || x.type === 'boolean')) return { type: 'enum', options: [...new Set(en)] };
+      // (a share or a number of tokens: written as it is)
+      if (parts.every((x) => ['string', 'integer', 'number'].includes(x.type))) return { type: 'text' };
       return { type: 'json' };
     }
     if (s.type === 'boolean') return { type: 'boolean' };
-    if (s.type === 'integer' || s.type === 'number') return { type: 'number', ...(s.minimum !== undefined ? { min: s.minimum } : {}) };
+    if (s.type === 'integer' || s.type === 'number') return { type: 'number', ...(s.minimum !== undefined ? { min: s.minimum } : s.exclusiveMinimum === 0 ? { min: 1 } : {}) };
     if (s.type === 'string') return { type: 'text' };
     if (s.type === 'array' && resolveRef(s.items)?.type === 'string') return { type: 'list' };
     return { type: 'json' };
@@ -155,15 +156,15 @@ async function opencode() {
       const s = resolveRef(raw);
       const key = prefix ? `${prefix}.${k}` : k;
       // a fixed object of a few settings is opened (compaction.auto…); maps and big structures stay one JSON setting
-      if (depth < 1 && s?.type === 'object' && s.properties && !s.additionalProperties && Object.keys(s.properties).length <= 12) { walk(s.properties, key, depth + 1); continue; }
+      if (depth < 2 && s?.type === 'object' && s.properties && !s.additionalProperties && Object.keys(s.properties).length <= 12) { walk(s.properties, key, depth + 1); continue; }
       const t = typeOf(raw);
       const description = described.get(key) ?? s?.description;
-      const def = description?.match(/\((?:default|Defaults to):?\s*([^)]+)\)/i)?.[1]?.trim();
-      settings.push({ key, group: prefix || 'general', ...t, ...(description ? { description: description.replace(/^@deprecated\s*/i, 'Deprecated. ') } : {}), ...(def !== undefined ? { default: def } : {}) });
+      const def = description?.match(/(?:\(default:?\s*|\bDefaults to (?!the\b))([\w.-]+)/i)?.[1];
+      settings.push({ key, group: prefix.split('.')[0] || 'general', ...t, ...(description ? { description: description.replace(/^@deprecated\s*/i, 'Deprecated. ') } : {}), ...(def !== undefined ? { default: def } : {}) });
     }
   };
-  walk(schemas.Config.properties, '', 0);
-  write('opencode', settings.filter((s) => s.key !== '$schema'), 'opencode serve: GET /doc (components.schemas.Config) and the config annotations of the binary');
+  walk(schemas['Config.InfoEncoded'].properties, '', 0);
+  write('opencode', settings.filter((s) => s.key !== '$schema'), 'opencode serve: GET /openapi.json (components.schemas["Config.InfoEncoded"]) and the config annotations of the binary');
 }
 
 // ------------------------------------------------------------------ Qwen Code

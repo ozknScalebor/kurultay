@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -593,6 +593,10 @@ describe('agent helpers', () => {
     for (const p of ['/w/../etc/passwd', '/w/a/../../x', '../x', 'a/../../x', '/w/..', '/w\\..\\x', '/w//../x', '/w/./../x']) assert.equal(isInside(p, '/w'), false, p);
     for (const p of ['/w/a/../b.txt', '/w/./a', 'a/../b', '/w/..a', '/w/a/..']) assert.equal(isInside(p, '/w'), true, p);
     assert.equal(isInside('/w/a', '/x/../w'), true);
+    // "~" is the person's home; on Windows a path with a drive is on that drive, wherever the project is
+    for (const p of ['~', '~/a', '~\\a']) assert.deepEqual([isInside(p, '/w'), isInside(p, homedir())], [false, true], p);
+    assert.equal(isInside('~a/b', '/w'), true);
+    assert.deepEqual(['D:a', 'C:..\\a', 'D:\\w\\a', 'c'].map((p) => isInside(p, 'C:\\w')), [false, false, false, true]);
   });
 });
 

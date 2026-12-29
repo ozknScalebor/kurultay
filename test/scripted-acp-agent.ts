@@ -170,9 +170,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       sessions.set(s.id, s);
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
-      const text = parts.map((x) => x.text ?? '').join('').replace(/^\s*\/init\b/, 'Create AGENTS.md.');
-      // (as OpenCode: a first word with a slash is a command, and one it does not know ends the turn without a word)
-      if (/^\s*\/\S/.test(text)) return reply({ stopReason: 'end_turn' });
+      // (as OpenCode with Kurultay's part in it: a command it has comes as a message that names it)
+      const text = parts.map((x) => x.text ?? '').join('').replace(/^\[Kurultay\] Run the command \/init\b/, 'Create AGENTS.md.');
       const pictures = parts.filter((x) => x.type === 'image');
       s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)

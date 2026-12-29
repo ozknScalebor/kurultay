@@ -51,22 +51,24 @@ export function agentLookUps(agent: AgentId): void {
       // a model that knows nothing but to search: only a request without tools has it answer
       const handler = (req: MockRequest): MockReply => {
         const all = req.messages.map(wordsOf).join('\n');
-        if (/^You are (?:a context summarization agent|the component that summarizes a conversation)/.test(wordsOf(req.messages[0]!))) {
+        // (OpenCode asks for the summary with the conversation and its tools as they are, Qwen Code says who writes it)
+        const opencode = /^(?:You MUST summarize the conversation above|Update the existing checkpoint)/.test(wordsOf(req.messages.at(-1)!));
+        if (opencode || /^You are the component that summarizes a conversation/.test(wordsOf(req.messages[0]!))) {
           summaries++;
           const of = /CONVERSATION-(\w+)/.exec(all)?.[1];
-          return { content: `<state_snapshot><overall_goal>Go on with CONVERSATION-${of}.${of === 'DEEP' ? ' Nothing was found so far.'.repeat(350) : ''}</overall_goal></state_snapshot>` };
+          const text = `Go on with CONVERSATION-${of}.${of === 'DEEP' ? ' Nothing was found so far.'.repeat(350) : ''}`;
+          return { content: opencode ? `## Objective\n- ${text}` : `<state_snapshot><overall_goal>${text}</overall_goal></state_snapshot>` };
         }
         const who = /CONVERSATION-(\w+)/.exec(all)?.[1];
-        // (OpenCode asks for a title, too, with the whole message)
-        if (!who || /title generator/i.test(wordsOf(req.messages[0]!))) return { content: 'Title' };
+        if (!who) return { content: 'Title' };
         const tools = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
         seen.push({ who, tools, calls: req.messages.flatMap((m) => m.tool_calls ?? []).length, last: wordsOf(req.messages.at(-1)!) });
         const grep = tools.find((t) => /grep/.test(t));
         const own = tools.find((t) => /review_comment/.test(t));
         if (own && /\[Kurultay\] You have looked things up/.test(all) && !found.includes(who)) return { toolCall: { name: own, args: { comment: who } } };
         if (grep && seen.length < 80) seen.at(-1)!.search = true;
-        // (one that thinks at length: two of its answers take the conversation over the window, and still fit into the request for its summary)
-        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(1400), completionTokens: 9000 } : {}) } : { content: `The answer of ${who}.` };
+        // (one that thinks at length: two of its answers take the conversation over the window. OpenCode goes by the tokens the model says it used, and asks for the summary with every word of the answers: they must fit there beside the project's rules)
+        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(agent === 'opencode' ? 600 : 1400), completionTokens: 9000 } : {}) } : { content: `The answer of ${who}.` };
       };
       mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm24', quality: 'good', tools: true, ctx: 24_576, handler }]);
       host = new AgentHost({ router: () => routers.at(-1)!, bus, clientVersion: 'test' });

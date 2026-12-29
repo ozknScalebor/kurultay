@@ -33,3 +33,6 @@ export class AnswerText {
     return `no answer came – ${model} sent ${this.thought ? 'only its thinking' : 'an empty answer'}. Send the message again, or choose another model.`;
   }
 }
+
+/** said beside a refusal: the steps that ended with the refused one – an agent asks for several at once, and all of them end when one is refused */
+export const endedWithIt = (steps: string[]): string => (!steps.length ? '' : ` ${steps.length > 1 ? 'These steps' : 'This step'} of yours ended with it, not done or not to the end: ${steps.map((s) => `\`${s.split('\n')[0]!.slice(0, 200)}\``).join(', ')}.`);

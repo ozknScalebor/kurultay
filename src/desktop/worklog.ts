@@ -591,7 +591,7 @@ export class WorkLog {
     if (done && !(step as LogStep & { ended?: boolean }).ended) {
       (step as LogStep & { ended?: boolean }).ended = true;
       const lines: string[] = [];
-      for (const d of st.diffs ?? []) lines.push(...diffLines(rel(d.path), d.oldText ?? '', d.newText, d.line));
+      for (const d of st.diffs ?? []) lines.push(...diffLines(rel(d.path), d.oldText ?? '', d.newText));
       if (st.output && k !== 'edit' && k !== 'write') lines.push(...st.output.split('\n').slice(0, 60));
       if (st.status === 'failed') lines.push('! failed');
       if (lines.length) this.add(step, lines);
@@ -662,8 +662,8 @@ function todosIn(input: Record<string, unknown>): Array<{ content: string; statu
   return (t as Array<Record<string, unknown>>).map((x) => ({ content: String(x.content), status: typeof x.status === 'string' ? x.status : 'pending' }));
 }
 
-/** a small unified diff of a file change an agent reported (its lines: ---/+++, @@, -old, +new); `line`: where in the file the texts begin */
-function diffLines(path: string, before: string, after: string, line = 1): string[] {
+/** a small unified diff of a file change an agent reported (its lines: ---/+++, @@, -old, +new) */
+function diffLines(path: string, before: string, after: string): string[] {
   const a = before ? before.split('\n') : [];
   const b = after.split('\n');
   if (a.length && a[a.length - 1] === '') a.pop();
@@ -674,7 +674,7 @@ function diffLines(path: string, before: string, after: string, line = 1): strin
   while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
   const del = a.slice(i, a.length - j);
   const add = b.slice(i, b.length - j);
-  return [`--- a/${path}`, `+++ b/${path}`, `@@ -${i + line},${del.length} +${i + line},${add.length} @@`, ...del.map((l) => `-${l}`), ...add.map((l) => `+${l}`)].slice(0, MAX_LOG_LINES + 1);
+  return [`--- a/${path}`, `+++ b/${path}`, `@@ -${i + 1},${del.length} +${i + 1},${add.length} @@`, ...del.map((l) => `-${l}`), ...add.map((l) => `+${l}`)].slice(0, MAX_LOG_LINES + 1);
 }
 
 function parseClock(t: string): number {

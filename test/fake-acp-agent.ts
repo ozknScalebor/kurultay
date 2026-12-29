@@ -5,21 +5,26 @@
  *   "tool"        → a tool call (edit, with a location) + update + text
  *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp|mcp-args), reports the chosen option
  *   "ask-step <JSON>" → asks permission for the step given (see below), reports the chosen option
- *   "messages <JSON>" → asks permission for a command, then says the messages given ([{messageId, text}])
+ *   "script <JSON>" → does the things given one after the other, as OpenCode does them, and says what came back:
+ *                   { update } | { child: <session>, update } | { ask: [<step>, …], gone?: <ms, then it takes them back> } | { form } | { end: <result> }
+ *   "told"        → says what it was told at the start that the client can do
  *   "ask-person <questions JSON>" → asks to allow Kurultay's ask_person tool with these questions
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "late"        → waits until session/cancel, then ends with an error instead of a stop reason
  *   "deaf"        → starts a command (its process id is told) and hears nothing any more – not even the end of its input
  *   with FAKE_DEAF=<method> it stops hearing at that request (initialize, session/new, session/load, session/set_config_option)
+ *   with FAKE_PART=<ms> it has a server of its own that says in the file KURULTAY_MARK that it is there, and ends so long after it
  *   "crash"       → writes to stderr and exits with code 3
  *   "fail <JSON>" → ends with this error ({ code, message, data })
  *   "callme"      → sends the client an unknown request and reports the error code it got
  *   "plan"        → a plan update and a usage update
  */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 let nextReq = 1000;
+let client: unknown;
 const waiting = new Map<number, (m: { result?: unknown; error?: { code: number } }) => void>();
 const cancels = new Map<string, () => void>();
 const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
@@ -33,6 +38,8 @@ const text = (sid: string, t: string): void => update(sid, { sessionUpdate: 'age
 
 process.stdout.write('not json – agents may print noise\n');
 const rl = createInterface({ input: process.stdin });
+// (its server goes on for a moment, it does not wait for that)
+if (process.env.FAKE_PART) rl.on('close', () => process.exit());
 rl.on('line', (line) => {
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number } };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
@@ -47,8 +54,10 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
   if (m.method && process.env.FAKE_DEAF === m.method) hang();
   switch (m.method) {
-    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1.0' }, authMethods: [] });
-    case 'session/new': return reply({ sessionId: `s-${String(p.cwd).length}`, configOptions: [{ id: 'model', category: 'model', currentValue: 'kurultay/auto', options: [{ value: 'kurultay/auto' }, { value: 'kurultay/fast' }] }] });
+    case 'initialize': client = p.clientCapabilities; return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1.0' }, authMethods: [] });
+    case 'session/new':
+      if (process.env.FAKE_PART && !existsSync(process.env.KURULTAY_MARK!)) spawn(process.execPath, ['-e', `require('node:fs').writeFileSync(process.env.KURULTAY_MARK, String(process.pid)); process.stdin.resume().on('end', () => setTimeout(() => process.exit(), ${process.env.FAKE_PART}))`], { stdio: ['pipe', 'ignore', 'ignore'], detached: process.platform !== 'win32' });
+      return reply({ sessionId: `s-${String(p.cwd).length}`, configOptions: [{ id: 'model', category: 'model', currentValue: 'kurultay/auto', options: [{ value: 'kurultay/auto' }, { value: 'kurultay/fast' }] }] });
     case 'session/load': {
       update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `${process.env.FAKE_RULES ?? ''}earlier question` } });
       text(String(p.sessionId), 'earlier answer');
@@ -95,9 +104,20 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         text(sid, `chose:${o.optionId ?? o.outcome}`);
         return reply({ stopReason: 'end_turn' });
       }
-      if (t.startsWith('messages ')) {
-        await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'm1', title: 'npm test', kind: 'execute' }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }] });
-        for (const m of JSON.parse(t.slice(9)) as Array<{ messageId: string; text: string }>) update(sid, { sessionUpdate: 'agent_message_chunk', messageId: m.messageId, content: { type: 'text', text: m.text } });
+      if (t === 'told') { text(sid, JSON.stringify(client)); return reply({ stopReason: 'end_turn' }); }
+      if (t.startsWith('script ')) {
+        for (const o of JSON.parse(t.slice(7)) as Array<{ update?: Record<string, unknown>; child?: string; ask?: unknown[]; gone?: number; form?: object; end?: unknown }>) {
+          if (o.child) out({ jsonrpc: '2.0', method: 'opencode/session/child_update', params: { rootSessionId: sid, childSessionId: o.child, type: 'update', update: o.update } });
+          else if (o.update) update(sid, o.update);
+          if (o.ask) {
+            const first = nextReq;
+            const all = Promise.all(o.ask.map((toolCall) => ask('session/request_permission', { sessionId: sid, toolCall, options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] })));
+            if (o.gone) setTimeout(() => { for (let id = first; id < nextReq; id++) out({ jsonrpc: '2.0', method: '$/cancel_request', params: { requestId: id } }); }, o.gone);
+            text(sid, `chose:${(await all).map((r) => { const { outcome, optionId } = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome; return optionId ?? outcome; }).join()}`);
+          }
+          if (o.form) text(sid, `form:${JSON.stringify((await ask('elicitation/create', { sessionId: sid, mode: 'form', ...o.form })).result)}`);
+          if (o.end) return reply(o.end);
+        }
         return reply({ stopReason: 'end_turn' });
       }
       // a sub-agent's question with Kurultay's own tool: the call is asked to be allowed, its arguments beside it

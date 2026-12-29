@@ -4,12 +4,18 @@ import { calledInText, type ToolNames } from '../../src/agents/text-call.js';
 
 /** A tool call written as text: the forms models use, what is none, and how early a text is known to be none. */
 
-// (as the agents give them: name, what it needs, what else it takes – of OpenCode 1.19.6 and Qwen Code 0.29)
-const TOOLS: ToolNames[] = [
+// (as the agents give them: name, what it needs, what else it takes – of OpenCode before 2 and Qwen Code)
+const named = (list: string[][]): ToolNames[] => list.map(([name, needs, more]) => ({ name, needs: needs ? needs.split(' ') : [], takes: `${needs} ${more ?? ''}`.trim().split(' ') }));
+const TOOLS = named([
   ['bash', 'command', 'timeout workdir'], ['edit', 'filePath oldString newString', 'replaceAll'], ['glob', 'pattern', 'path'], ['grep', 'pattern', 'path include'], ['question', 'questions'], ['read', 'filePath', 'offset limit'],
   ['skill', 'name'], ['task', 'description prompt subagent_type', 'task_id command'], ['todowrite', 'todos'], ['write', 'content filePath'], ['kurultay_review_comment', 'path line'],
   ['enter_plan_mode', '', 'userRequested'], ['grep_search', 'pattern', 'glob path limit'], ['read_file', 'file_path', 'offset limit pages'], ['run_shell_command', 'command', 'is_background timeout description directory'], ['write_file', 'file_path content', 'record_as_artifact'],
-].map(([name, needs, more]) => ({ name, needs: needs ? needs.split(' ') : [], takes: `${needs} ${more ?? ''}`.trim().split(' ') }));
+]);
+/** … and OpenCode 2 calls some of them another way: models go on with the names they learned */
+const TOOLS2 = named([
+  ['shell', 'command', 'workdir timeout'], ['edit', 'path oldString newString', 'replaceAll'], ['glob', 'pattern', 'path limit'], ['grep', 'pattern', 'path include limit'], ['question', 'questions'], ['read', 'path', 'offset limit'],
+  ['skill', 'id'], ['subagent', 'agent description prompt', 'sessionID'], ['todowrite', 'todos'], ['write', 'path content'], ['patch', 'patchText'], ['kurultay_review_comment', 'path line'],
+]);
 
 describe('a tool call written as text', () => {
   const calls: Array<[string, string]> = [
@@ -58,6 +64,14 @@ describe('a tool call written as text', () => {
     assert.equal(calledInText(text, TOOLS), name);
     // and nothing of it was let through before its end
     for (let i = 1; i < text.length; i++) assert.notEqual(calledInText(text.slice(0, i), TOOLS), undefined, `held after ${JSON.stringify(text.slice(0, i))}`);
+  });
+
+  const now: Record<string, string> = { bash: 'shell', task: 'subagent' };
+  for (const [name, text] of [...calls.filter(([n]) => n !== 'read_file'),
+    ['task', '{"name": "task", "arguments": {"description": "d", "prompt": "p", "subagent_type": "explore"}}'], ['patch', '<tool_call>{"name": "apply_patch", "arguments": {"patchText": "*** Begin"}}</tool_call>'],
+    ['shell', '[shell{command: "npm test"}]'], ['read', '[read{path: "a.py"}]'], ['read', '[read{file_path: "a.py", offset: 5}]']] as Array<[string, string]>) it(`is one of OpenCode 2, too: ${JSON.stringify(text).slice(0, 90)}`, () => {
+    assert.equal(calledInText(text, TOOLS2), now[name] ?? name);
+    for (let i = 1; i < text.length; i++) assert.notEqual(calledInText(text.slice(0, i), TOOLS2), undefined, `held after ${JSON.stringify(text.slice(0, i))}`);
   });
 
   /** an answer, and how much of it at most is held back until it is known to be one (undefined: at its end at the latest) */
@@ -112,6 +126,7 @@ describe('a tool call written as text', () => {
   ];
   for (const [text, most] of answers) it(`is none: ${JSON.stringify(text).slice(0, 90)}`, () => {
     assert.ok(!calledInText(text, TOOLS));
+    assert.ok(!calledInText(text, TOOLS2));
     if (most === undefined) return;
     const known = Array.from({ length: text.length }, (_, i) => i + 1).find((n) => calledInText(text.slice(0, n), TOOLS) === undefined);
     assert.ok(known !== undefined && known <= most, `known to be none after ${known} characters`);

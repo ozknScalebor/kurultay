@@ -90,7 +90,7 @@ describe(`${title} in a Jira work tree: every step stays quick`, { skip: install
   });
 
   it(`${title} does not record the project before every step: three rounds of six steps, each a few seconds`, async () => {
-    if (agent === 'opencode') assert.equal(JSON.parse(readFileSync(join(work, '.kurultay', 'agents', 'opencode', 'opencode.json'), 'utf8')).snapshot, false);
+    if (agent === 'opencode') assert.equal(JSON.parse(readFileSync(join(work, '.kurultay', 'agents', 'opencode', 'opencode-auto.json'), 'utf8')).snapshots, false);
     const sid = (await rt.newSession(work)).sessionId;
     const took: number[] = [];
     for (round = 0; round < 3; round++) {

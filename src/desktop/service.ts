@@ -565,6 +565,15 @@ function textCallStep(e: KEvent, warn: (what: string) => void): void {
   if (e.type === 'llm.textcall' && e.source) warn(`the model wrote its tool call as text (${String(e.data?.tool)}, ${short(e.source)}): nothing was run – it is asked once more`);
 }
 
+/** What the agent does before it can start (an update takes over its earlier conversations, for minutes in a large project): once each, how far it is comes every few seconds. */
+function startStep(e: KEvent, said: Set<string>, step: (what: string) => void): void {
+  if (e.type !== 'log.info' || e.source !== 'agents' || !e.message) return;
+  const k = e.message.replace(/\d+/g, '');
+  if (said.has(k)) return;
+  said.add(k);
+  step(e.message);
+}
+
 /** The agent ended a turn whose model looked up the same things again and again: its answer looks like any other, so it is said. */
 const REPEATED = 'the model looked up the same things again and again: it has to answer with what it has';
 function repeatedStep(e: KEvent, warn: (what: string) => void): void {
@@ -3636,6 +3645,7 @@ export class DesktopService extends EventEmitter {
       usage(e);
       pictures(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
+      startStep(e, moved, (what) => log.step('run', what, [], { stage: 'agent' }));
       textCallStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
       repeatedStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
       spend(t, e);
@@ -3788,10 +3798,12 @@ export class DesktopService extends EventEmitter {
         const over = this.talkOf(s);
         if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp, s.turns.flatMap((x) => [x.text, ...(x.answered ?? [])]).map(withWords))).catch((e: unknown) => {
           if (ctl.signal.aborted) throw e;
-          log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
+          log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [h!.rt.left ? `an update of ${title} could not take over the earlier conversations of this project: ${h!.rt.left}` : errorMessage(e)]); sid = undefined; });
         else sid = undefined;
         if (!sid) {
-          this.forgetTalks(over);
+          // (one that an update of the agent could not take over goes later: its records are not in order now)
+          if (h.rt.left) this.forgetting.add(over);
+          else this.forgetTalks(over);
           // (and is not gone back to when this turn is stopped before the agent has the message)
           agentWas = { id: agent };
         }
@@ -3935,7 +3947,7 @@ export class DesktopService extends EventEmitter {
       const silent = () => !!r && !said.text.slice(r.at).trim();
       if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
-        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal, undefined, undefined, true);
+        stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
       // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)
@@ -5528,6 +5540,10 @@ export class DesktopService extends EventEmitter {
         run.log?.step('model', what, [], { stage: 'agent' });
         cur.log.step('model', what, [], { stage: 'agent' });
       });
+      startStep(e, moved, (what) => {
+        run.log?.step('run', what, [], { stage: 'agent' });
+        cur.log.step('run', what, [], { stage: 'agent' });
+      });
       textCallStep(e, warn);
       repeatedStep(e, warn);
       if (e.type === 'llm.request' && e.source) {
@@ -5882,6 +5898,7 @@ export class DesktopService extends EventEmitter {
       if (waits.is(talk) && e.type === 'llm.request') waits.set(talk, WAITS.model, true);
       if (e.type === 'llm.enough') r.onStep?.(`looked things up ${String(e.data?.n)} times – it answers with what it has`);
       repeatedStep(e, (what) => r.onStep?.(what));
+      startStep(e, unseen, (what) => r.onStep?.(what));
       if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
       const what = unseenText(e, unseen);
       if (what) r.onStep?.(what);

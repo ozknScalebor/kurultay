@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { withoutProxies } from '../../src/agents/fence.js';
+import { fileURLToPath } from 'node:url';
+import { agentEnv } from '../../src/agents/fence.js';
 import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, qwenWindow, type LaunchContext } from '../../src/agents/specs.js';
 
 /** How each bundled agent is pointed at the gateway and kept offline – the files and environment Kurultay gives it. */
@@ -33,53 +34,111 @@ describe('bundled agents', () => {
     assert.equal(isAgentId('openhands'), false);
   });
 
-  it('OpenCode: one provider (the gateway), the local key, auto and fast models with their windows, commands asked, no web fetch', () => {
-    const c = ctx({ settings: { provider: { kurultay: { options: { apiKey: 'REAL-SECRET' } } }, autoupdate: true, snapshot: true, theme: 'tokyonight' } });
+  type Rule = { action: string; resource: string; effect: string };
+  /** the settings by the file and by the text of the variable, as OpenCode is started with them */
+  const oc = (over: Partial<LaunchContext> = {}) => {
+    const c = ctx(over);
     const l = AGENTS.opencode.prepare(c);
+    return { c, l, file: json(l.env.OPENCODE_CONFIG), text: JSON.parse(l.env.OPENCODE_CONFIG_CONTENT) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  /** what the last rule that fits says, as OpenCode reads them ("*" matches everything; nothing fits: allowed) */
+  const says = (list: Rule[], action: string, resource = '*'): string => {
+    const fits = (pattern: string, x: string) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(x);
+    return list.findLast((r) => fits(r.action, action) && fits(r.resource, resource))?.effect ?? 'allow';
+  };
+  /** … of the build agent: the file's rules, those of the text, the agent's own */
+  const build = (o: ReturnType<typeof oc>): Rule[] => [...o.file.permissions, ...o.text.permissions, ...o.text.agents.build.permissions];
+
+  it('OpenCode: one provider (the gateway), the local key, auto and fast models with their windows; what the person set passes through, but nothing Kurultay decides', () => {
+    const { c, l, file: cfg, text } = oc({ settings: { providers: { kurultay: { settings: { apiKey: 'REAL-SECRET' } } }, provider: { kurultay: { options: { apiKey: 'REAL-SECRET' } } }, update: 'auto', autoupdate: true, snapshots: true, snapshot: true, username: 'me', permission: { bash: 'allow' }, plugin: ['x'], agents: { build: { system: 'S', permissions: [{ action: '*', resource: '*', effect: 'allow' }] } }, agent: { plan: { prompt: 'P', permission: 'allow', tools: { bash: true } } } } });
     assert.equal(l.command, join('/opt/agent', AGENTS.opencode.bin()));
     assert.deepEqual(l.args, ['acp']);
-    const cfg = json(l.env.OPENCODE_CONFIG);
-    assert.equal(cfg.provider.kurultay.options.apiKey, 'local-123', 'a user setting cannot replace the gateway key');
-    assert.equal(cfg.provider.kurultay.options.baseURL, 'http://127.0.0.1:4100/v1');
-    assert.deepEqual(cfg.enabled_providers, ['kurultay']);
-    assert.equal(cfg.model, 'kurultay/auto');
-    assert.equal(cfg.small_model, 'kurultay/fast');
-    assert.deepEqual(cfg.provider.kurultay.models.fast.limit, { context: 16384, output: 2048 });
+    assert.doesNotMatch(JSON.stringify(cfg), /REAL-SECRET/, 'a user setting cannot replace the gateway key');
+    const { settings, compatibility, models } = cfg.providers.kurultay;
     // (nor OpenCode's five minutes for an answer to begin, or between two pieces of one)
-    assert.deepEqual([cfg.provider.kurultay.options.headerTimeout, cfg.provider.kurultay.options.chunkTimeout], [false, false]);
-    assert.equal(cfg.autoupdate, false, 'locked');
-    assert.equal(cfg.share, 'disabled');
+    assert.deepEqual(settings, { baseURL: 'http://127.0.0.1:4100/v1', apiKey: 'local-123', headerTimeout: false, chunkTimeout: false });
+    assert.deepEqual(compatibility, { maxTokensField: 'max_tokens', requireFinishReason: false });
+    assert.deepEqual(models.fast, { name: 'fast', capabilities: { tools: true, input: ['text', 'image'], output: ['text'] }, limit: { context: 16384, output: 2048 } });
+    assert.deepEqual([cfg.model, cfg.update, cfg.share, cfg.websearch, cfg.default_agent, cfg.username], ['kurultay/auto', 'disable', 'disabled', false, 'build', 'me']);
     // Kurultay records the changes: OpenCode's own record before every step is off (it took seconds a step in a big project)
-    assert.equal(cfg.snapshot, false, 'locked');
-    assert.equal(cfg.theme, 'tokyonight', 'other settings pass through');
-    assert.deepEqual(cfg.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny', task: 'deny' });
+    assert.equal(cfg.snapshots, false, 'locked');
+    for (const gone of ['provider', 'autoupdate', 'snapshot', 'permission', 'plugin']) assert.equal(cfg[gone], undefined, gone);
+    // (what an agent of the person's may do is Kurultay's to decide, by the old names too)
+    assert.deepEqual([cfg.agents, cfg.agent], [{ build: { system: 'S' } }, { plan: { prompt: 'P' } }]);
+    // only the gateway's models, also when the project names others: the first policy that fits holds, and this file is read before the project's
+    assert.deepEqual(cfg.policies.slice(0, 2), [{ action: 'provider.use', resource: '*', effect: 'deny' }, { action: 'provider.use', resource: 'kurultay', effect: 'allow' }]);
     assert.equal(l.env.HTTPS_PROXY, 'http://127.0.0.1:9');
-    for (const k of ['OPENCODE_DISABLE_AUTOUPDATE', 'OPENCODE_DISABLE_LSP_DOWNLOAD', 'OPENCODE_DISABLE_MODELS_FETCH']) assert.equal(l.env[k], '1');
+    for (const k of ['OPENCODE_DISABLE_AUTOUPDATE', 'OPENCODE_DISABLE_MODELS_FETCH', 'OPENCODE_DISABLE_FREE_MODELS', 'OPENCODE_DISABLE_CLAUDE_CODE']) assert.equal(l.env[k], '1');
     assert.ok(l.env.XDG_DATA_HOME.startsWith(c.home), 'sessions stay in the agent folder');
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny', task: 'deny' });
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny', task: 'deny' });
-    assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'read-only' })).env.OPENCODE_CONFIG).permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'deny' }, 'a review cannot edit or run');
-    // where Kurultay hears its sub-agents (its own interface, with a password of this run): they are on, also in a review
-    const side = AGENTS.opencode.prepare(ctx({ permissions: 'read-only', side: { port: 4567, password: 'pw-1' } }));
-    assert.deepEqual(side.args, ['acp', '--port', '4567', '--hostname', '127.0.0.1']);
-    assert.equal(side.env.OPENCODE_SERVER_PASSWORD, 'pw-1');
-    assert.ok(!readFileSync(side.env.OPENCODE_CONFIG, 'utf8').includes('pw-1'), 'the password is in no file');
-    const on = json(side.env.OPENCODE_CONFIG);
-    assert.deepEqual(on.permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'allow', question: 'deny' });
-    assert.equal(side.env.OPENCODE_ENABLE_QUESTION_TOOL, undefined, 'a review asks nobody');
-    const watched = AGENTS.opencode.prepare(ctx({ side: { port: 1, password: 'p' } }));
-    assert.equal(json(watched.env.OPENCODE_CONFIG).permission.question, 'allow');
-    assert.equal(watched.env.OPENCODE_ENABLE_QUESTION_TOOL, '1');
-    assert.deepEqual(on.agent, { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } });
-    // nobody watches (Jira): every command is asked – Kurultay refuses what reaches outside – and the project's own settings do not change that
-    const jira = AGENTS.opencode.prepare(ctx({ permissions: 'auto', unattended: true, side: { port: 1, password: 'p' } }));
-    assert.deepEqual([json(jira.env.OPENCODE_CONFIG).permission.bash, json(jira.env.OPENCODE_CONFIG).permission.edit], ['ask', 'allow']);
-    const last = JSON.parse(jira.env.OPENCODE_CONFIG_CONTENT);
-    assert.deepEqual(last.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny', question: 'deny', external_directory: 'ask', task: { '*': 'deny', general: 'allow', explore: 'allow' } });
-    for (const a of ['build', 'general', 'explore']) assert.deepEqual([last.agent[a].permission.bash, last.agent[a].permission.external_directory], ['ask', 'ask'], a);
-    assert.equal(watched.env.OPENCODE_CONFIG_CONTENT, undefined);
-    assert.equal(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission.bash, 'allow', '"never ask" in a session stays that');
+    assert.deepEqual(json(join(l.env.XDG_CONFIG_HOME, 'opencode', 'service.json')), { disabled: true }, 'no server that stays when Kurultay is closed');
+    assert.ok(!l.env.OPENCODE_CONFIG_CONTENT.includes('local-123'), 'the key is in the file only');
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
+    // Kurultay's part in it, with the window of each model for what a read may take; told where to say that it is there
+    const part = text.plugins.at(-1);
+    assert.deepEqual([part.package, part.options], [join(c.home, 'kurultay-plugin'), { windows: { auto: 32768, fast: 16384 }, sets: AGENTS.opencode.sets!.source }]);
+    // (what takes effect at once is asked about where edits are not: not where nothing is asked, or everything)
+    for (const permissions of ['auto', 'ask-all', 'read-only'] as const) assert.equal(oc({ permissions }).text.plugins.at(-1).options.sets, undefined, permissions);
+    for (const f of ['opencode.json', '/w/OpenCode.jsonc', 'a/.opencode/plugins/x.js', '.opencode', 'C:\\w\\.opencode\\agents\\a.md']) assert.match(f, AGENTS.opencode.sets!);
+    for (const f of ['my-opencode.json', 'opencode.json5', 'a.opencode/x', 'opencode/x.js', '.opencode-old/x']) assert.doesNotMatch(f, AGENTS.opencode.sets!);
+    for (const f of ['package.json', 'server.js']) assert.equal(readFileSync(join(part.package, f), 'utf8'), readFileSync(fileURLToPath(new URL(`../../../agents/opencode/${f}`, import.meta.url)), 'utf8'));
+    assert.deepEqual([l.env.KURULTAY_MARK, oc({ mark: '/m' }).l.env.KURULTAY_MARK], [undefined, '/m']);
+    // how it shortens a conversation: by the window, unless the person says otherwise
+    assert.deepEqual(cfg.compaction, { buffer: '25%', keep: { tokens: 4096 }, background: false });
+    const small = [{ id: 'auto', context: 16384, output: 2048, tools: true }];
+    assert.deepEqual(oc({ models: small }).file.compaction, { buffer: '35%', keep: { tokens: 2048 }, background: false });
+    assert.deepEqual(oc({ settings: { 'compaction.reserved': 5000, 'compaction.background': true } }).file.compaction, { keep: { tokens: 4096 }, reserved: 5000, background: false });
+  });
+
+  it('OpenCode: what each mode allows, asks and never does – and that the project cannot change it', () => {
+    const asked = (o: Partial<LaunchContext>) => { const r = build(oc(o)); return ['edit', 'shell', 'external_directory', 'question', 'subagent'].map((a) => says(r, a)).join(' '); };
+    assert.equal(asked({}), 'allow ask ask allow allow');
+    assert.equal(asked({ permissions: 'ask-all' }), 'ask ask ask allow allow');
+    assert.equal(asked({ permissions: 'auto' }), 'allow allow allow allow allow', '"never ask" in a session stays that');
+    assert.equal(asked({ permissions: 'read-only' }), 'deny deny ask deny deny', 'a review cannot edit or run, and asks nobody');
+    // nobody watches (Jira): every command is asked – Kurultay refuses what reaches outside
+    assert.equal(asked({ permissions: 'auto', unattended: true }), 'allow ask ask deny deny');
+    for (const o of [{}, { permissions: 'auto' }, { permissions: 'auto', unattended: true }, { permissions: 'read-only' }] as Array<Partial<LaunchContext>>) {
+      const its = oc(o);
+      const [r, { file, text, l }] = [build(its), its];
+      const mode = JSON.stringify(o);
+      // what reaches the internet, OpenCode's server, other folders or a time after the turn
+      for (const tool of ['execute', 'opencode_api', 'opencode_session_create', 'webfetch', 'websearch', 'automation', 'automation_create', 'cd', 'browser_open', 'machine_run', 'artifact', 'generate_image', 'session_search', 'cross_session', 'cancel', 'handoff']) assert.equal(says(r, tool), 'deny', `${mode}: ${tool}`);
+      // … also for an agent the project calls "build", and for its sub-agents: said in the text, which comes after the project's settings
+      for (const agent of ['build', 'plan', 'general', 'explore']) if (!text.agents[agent].disabled) assert.equal(says(text.agents[agent].permissions, 'execute'), 'deny', agent);
+      assert.deepEqual([says(text.agents.general.permissions, 'subagent'), says(text.agents.explore.permissions, 'subagent'), says(text.agents.explore.permissions, 'edit')], ['deny', 'deny', 'deny']);
+      assert.deepEqual([text.agents.title, text.automations, file.automations], [{ disabled: true }, false, false]);
+      // its own parts cannot be switched off (they hold the rules), and the ones Kurultay closes not on
+      assert.equal(text.plugins[0], 'opencode.*');
+      assert.ok(text.plugins.indexOf('-opencode.websearch.*') > 0, mode);
+      // an output too long for an answer is read on in its folder without a question
+      assert.equal(says(file.permissions, 'external_directory', `${join(l.env.XDG_DATA_HOME, 'opencode', 'tool-output').replace(/\\/g, '/')}/call_1`), 'allow');
+      // "always" is Kurultay's to remember, for the session
+      assert.ok((file.policies as Rule[]).some((p) => p.action === 'experimental.permission.save' && p.effect === 'deny'));
+    }
+  });
+
+  it('OpenCode where nobody watches: none of the project\'s OpenCode settings are read – they start programs –, its AGENTS.md is; only OpenCode\'s own two sub-agents', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'k-spec-rules-')));
+    mkdirSync(join(dir, '.git'));
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const at = join(dir, 'a', 'b');
+    for (const o of [{ permissions: 'auto', unattended: true }, { permissions: 'read-only' }] as Array<Partial<LaunchContext>>) {
+      const { l, file, text } = oc({ ...o, cwd: at, settings: { instructions: ['mine.md'] } });
+      assert.equal(l.env.OPENCODE_DISABLE_PROJECT_CONFIG, '1');
+      assert.deepEqual(file.instructions, ['mine.md', join(at, 'AGENTS.md'), join(dir, 'a', 'AGENTS.md'), join(dir, 'AGENTS.md')]);
+      const r = [...file.permissions, ...text.permissions] as Rule[];
+      assert.deepEqual(['general', 'explore', 'theirs'].map((a) => says(r, 'subagent', a)), ['allow', 'allow', 'deny']);
+      assert.deepEqual(text.agents.plan, { disabled: true });
+    }
+    // no repository: the folder's own only, not those of every folder above
+    const alone = mkdtempSync(join(tmpdir(), 'k-spec-alone-'));
+    assert.deepEqual(oc({ permissions: 'read-only', cwd: alone }).file.instructions, [join(alone, 'AGENTS.md')]);
+    const watched = oc({ cwd: at });
+    assert.deepEqual([watched.l.env.OPENCODE_DISABLE_PROJECT_CONFIG, watched.file.instructions], [undefined, undefined]);
+    // each way to run has a file of its own: the one of a running agent is read again when it changes
+    const c = ctx();
+    const files = ([['ask-commands', false], ['read-only', false], ['auto', true], ['auto', false]] as const).map(([permissions, unattended]) => AGENTS.opencode.prepare({ ...c, permissions, unattended }).env.OPENCODE_CONFIG);
+    assert.equal(new Set(files).size, 4);
   });
 
   it('Qwen Code: runs on the given Node, its home in the agent folder, every gateway model offered with its window, no telemetry or updates', () => {
@@ -183,12 +242,12 @@ describe('bundled agents', () => {
     const models = [{ id: 'auto', context: 40_960, output: 4096, tools: true }, { id: 'auto-49152', context: 49_152, output: 4096, tools: true }];
     const told = json(join(AGENTS.qwen.prepare(ctx({ models })).env.QWEN_HOME, 'settings.json')).modelProviders.openai as Array<{ generationConfig: { contextWindowSize: number } }>;
     assert.deepEqual(told.map((m) => m.generationConfig.contextWindowSize), [33_000, 69_152]);
-    assert.deepEqual(Object.values(json(AGENTS.opencode.prepare(ctx({ models })).env.OPENCODE_CONFIG).provider.kurultay.models as Record<string, { limit: { context: number } }>).map((m) => m.limit.context), [40_960, 49_152]);
+    assert.deepEqual(Object.values(json(AGENTS.opencode.prepare(ctx({ models })).env.OPENCODE_CONFIG).providers.kurultay.models as Record<string, { limit: { context: number } }>).map((m) => m.limit.context), [40_960, 49_152]);
   });
 
-  it('no agent gets the machine\'s proxy settings, and nothing is written outside the agent folder', () => {
-    const env = withoutProxies({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z' });
-    assert.deepEqual(env, { PATH: '/bin' });
+  it('no agent gets the machine\'s proxy settings or what is set for another OpenCode, and nothing is written outside the agent folder', () => {
+    const env = agentEnv({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z', OPENCODE_CONFIG: '/their/own.json', OPENCODE_PASSWORD: 'x', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://x', OPENCODER: 'stays' });
+    assert.deepEqual(env, { PATH: '/bin', OPENCODER: 'stays' }, '… nor what the person set for an OpenCode of their own');
     const c = ctx();
     for (const id of AGENT_IDS) AGENTS[id].prepare(c);
     assert.ok(existsSync(c.home));
@@ -196,7 +255,7 @@ describe('bundled agents', () => {
 
   it('kurultay tui: each agent\'s own terminal interface instead of its ACP mode, with the same settings', () => {
     const args = (id: (typeof AGENT_IDS)[number]) => AGENTS[id].interactive!(AGENTS[id].prepare(ctx({ node: { command: '/n' } })).args);
-    assert.deepEqual(args('opencode'), []);
+    assert.deepEqual(args('opencode'), ['--standalone']);
     assert.equal(args('qwen').includes('--acp'), false);
   });
 
