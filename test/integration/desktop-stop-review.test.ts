@@ -58,6 +58,8 @@ describe('Stop outside a session', () => {
   const get = (n: number) => svc.call('reviews.get', { id: id(n) }) as Promise<Detail>;
   const reviewed = (n: number, ms = 30_000) => until(async () => { const d = await get(n); return d.running ? undefined : d; }, ms, 'the end of the review');
 
+  const service = () => kit.service({ agentStopMs: STOP_MS, reviewListTtlMs: 0, fetch: viaHold });
+
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-review');
     host = await fakeHost('gitlab', { files: { 'src/math.js': MATH, 'README.md': '# app\n' } });
@@ -67,7 +69,7 @@ describe('Stop outside a session', () => {
     }
     host.say(3, 'ayse', 'var → const', { path: 'src/math.js', line: 2 });
     if (posix) slow = slowGit();
-    svc = kit.service({ agentStopMs: STOP_MS, reviewListTtlMs: 0, fetch: viaHold });
+    svc = service();
     await svc.call('settings.save', { access: { baseUrl: kit.mock.url, apiKey: '', models: ['m1'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...host.access() } });
   });
   afterEach(() => {
@@ -119,7 +121,7 @@ describe('Stop outside a session', () => {
     assert.equal((await reviewed(2)).review!.status, 'draft');
   });
 
-  it('a review of the queue, stopped while the server does not take its comments: the comments not sent stay a draft, the queue waits, and Publish sends the rest – none twice', { timeout: 60_000 }, async () => {
+  it('a review of the queue, stopped while the server does not take its comments: the comments not sent stay a draft, and Publish sends the rest – none twice; it was the last one of the queue, which is not paused then', { timeout: 60_000 }, async () => {
     reviewer((step) => [finding(2, 'twice: const'), finding(3, 'half: const'), finish][step]);
     let sent = 0;
     const h = hold((m, u) => m === 'POST' && /\/discussions$/.test(u) && ++sent > 1);
@@ -136,7 +138,7 @@ describe('Stop outside a session', () => {
     assert.equal(d.review!.status, 'draft');
     assert.match(d.review!.error ?? '', /^stopped by you – 1 of 2 comments sent, one may have got there; Publish looks first, and sends the rest$/);
     const q = await until(async () => { const x = (await svc.call('jira.queue', {})) as Queue; return x.running ? undefined : x; }, 10_000, 'the queue');
-    assert.deepEqual([q.paused, q.items.length], [true, 0]);
+    assert.deepEqual([q.paused, q.items.length], [false, 0]);
     h.free();
     held = undefined;
     const pub = (await svc.call('reviews.publish', { id: id(1) })) as ReviewState;
@@ -144,7 +146,53 @@ describe('Stop outside a session', () => {
     const bodies = host.posts().slice(before).map((p) => p.body);
     assert.equal(bodies.filter((b) => b.includes('twice: const')).length, 1, bodies.join('\n---\n'));
     assert.equal(bodies.filter((b) => b.includes('half: const')).length, 1);
-    await svc.call('jira.queue.pause', { on: false });
+  });
+
+  it('the queue is paused by Stop or by Pause for as long as something is in it: the last one taken off or done, the next one added starts by itself – after a restart too', { timeout: 60_000 }, async () => {
+    type Queue = { paused: boolean; running?: string; items: Array<{ key: string; state: string }>; history: Array<{ key: string }> };
+    const queue = async () => { const q = (await svc.call('jira.queue', {})) as Queue; return [q.paused, q.items.map((i) => `${i.key} ${i.state}`)]; };
+    const runs = (n: number) => until(async () => ((await svc.call('jira.queue', {})) as Queue).running === `!${n}` && (await get(n)).review?.phase === 'reviewing', 20_000, `the review of !${n}`);
+    const rests = () => until(async () => !((await svc.call('jira.queue', {})) as Queue).running, 20_000, 'the end of it');
+    const add = (n: number) => svc.call('reviews.queue', { id: id(n), label: `!${n}`, title: `Add twice ${n}` });
+    for (const n of [4, 5]) {
+      host.commit(`feat/twice-${n}`, { 'src/math.js': `${MATH}export var twice = (a) => a * 2;\n` }, 'Add twice');
+      host.open({ iid: n, title: `Add twice ${n}`, author: 'ali', branch: `feat/twice-${n}` });
+    }
+    let free = () => {};
+    const gate = new Promise<void>((r) => (free = r));
+    reviewer((step) => (step ? undefined : { ...finish, after: gate }));
+    await add(4);
+    await add(5);
+    await runs(4);
+    await svc.call('reviews.stop', { id: id(4) });
+    await rests();
+    assert.deepEqual(await queue(), [true, ['!4 paused', '!5 paused']]);
+    await svc.call('jira.queue.remove', { key: '!4' });
+    assert.deepEqual(await queue(), [true, ['!5 paused']], 'one is left: it waits for Go on');
+    await svc.call('jira.queue.remove', { key: '!5' });
+    assert.deepEqual(await queue(), [false, []]);
+    await add(5);
+    await runs(5);
+    await svc.call('reviews.stop', { id: id(5) });
+    await rests();
+    await svc.call('jira.queue.remove', { key: '!5' });
+    // Pause while the last one works: with that done nothing is left to wait
+    await add(4);
+    await runs(4);
+    await svc.call('jira.queue.pause', { paused: true });
+    assert.deepEqual(await queue(), [true, ['!4 running']]);
+    free();
+    await rests();
+    assert.deepEqual(await queue(), [false, []]);
+    // an earlier version kept the pause of an empty queue
+    await svc.dispose();
+    writeFileSync(join(kit.home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    svc = service();
+    svc.resumeWatch();
+    assert.deepEqual(await queue(), [false, []]);
+    await add(5);
+    const done = await until(async () => { const q = (await svc.call('jira.queue', {})) as Queue; return q.history.length ? q : undefined; }, 30_000, 'the last one');
+    assert.deepEqual([done.paused, done.items, done.history.map((x) => x.key)], [false, [], ['!5']]);
   });
 
   it('a local review: Stop ends it while git does not come back, and while its agent hears nothing any more', { timeout: 60_000 }, async () => {

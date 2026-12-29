@@ -17,6 +17,19 @@ process.env.KURULTAY_HOME ||= mkdtempSync(join(tmpdir(), 'k-test-home-'));
  */
 export const TREE_WAIT = process.platform === 'win32' ? TREE_MS : 0;
 
+/**
+ * A queue that waits, so that nothing a test puts in it starts by itself. It has an issue in it, HOLDS (one with nothing
+ * in it is not paused): `jira.queue.remove` takes that off once the test's own are in it.
+ */
+export const HOLDS = 'HOLD-1';
+export function pausedQueue(home: string): void {
+  writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [{ key: HOLDS, title: 'Holds the queue', added: new Date().toISOString() }], history: [] }));
+}
+/** Nothing in the queue, and nothing done. */
+export function emptyQueue(home: string): void {
+  writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [], history: [] }));
+}
+
 /** Create a throw-away project directory with the given files. */
 export function tmpProject(files: Record<string, string>, opts: { git?: boolean; prefix?: string } = {}): string {
   const root = mkdtempSync(join(tmpdir(), opts.prefix ?? 'k-test-'));

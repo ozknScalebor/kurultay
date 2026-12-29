@@ -612,7 +612,7 @@ const jiraQueueFile = () => join(kurultayHome(), 'jira-queue.json');
 interface JiraQueue {
   /** Jira issues and merge request reviews, in the order they are worked on; a review has `review`: the merge request's id */
   items: Array<{ key: string; title?: string; added: string; review?: string }>;
-  /** stopped by you (or a run you stopped): nothing starts until you go on */
+  /** stopped by you (or a run you stopped): nothing starts until you go on – or until nothing is left in it (`queue`) */
   paused?: boolean;
   history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string; review?: string }>;
 }
@@ -6311,9 +6311,11 @@ export class DesktopService extends EventEmitter {
 
   // ---------- the queue: issues done one after another ----------
 
+  /** The queue as it is kept. With nothing in it it is not paused, whoever paused it: what is added next starts by itself. */
   private queue(): JiraQueue {
     const q = readJson<Partial<JiraQueue>>(jiraQueueFile());
-    return { items: Array.isArray(q?.items) ? q.items.filter((i) => typeof i?.key === 'string') : [], paused: q?.paused === true, history: Array.isArray(q?.history) ? q.history : [] };
+    const items = Array.isArray(q?.items) ? q.items.filter((i) => typeof i?.key === 'string') : [];
+    return { items, paused: q?.paused === true && items.length > 0, history: Array.isArray(q?.history) ? q.history : [] };
   }
 
   private queueEdit(change: (q: JiraQueue) => void) {

@@ -8,6 +8,8 @@
 - **A merge in the list of commits shows what came in with it.** Its window was empty, or showed only the files that had a conflict, without their lines.
 - The window of a change shows the last lines of a file with a carriage return inside a line (the log of a progress bar, say); a new link in the project is shown as what it names, not with the content of the file there.
 - Another screen chosen right after a question in *Ask* was deleted stays; the empty *Ask* came over it.
+- **A queue with nothing left in it is not paused any more.** *Stop* on its running review or issue pauses the queue. With the last one taken off, or done, it stayed paused: *Go on* could be pressed with nothing to go on with, and the next issue or review you added did not start until you pressed it. What you add to an empty queue starts by itself now, also when an earlier version left it paused.
+- *Pause* and *Clear* on the *Queue* page could be pressed with nothing to pause or to clear, right after they had been pressed.
 
 ## v0.6.5
 
