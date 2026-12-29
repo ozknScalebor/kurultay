@@ -56,7 +56,7 @@ import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../a
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
+import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitChanges, gitCommit, gitCommitDiff, gitCommitFiles, gitCreateBranch, gitFetch, gitFilesDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus, type OneFile } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, replaceMarks, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
@@ -1123,11 +1123,11 @@ export class DesktopService extends EventEmitter {
         return this.gitView(root, owner(p));
       }
       case 'git.diff':
-        // no path: every changed file (the Changes window)
-        return gitFileDiff(this.gitRoot(s('project')), typeof p.path === 'string' && p.path ? p.path : undefined);
+        // every changed file (the Changes window), or some of them: those that were only named
+        return Array.isArray(p.files) ? { files: await gitFilesDiff(this.gitRoot(s('project')), p.files.map(oneFile)) } : gitChanges(this.gitRoot(s('project')));
       case 'git.show':
-        // one commit of the panel's list: what it changed
-        return gitCommitDiff(this.gitRoot(s('project')), s('sha'));
+        // one commit of the panel's list: what it changed – or some of its files: those that were only named
+        return Array.isArray(p.files) ? { files: await gitCommitFiles(this.gitRoot(s('project')), s('sha'), p.files.map(oneFile)) } : gitCommitDiff(this.gitRoot(s('project')), s('sha'));
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false), owner(p));
       case 'git.discard':
@@ -6997,6 +6997,12 @@ export function addressOnly(gitlab: GitLabConfig | undefined, kind: GitKind = 'g
   delete rest.repo;
   delete rest.targetBranch;
   return url ? { ...rest, url } : rest;
+}
+
+/** a file of a change the window asks for */
+function oneFile(v: unknown): OneFile {
+  const f = (v ?? {}) as Record<string, unknown>;
+  return { path: String(f.path ?? ''), ...(typeof f.from === 'string' ? { from: f.from } : {}), ...(f.fresh === true ? { fresh: true } : {}) };
 }
 
 /** the ui preferences of a settings.save: only what was given, each checked */

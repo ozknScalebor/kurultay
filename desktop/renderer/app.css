@@ -1104,7 +1104,15 @@ select.lrtarget:disabled { opacity: 0.55; }
 .diffview .dvlines { width: max-content; min-width: 100%; }
 .diffview .dvfile + .dvfile { border-top: 1px solid var(--line); }
 .diffview .dvfh { position: sticky; top: 0; left: 0; z-index: 1; width: 100cqw; display: flex; justify-content: space-between; padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--line2); font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: calc(var(--dvfs, 13px) - 1px); color: var(--text2); }
-.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * 3.5) calc(var(--dvfs, 13px) * 3.5) minmax(max-content, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
+.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * var(--dvn, 3.5)) calc(var(--dvfs, 13px) * var(--dvn, 3.5)) minmax(max-content, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
+/* lines that are not drawn yet take the room they will have; so does a file whose lines are still to be read (its word
+   about it stays in view); the longest lines of all are there from the start, for the width */
+.diffview .dvblock:empty, .diffview .dvlater { height: calc(var(--rows) * 1.7 * var(--dvfs, 13px) * var(--dvk, 1)); }
+.diffview .dvlater { min-height: 40px; color: var(--muted); font-size: 13px; }
+.diffview .dvlater > span { position: sticky; top: 40px; left: 14px; display: inline-block; padding: 10px 14px; }
+.diffview .dvl.dvruler { height: 0; overflow: hidden; visibility: hidden; }
+.diffview .dvruler [data-text]::before { content: attr(data-text); }
+.diffview .dvcut { color: var(--dim); }
 .diffview .dvl .n { color: var(--faint); text-align: right; padding-right: 10px; user-select: none; }
 .diffview .dvl.add { background: var(--add-bg); }
 .diffview .dvl.del { background: var(--del-bg); }
@@ -1112,7 +1120,7 @@ select.lrtarget:disabled { opacity: 0.55; }
 .diffview .dvl.note { color: var(--dim); }
 .diffview .dvl.hascomment { box-shadow: inset 3px 0 0 var(--yellow); }
 .diffview .dvl .code { padding-right: 14px; }
-.diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: 0 auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
+.diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: -1px auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
 .diffview .dvl:hover .lc, .diffview .dvl .lc:focus-visible { opacity: 1; }
 .diffview .dvc { position: sticky; left: 118px; width: calc(100cqw - 132px); margin: 6px 14px 10px 118px; padding: 9px 12px; border-radius: var(--rc); background: var(--yellow-bg); border: 1px solid var(--yellow-line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .diffview .dvc b { color: var(--yellow); font-size: 12px; flex: none; }

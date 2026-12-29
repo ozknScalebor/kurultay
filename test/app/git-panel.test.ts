@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { gitCommitDiff, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { gitChanges, gitCommitDiff, gitCommitFiles, gitDiscard, gitFilesDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type Changes, type GitStatus, type LaterFile } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -55,7 +55,7 @@ describe('Git panel: what it reads, every case', () => {
     const st = await gitStatus(root);
     assert.equal(st.repo, false);
     assert.match((st as { why: string }).why, /index/i, JSON.stringify(st));
-    await assert.rejects(gitFileDiff(root), /index/i);
+    await assert.rejects(gitChanges(root), /index/i);
     await assert.rejects(gitDiscard(root, ['a.txt']), /not a git repository/);
   });
 
@@ -106,25 +106,29 @@ describe('the Changes window, every kind of file', () => {
     run(root, 'init', '-q', '-b', 'main');
     ident(root);
     run(root, 'add', 'a.txt');
-    const all = (await gitFileDiff(root)).diff;
+    const all = (await gitChanges(root)).diff;
     assert.match(all, /^\+\+\+ b\/a\.txt$/m, 'the staged one, against nothing');
     assert.match(all, /^\+\+\+ b\/b\.txt$/m, 'the new one');
-    assert.match((await gitFileDiff(root, 'a.txt')).diff, /^\+a$/m);
-    assert.match((await gitFileDiff(root, 'b.txt')).diff, /^\+b$/m);
+    assert.match((await gitFilesDiff(root, [{ path: 'a.txt' }]))[0].diff, /^\+a$/m);
+    assert.match((await gitFilesDiff(root, [{ path: 'b.txt', fresh: true }]))[0].diff, /^\+b$/m);
   });
 
-  it('new files of every kind: empty, one line, no newline at the end, CRLF lines, binary, larger than 2 MB, and a folder git lists (a repository inside)', async () => {
+  it('new files of every kind: empty, one line, no newline at the end, CRLF lines, binary, larger than 16 MB, a link, and a folder git lists (a repository inside)', async () => {
     const root = repo();
     writeFileSync(join(root, 'empty.txt'), '');
     writeFileSync(join(root, 'one.txt'), 'only\n');
     writeFileSync(join(root, 'noeol.txt'), 'x\ny');
     writeFileSync(join(root, 'crlf.txt'), 'p\r\nq\r\n');
     writeFileSync(join(root, 'bin.dat'), Buffer.from([1, 0, 2, 0]));
-    writeFileSync(join(root, 'big.log'), 'x'.repeat(2_100_000));
+    writeFileSync(join(root, 'big.log'), 'x'.repeat(17 * 1024 * 1024));
+    // a link to what is outside the project: what it names, as git shows it – not what is there
+    const outside = join(tmpProject({ 'secret.txt': 'not of this project\n' }, { prefix: 'k-app-git-out-' }), 'secret.txt');
+    const links = process.platform !== 'win32';
+    if (links) for (const [to, at] of [[outside, 'out.lnk'], ['gone', 'broken.lnk']]) symlinkSync(to, join(root, at));
     // a repository inside the project (git lists its folder as one new path)
     mkdirSync(join(root, 'inner'));
     run(join(root, 'inner'), 'init', '-q');
-    const d = (await gitFileDiff(root)).diff;
+    const { diff: d, later } = await gitChanges(root);
     // one file's part of the window's text (the newline before the next file's head is the next file's)
     const part = (p: string) => `${d.slice(d.indexOf(`diff --git a/${p} b/${p}`)).split(/\ndiff --git /)[0].replace(/\n$/, '')}\n`;
     assert.equal(part('empty.txt'), 'diff --git a/empty.txt b/empty.txt\nnew file mode 100644\n', 'an empty file: its head only');
@@ -132,11 +136,16 @@ describe('the Changes window, every kind of file', () => {
     assert.match(part('noeol.txt'), /@@ -0,0 \+1,2 @@\n\+x\n\+y\n\\ No newline at end of file\n$/);
     assert.match(part('crlf.txt'), /@@ -0,0 \+1,2 @@\n\+p\n\+q\n$/, 'CRLF lines as lines');
     assert.match(part('bin.dat'), /Binary files \/dev\/null and b\/bin\.dat differ/);
-    assert.match(part('big.log'), /\(a large file: 2051 KB – not shown\)/);
+    assert.deepEqual(later?.map((f) => f.path), ['big.log'], 'too large to be read with the others: named');
+    assert.equal((await gitFilesDiff(root, later!))[0].diff, 'diff --git a/big.log b/big.log\n\\ Not shown: the file has more than 16 MB\n');
+    if (links) {
+      for (const [to, at] of [[outside, 'out.lnk'], ['gone', 'broken.lnk']]) assert.ok(part(at).includes(`new file mode 120000\n--- /dev/null\n+++ b/${at}\n@@ -0,0 +1 @@\n+${to}\n\\ No newline`), part(at));
+      assert.ok(!d.includes('not of this project'));
+    }
     assert.ok(!d.includes('diff --git a/inner'), 'a folder is not read as a file');
   });
 
-  it('what is staged, for the model that writes the commit message: cut at its limit, the rest counted; a repository with no commit; a click on a file that is not changed is refused', async () => {
+  it('what is staged, for the model that writes the commit message: cut at its limit, the rest counted; a repository with no commit', async () => {
     const root = repo();
     writeFileSync(join(root, 'long.txt'), 'line\n'.repeat(2000));
     run(root, 'add', 'long.txt');
@@ -148,8 +157,211 @@ describe('the Changes window, every kind of file', () => {
     run(fresh, 'init', '-q', '-b', 'main');
     run(fresh, 'add', 'x.txt');
     assert.deepEqual((await stagedDiff(fresh)).files, ['x.txt']);
-    await assert.rejects(gitFileDiff(root, 'a.txt'), /a\.txt has no change/);
-    await assert.rejects(gitFileDiff(join(root, 'nope')), /./);
+    await assert.rejects(gitChanges(join(root, 'nope')), /./);
+  });
+});
+
+/** the text of every file in its place: what was read at once, and the later ones as they are asked for */
+async function together(all: Changes, read: (files: LaterFile[]) => Promise<Array<{ path: string; diff: string }>>): Promise<string> {
+  const later = all.later ?? [];
+  const texts = await read(later);
+  assert.deepEqual(texts.map((t) => t.path), later.map((f) => f.path));
+  let out = '';
+  let from = 0;
+  later.forEach((f, i) => {
+    out += all.diff.slice(from, f.at) + texts[i].diff;
+    from = f.at;
+  });
+  return out + all.diff.slice(from);
+}
+
+describe('a change too large to be read at once', () => {
+  /** 30 files changed in every way git knows, one of them larger than all the others together, and a few new ones */
+  function many(): string {
+    const lines = (n: number, w: string) => Array.from({ length: n }, (_, i) => `${w} ${i}\n`).join('');
+    const root = repo({ ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`src/f${String(i).padStart(2, '0')}.txt`, lines(20, `line of ${i}`)])), 'big.txt': 'b\n', 'gone.txt': 'g\n', 'old [1].txt': lines(30, 'kept'), 'z-ı.txt': 'z\n' });
+    writeFileSync(join(root, 'b.dat'), Buffer.from([0, 1, 2]));
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'all');
+    for (let i = 0; i < 24; i++) writeFileSync(join(root, `src/f${String(i).padStart(2, '0')}.txt`), lines(21, `line of ${i}`));
+    writeFileSync(join(root, 'big.txt'), lines(5000, 'a line of the large file'));
+    writeFileSync(join(root, 'b.dat'), Buffer.from([0, 1, 2, 3]));
+    writeFileSync(join(root, 'z-ı.txt'), 'zz\n');
+    run(root, 'rm', '-q', 'gone.txt');
+    run(root, 'mv', 'old [1].txt', 'new [2].txt');
+    return root;
+  }
+
+  it('the changed files: each is there, in its place, whatever is read at once – the others named, with how many lines they change; read when they are asked for', async () => {
+    const root = many();
+    for (let i = 0; i < 40; i++) writeFileSync(join(root, `fresh${String(i).padStart(2, '0')}.txt`), `fresh ${i}\n`);
+    const whole = await gitChanges(root);
+    assert.deepEqual(whole.later, []);
+    const heads = (t: string) => [...t.matchAll(/^diff --git a\/.+? b\/(.+)$/gm)].map((m) => m[1]);
+    const files = ok(await gitStatus(root)).files.map((f) => f.path);
+    assert.deepEqual(heads(whole.diff).sort(), files.sort());
+    for (const max of [0, 700, 6000, 100_000]) {
+      const part = await gitChanges(root, max);
+      assert.ok(part.diff.length <= max && part.later!.length > 0, `${part.diff.length} of ${max}`);
+      assert.equal(heads(part.diff).length + part.later!.length, files.length, `each file once (${max})`);
+      assert.equal(await together(part, (later) => gitFilesDiff(root, later)), whole.diff, `as if read at once (${max})`);
+    }
+    const { diff, later } = await gitChanges(root, 6000);
+    assert.ok(heads(diff).includes('src/f05.txt'), 'the files after a large one are read with the others');
+    const of = (p: string) => ({ ...later!.find((f) => f.path === p), at: undefined });
+    assert.deepEqual(of('big.txt'), { path: 'big.txt', from: undefined, added: 5000, removed: 1, at: undefined });
+    assert.equal((await gitChanges(root, 0)).later!.find((f) => f.path === 'new [2].txt')?.from, 'old [1].txt');
+  });
+
+  /** whatever is read at once, all of it together is what is read when there is room for all */
+  async function same(root: string, cwd = root): Promise<string> {
+    const whole = await gitChanges(cwd);
+    assert.deepEqual(whole.later, []);
+    for (const max of [0, 60, 300, 700]) {
+      const part = await gitChanges(cwd, max);
+      if (!max) assert.equal(part.diff, '');
+      assert.equal(await together(part, (later) => gitFilesDiff(cwd, later)), whole.diff, `read ${max} at once`);
+    }
+    return whole.diff;
+  }
+
+  it('git diff and git status do not say the same of a file: a rename only one of them sees, a staged one that was renamed again, one taken out of git that is still there', async () => {
+    const text = (w: string) => Array.from({ length: 30 }, (_, i) => `${w} ${i}\n`).join('');
+    const root = repo({ 'a.txt': 'a\n', 'seen.txt': text('seen'), 'twice.txt': text('twice'), 'out.txt': text('out') });
+    // (deleted, not staged; the same text under another name, staged)
+    writeFileSync(join(root, 'seen2.txt'), `${text('seen')}more\n`);
+    run(root, 'add', 'seen2.txt');
+    rmSync(join(root, 'seen.txt'));
+    run(root, 'mv', 'twice.txt', 'twice2.txt');
+    renameSync(join(root, 'twice2.txt'), join(root, 'twice3.txt'));
+    run(root, 'rm', '-q', '--cached', 'out.txt');
+    writeFileSync(join(root, 'a.txt'), 'b\n');
+    const d = await same(root);
+    assert.match(d, /^rename from seen\.txt$/m);
+    assert.match(d, /^deleted file mode[^\n]*\nindex[^\n]*\n--- a\/twice\.txt$/m);
+    assert.equal([...d.matchAll(/^diff --git a\/out\.txt/gm)].length, 2, 'taken out, and new');
+    // git told not to look for renames
+    run(root, 'config', 'diff.renames', 'false');
+    run(root, 'config', 'status.renames', 'false');
+    await same(root);
+  });
+
+  it('a project that is a folder in its repository: every file of the repository, the new ones, too; a commit the same', async () => {
+    const root = repo({ 'app/a.txt': 'a\n', 'lib/b.txt': 'b\n' });
+    for (const f of ['app/a.txt', 'lib/b.txt', 'app/new.txt', 'lib/new.txt']) writeFileSync(join(root, f), `changed ${f}\n`);
+    const d = await same(root, join(root, 'app'));
+    assert.deepEqual([...d.matchAll(/^\+changed (.*)$/gm)].map((m) => m[1]), ['app/a.txt', 'lib/b.txt', 'app/new.txt', 'lib/new.txt']);
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'all');
+    const sha = run(root, 'rev-parse', 'HEAD').trim();
+    const whole = await gitCommitDiff(join(root, 'app'), sha);
+    assert.equal([...whole.diff.matchAll(/^\+changed /gm)].length, 4);
+    assert.equal(await together(await gitCommitDiff(join(root, 'app'), sha, 0), (later) => gitCommitFiles(join(root, 'app'), sha, later)), whole.diff);
+  });
+
+  it('whatever the person set in git: every file with its name as the window reads it, a merge with what came in', async () => {
+    const root = repo({ 'a.txt': 'a\n', 'app/m.sh': 'm\n', 'r.txt': 'renamed\n' });
+    run(root, 'checkout', '-qb', 'work');
+    writeFileSync(join(root, 'p.png'), Buffer.from([0, 1, 2]));
+    writeFileSync(join(root, 'a.txt'), 'b\n');
+    run(root, 'mv', 'r.txt', 's.txt');
+    run(root, 'add', '-A');
+    run(root, 'update-index', '--chmod=+x', 'app/m.sh');
+    run(root, 'commit', '-qm', 'work');
+    run(root, 'reset', '-q', '--hard');
+    run(root, 'checkout', '-q', 'main');
+    run(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'work');
+    const sha = run(root, 'rev-parse', 'HEAD').trim();
+    const plain = await gitCommitDiff(root, sha);
+    const heads = ['a/a.txt b/a.txt', 'a/app/m.sh b/app/m.sh', 'a/p.png b/p.png', 'a/r.txt b/s.txt'];
+    assert.deepEqual([...plain.diff.matchAll(/^diff --git (.*)$/gm)].map((m) => m[1]), heads);
+    for (const [k, v] of [['diff.noprefix', 'true'], ['diff.mnemonicPrefix', 'true'], ['diff.relative', 'true'], ['log.diffMerges', 'cc'], ['log.diffMerges', 'off'], ['color.ui', 'always'], ['diff.renames', 'false']]) {
+      run(root, 'config', k, v);
+      for (const cwd of [root, join(root, 'app')]) {
+        assert.equal((await gitCommitDiff(cwd, sha)).diff, plain.diff, `${k}=${v}`);
+        assert.equal(await together(await gitCommitDiff(cwd, sha, 0), (later) => gitCommitFiles(cwd, sha, later)), plain.diff, `${k}=${v}, by themselves`);
+      }
+      run(root, 'config', '--unset', k);
+    }
+    run(root, 'config', 'diff.mnemonicPrefix', 'true');
+    writeFileSync(join(root, 'p.png'), Buffer.from([0, 1, 2, 3]));
+    assert.match(await same(root), /^diff --git a\/p\.png b\/p\.png$/m);
+  });
+
+  it('a file that became a link has two parts in git\'s text: none of the others is lost by it', { skip: process.platform === 'win32' }, async () => {
+    const root = repo({ 'a.txt': 'a\n', 'b.txt': 'b\n', 'c.txt': 'c\n', 'd.txt': 'd\n' });
+    for (const f of ['a', 'c']) writeFileSync(join(root, `${f}.txt`), `${f}${f}\n`);
+    rmSync(join(root, 'b.txt'));
+    symlinkSync('a.txt', join(root, 'b.txt'));
+    writeFileSync(join(root, 'd.txt'), 'dd\n'.repeat(400));
+    assert.equal([...(await same(root)).matchAll(/^diff --git a\/b\.txt/gm)].length, 2);
+  });
+
+  it('names that are not UTF-8 (an old commit): the lines are there', { skip: process.platform !== 'linux' }, async () => {
+    const root = repo({ 'a.txt': 'a\n' });
+    for (const [byte, text] of [[0xfe, 'with an s'], [0xf0, 'with a g']] as const) writeFileSync(Buffer.concat([Buffer.from(`${root}/dosya-`), Buffer.from([byte]), Buffer.from('.txt')]), `${text}\n`);
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'old names');
+    const sha = run(root, 'rev-parse', 'HEAD').trim();
+    const { later } = await gitCommitDiff(root, sha, 0);
+    const got = (await gitCommitFiles(root, sha, later!)).map((f) => f.diff).join('');
+    assert.match(got, /^\+with an s$/m);
+    assert.match(got, /^\+with a g$/m);
+  });
+
+  it('only the file that is asked for, and only what git knows or lists as new: not one its name matches as a pattern, not one as it was, not one outside', async () => {
+    const root = repo({ 'same.txt': 's\n', '[id].txt': 'one\n', 'i.txt': 'i\n' });
+    for (const f of ['[id].txt', 'i.txt', 'a.txt']) writeFileSync(join(root, f), `changed ${f}\n`);
+    const got = await gitFilesDiff(root, [{ path: '[id].txt' }, { path: 'same.txt' }, ...['same.txt', '../../etc/passwd', '/etc/passwd', '*'].map((path) => ({ path, fresh: true })), { path: 'a.txt', fresh: true }]);
+    assert.deepEqual(got.map((f) => [...f.diff.matchAll(/^\+(?!\+\+)(.*)$/gm)].map((m) => m[1])), [['changed [id].txt'], [], [], [], [], [], ['changed a.txt']]);
+    // (whether git refuses it, or finds nothing there)
+    for (const path of ['../../etc/passwd', '/etc/passwd']) assert.equal(await gitFilesDiff(root, [{ path }]).then(([f]) => f.diff, () => ''), '', path);
+  });
+
+  it('files of many megabytes: the others are read as always, or by themselves when it is far too much for once; one of more than 16 MB says that it is not shown', async () => {
+    const root = repo({ 'a.txt': 'a\n', 'data.txt': 'd\n' });
+    writeFileSync(join(root, 'a.txt'), 'changed\n');
+    // (git warns of the line ends then: that is not why)
+    run(root, 'config', 'core.autocrlf', 'true');
+    for (const mb of [17, 65]) {
+      writeFileSync(join(root, 'data.txt'), `${'x'.repeat(1023)}\n`.repeat(mb * 1024));
+      const all = await gitChanges(root);
+      assert.deepEqual(all.later?.map((f) => [f.path, f.added]), [...(mb === 65 ? [['a.txt', 1]] : []), ['data.txt', mb * 1024]]);
+      const [a, data] = await gitFilesDiff(root, [{ path: 'a.txt' }, { path: 'data.txt' }]);
+      assert.match(a.diff, /^\+changed$/m);
+      assert.equal(all.diff, mb === 65 ? '' : a.diff);
+      assert.equal(data.diff, 'diff --git a/data.txt b/data.txt\n\\ Not shown: its changes are more than 16 MB\n');
+    }
+  });
+
+  it('a new file that cannot be opened is there, and says so', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+    const root = repo();
+    writeFileSync(join(root, 'shut.txt'), 'x\n', { mode: 0o000 });
+    assert.match((await gitChanges(root)).diff, /^diff --git a\/shut\.txt b\/shut\.txt\n\\ Not shown: it could not be read \(.*\)\n$/);
+  });
+
+  it('a commit: the same; a commit that merges shows what came in with it', async () => {
+    const root = many();
+    run(root, 'checkout', '-qb', 'work');
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'much');
+    const whole = await gitCommitDiff(root, run(root, 'rev-parse', 'HEAD').trim());
+    assert.deepEqual(whole.later, []);
+    for (const max of [0, 700, 6000, 100_000]) {
+      const part = await gitCommitDiff(root, whole.sha, max);
+      assert.ok(part.diff.length <= max && part.later!.length > 0);
+      assert.equal(await together(part, (later) => gitCommitFiles(root, whole.sha, later)), whole.diff, `as if read at once (${max})`);
+    }
+    run(root, 'checkout', '-q', 'main');
+    writeFileSync(join(root, 'on-main.txt'), 'm\n');
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'on main');
+    run(root, 'merge', '-q', '--no-ff', '-m', 'merge work', 'work');
+    const merge = await gitCommitDiff(root, run(root, 'rev-parse', 'HEAD').trim());
+    assert.equal(merge.subject, 'merge work');
+    assert.equal(merge.diff, whole.diff, 'all of the branch, nothing of the one it was merged into');
+    const named = await gitCommitDiff(root, merge.sha, 0);
+    assert.equal(await together(named, (later) => gitCommitFiles(root, merge.sha, later)), whole.diff);
   });
 });
 
@@ -202,7 +414,13 @@ describe('a commit of the list, as a diff', () => {
     assert.equal(r.subject, 'fix: y');
     assert.match(r.diff, /^-x$/m);
     assert.match(r.diff, /^\+y$/m);
+    const some = async (files: unknown[]) => ((await svc.call('git.show', { project: root, sha: run(root, 'rev-parse', 'HEAD').trim(), files })) as { files: Array<{ path: string; diff: string }> }).files;
+    assert.deepEqual(await some([{ path: 'x.txt' }]), [{ path: 'x.txt', diff: r.diff }]);
+    run(root, 'mv', 'x.txt', 'z.txt');
+    run(root, 'commit', '-qam', 'refactor: z');
+    assert.match((await some([{ path: 'z.txt', from: 'x.txt' }]))[0].diff, /^rename from x\.txt$/m);
     await assert.rejects(() => svc.call('git.show', { project: root, sha: 'zz' }), /not a commit id/);
+    await assert.rejects(() => svc.call('git.show', { project: root, sha: '--output=x', files: [{ path: 'x.txt' }] }), /not a commit id/);
   });
 });
 
@@ -363,8 +581,9 @@ describe('Git panel through the window\'s calls', () => {
     writeFileSync(join(root, 'a.txt'), 'unsaved work\n');
     await assert.rejects(() => svc.call('git.checkout', { project: root, branch: main }), /./);
     assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'unsaved work\n', 'the change is kept');
-    const one = (await svc.call('git.diff', { project: root, path: 'a.txt' })) as { diff: string };
-    assert.match(one.diff, /^\+unsaved work$/m);
+    const some = (await svc.call('git.diff', { project: root, files: [{ path: 'a.txt' }, { path: 'none.txt', fresh: true }] })) as { files: Array<{ path: string; diff: string }> };
+    assert.match(some.files[0].diff, /^\+unsaved work$/m);
+    assert.deepEqual(some.files[1], { path: 'none.txt', diff: '' });
     const all = (await svc.call('git.diff', { project: root })) as { diff: string };
     assert.match(all.diff, /^-feature$/m);
     await assert.rejects(() => svc.call('git.branches', { project: join(root, 'missing') }), /does not exist/);

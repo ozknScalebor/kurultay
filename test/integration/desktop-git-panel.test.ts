@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { afterCommit, gitBranches, gitCheckout, gitChanges, gitCommit, gitCreateBranch, gitDiscard, gitFilesDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
 import { sharedBranch } from '../../src/integrations/gitlab.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
@@ -41,20 +41,20 @@ describe('a changed file of the Git panel as a diff (a click on its name)', () =
     writeFileSync(join(root, 'a.txt'), 'one\nTWO\nthree\n');
     writeFileSync(join(root, 'new.txt'), 'fresh\n');
     run(root, 'mv', 'old.txt', 'moved.txt');
-    const a = (await gitFileDiff(root, 'a.txt')).diff;
+    const a = (await gitFilesDiff(root, [{ path: 'a.txt' }]))[0].diff;
     assert.match(a, /^-two$/m);
     assert.match(a, /^\+TWO$/m);
     assert.match(a, /^\+three$/m, 'what is not staged too');
-    assert.match((await gitFileDiff(root, 'new.txt')).diff, /^\+fresh$/m);
-    assert.match((await gitFileDiff(root, 'moved.txt')).diff, /rename from old\.txt/);
+    assert.match((await gitFilesDiff(root, [{ path: 'new.txt', fresh: true }]))[0].diff, /^\+fresh$/m);
+    assert.match((await gitFilesDiff(root, [{ path: 'moved.txt', from: 'old.txt' }]))[0].diff, /rename from old\.txt/);
     // no path: every changed file in one diff (the Changes window) – the tracked ones, the rename, the new file
-    const all = (await gitFileDiff(root)).diff;
+    const all = (await gitChanges(root)).diff;
     assert.deepEqual([...all.matchAll(/^diff --git a\/(\S+)/gm)].map((m) => m[1]).sort(), ['a.txt', 'new.txt', 'old.txt'].sort());
     assert.match(all, /^\+TWO$/m);
     assert.match(all, /^\+fresh$/m);
     assert.match(all, /rename to moved\.txt/);
   });
-  it('the Changes window with thousands of new files opens at once: each new file read here (no git each), the text cut with the rest named; a new file as git shows it', async () => {
+  it('the Changes window with thousands of new files opens at once: each new file read here (no git each), the rest named; a new file as git shows it', async () => {
     const root = repo({ 'a.txt': 'one\n' });
     writeFileSync(join(root, 'a.txt'), 'two\n');
     mkdirSync(join(root, 'many'));
@@ -62,26 +62,24 @@ describe('a changed file of the Git panel as a diff (a click on its name)', () =
     writeFileSync(join(root, 'bin.dat'), Buffer.from([1, 0, 2]));
     writeFileSync(join(root, 'nonl.txt'), 'no newline');
     const t0 = Date.now();
-    const all = (await gitFileDiff(root, undefined, 40_000)).diff;
+    const { diff: all, later } = await gitChanges(root, 40_000);
     const took = Date.now() - t0;
     assert.ok(took < 8000, `at once: ${took} ms`);
     assert.match(all, /^\+two$/m, 'the tracked change first');
     assert.match(all, /diff --git a\/bin\.dat b\/bin\.dat\nnew file mode 100644\nBinary files \/dev\/null and b\/bin\.dat differ/);
     assert.match(all, /\+\+\+ b\/many\/f0000\.txt\n@@ -0,0 \+1,2 @@\n\+line 0\n\+second\n/);
-    const left = /… (\d+) more new files not shown here \(click one in the list\): many\/f\d+\.txt/.exec(all);
-    assert.ok(left && Number(left[1]) > 2000, 'the rest named, not read');
+    assert.ok(later!.length > 2000 && later!.every((f) => /^(many\/f\d+|nonl)\.txt$/.test(f.path)), 'the rest named, not read');
+    // (as many as there are, with all the room there is: not each one is opened before the window is)
+    const most = await gitChanges(root);
+    assert.ok(most.later!.length >= 3000 - 2016 && most.later!.length + [...most.diff.matchAll(/^diff --git /gm)].length === 3003, String(most.later!.length));
+    assert.ok(most.later!.every((f) => f.fresh && f.at === most.diff.length), 'after all that were read');
     // the same as git shows for one file: its own diff by its path
-    assert.match((await gitFileDiff(root, 'nonl.txt')).diff, /\+no newline\n\\ No newline at end of file/);
+    assert.match((await gitFilesDiff(root, [{ path: 'nonl.txt', fresh: true }]))[0].diff, /\+no newline\n\\ No newline at end of file/);
     const small = repo({ 'x.txt': 'x\n' });
     writeFileSync(join(small, 'nonl.txt'), 'no newline');
-    assert.match((await gitFileDiff(small)).diff, /@@ -0,0 \+1 @@\n\+no newline\n\\ No newline at end of file/);
+    assert.match((await gitChanges(small)).diff, /@@ -0,0 \+1 @@\n\+no newline\n\\ No newline at end of file/);
   });
 
-  it('a path git does not list as changed is not read', async () => {
-    const root = repo();
-    await assert.rejects(gitFileDiff(root, 'a.txt'), /a\.txt has no change/);
-    await assert.rejects(gitFileDiff(root, '../../etc/passwd'), /has no change/);
-  });
 });
 
 /** a bare "server" and a clone of it that tracks main */

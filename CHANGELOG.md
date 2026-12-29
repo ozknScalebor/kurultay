@@ -4,6 +4,9 @@
 
 - **The window of a diff is made larger or smaller by any of its edges and corners**, and the edge stays under the pointer. Only its lower right corner could be dragged, and it moved half as far as the pointer. The list of files on its left gets wider or narrower, too: drag the line beside it. Both are there the next time; a double click on an edge, or on that line, gives the usual size back.
 - **A file chosen in that window shows its lines from their start.** Where another file had been scrolled sideways, one with shorter lines came up empty.
+- **Every changed file is in the window, however large the change is.** The window of the Git panel and that of a commit ended after 400,000 characters: the last files were missing, in the list on the left, too, and a click on one of them opened the window at another file. Now all are there. A large change opens at once, as its lines are drawn when one comes near them. Of a change with more than 5 million characters the largest files are read when one comes to them; a single file with more than 16 MB is named, with the reason why it is not shown.
+- **A merge in the list of commits shows what came in with it.** Its window was empty, or showed only the files that had a conflict, without their lines.
+- The window of a change shows the last lines of a file with a carriage return inside a line (the log of a progress bar, say); a new link in the project is shown as what it names, not with the content of the file there.
 - Another screen chosen right after a question in *Ask* was deleted stays; the empty *Ask* came over it.
 
 ## v0.6.5

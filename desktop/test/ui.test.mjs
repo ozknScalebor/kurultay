@@ -5870,6 +5870,205 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
   }
 });
 
+test('a very large change: every file is in its window, in its place and with all its lines, and the window opens with few of them drawn; what is far too large for one look is read when one comes to it', async () => {
+  const own = tmp('k-ui-large-home-');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const js = (f, n) => Array.from({ length: n }, (_, i) => `const f${f}_${i + 1} = ${i + 1};\n`).join('');
+  const file = (f) => `src/f${String(f).padStart(2, '0')}.js`;
+  // 60 files of 450 lines, three that are more than is read at once by themselves (two of many lines, one of one line), one after them; a large new one and a small one
+  const small = Array.from({ length: 60 }, (_, f) => f);
+  const proj = write(tmp('k-ui-large-'), { ...Object.fromEntries(small.map((f) => [file(f), `// ${f}\n`])), 'lib/lock.json': '{}\n', 'lib/one-line.js': '1\n', 'src/f15.json': '{}\n', 'zz/last.js': '// z\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'config', 'core.autocrlf', 'false');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  const entry = (i) => `  "package-${i}": { "version": "1.${i}.0", "resolved": "a registry" },`;
+  const lock = `${Array.from({ length: 80_000 }, (_, i) => entry(i + 1)).join('\n')}\n`;
+  write(proj, { ...Object.fromEntries(small.map((f) => [file(f), js(f, 450)])), 'lib/lock.json': lock, 'lib/one-line.js': `${'0123456789'.repeat(520_000)}\n`, 'src/f15.json': lock, 'zz/last.js': js('z', 450), 'zzy-large.txt': lock, 'zzz-new.txt': 'the new one\n' });
+  // the same files as what a session's turn changed: with comments on their lines
+  const patch = join(own, 'turn.diff');
+  writeFileSync(patch, git(proj, 'diff', 'HEAD', '--', 'src/*.js'));
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/large-1.json': JSON.stringify({ id: 'large-1', project: proj, title: 'Much', createdAt: at, updatedAt: at, status: 'done', turns: [{ id: 't1', text: 'Do much', at, mode: 'task', steps: [], todos: [], result: { status: 'done', files: small.map((f) => ({ path: file(f), status: 'modified', added: 450, removed: 1 })), applied: true, diffPath: patch } }] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const failed = [];
+    w.on('pageerror', (e) => failed.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/large-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const win = w.getByRole('dialog', { name: /^Changes/ });
+    const files = win.locator('.dvfiles');
+    /** the file at the top of the window and the lines of it that are seen (a place with nothing drawn in it is said) */
+    const seen = () => files.evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const at = (y) => document.elementFromPoint(b.left + 200, b.top + y);
+      const file = at(60).closest('.dvfile');
+      const rows = [...file.querySelectorAll('.dvl')].filter((r) => { const q = r.getBoundingClientRect(); return q.top >= b.top + 30 && q.bottom <= b.bottom; });
+      return { file: file.dataset.file, top: Math.abs(file.getBoundingClientRect().top - b.top) <= 1, first: rows[0]?.querySelector('.code').textContent, last: rows.at(-1)?.querySelector('.code').textContent, empty: [60, b.height / 2, b.height - 30].filter((y) => !at(y)?.closest('.dvl, .dvfh')).length };
+    });
+    const until = async (is, why) => {
+      let s;
+      for (let i = 0; i < 100; i++) {
+        s = await seen();
+        if (is(s)) return s;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.fail(`${why}: ${JSON.stringify(s)}`);
+    };
+
+    // a file of the panel's list that was missing: the window opens at it
+    await w.locator('.gfile[data-path="zz/last.js"] button.p').click();
+    await win.waitFor();
+    const last = await seen();
+    assert.deepEqual([last.file, last.first, last.last?.startsWith('+const fz_')], ['zz/last.js', '@@ -1 +1,450 @@', true]);
+    const names = await win.locator('nav button').evaluateAll((els) => els.map((e) => [e.dataset.nav, e.querySelector('.mono').textContent]));
+    assert.deepEqual(names, [['lib/lock.json', '+80000 −1'], ['lib/one-line.js', '+1 −1'], ...small.flatMap((f) => [[file(f), '+450 −1'], ...(f === 15 ? [['src/f15.json', '+80000 −1']] : [])]), ['zz/last.js', '+450 −1'], ['zzy-large.txt', '…'], ['zzz-new.txt', '+1 −0']]);
+    const total = () => win.locator('header').textContent();
+    assert.match(await total(), new RegExp(`66 files · at least \\+${160_000 + 61 * 450 + 2} −64`));
+    assert.deepEqual(await files.locator('.dvfile').evaluateAll((els) => els.map((e) => e.dataset.file)), names.map(([n]) => n), 'in the order of the list');
+    assert.ok((await files.locator('.dvl').count()) < 3000, 'only what is near is drawn');
+    if (shots) await w.screenshot({ path: join(shots, '36d-large-change.png') });
+
+    // the last one chosen: it stays in view while the large one before it, of which only the name was there, gets its lines
+    await win.locator('nav [data-nav="zzz-new.txt"]').click();
+    await win.locator('nav [data-nav="zzy-large.txt"] .plus', { hasText: '+80000' }).waitFor();
+    assert.match(await total(), new RegExp(`66 files · \\+${240_000 + 61 * 450 + 2} −64`));
+    const foot = () => files.evaluate((e) => { const b = e.getBoundingClientRect(); const f = e.querySelector('.dvfile[data-file="zzz-new.txt"]').getBoundingClientRect(); return f.top >= b.top - 1 && f.bottom <= b.bottom; });
+    assert.ok(await foot());
+
+    // each file chosen: there at once, from its first line
+    for (const f of [0, 31, 59, 7]) {
+      await win.locator(`nav [data-nav="${file(f)}"]`).click();
+      const s = await seen();
+      assert.deepEqual([s.file, s.top, s.first, s.empty], [file(f), true, '@@ -1 +1,450 @@', 0]);
+    }
+    // by the wheel through a file and into the next one: no line missing, none twice
+    await files.hover();
+    const read = new Set();
+    for (let i = 0; i < 90 && (await seen()).file === file(7); i++) {
+      await w.mouse.wheel(0, 400);
+      await w.waitForTimeout(20);
+      for (const l of await files.locator(`.dvfile[data-file="${file(7)}"] .dvl.add .n:nth-child(3)`).allTextContents()) read.add(l);
+    }
+    await until((s) => s.file === file(8) && !s.empty, 'the next file');
+    assert.deepEqual([...read].map(Number).sort((a, b) => a - b), Array.from({ length: 450 }, (_, i) => i + 1));
+    assert.equal(await files.locator(`.dvfile[data-file="${file(7)}"] .dvl.add`).count(), 450);
+
+    // one that was only named: read when it is chosen, from its first line – and wherever one goes in it
+    await win.locator('nav [data-nav="lib/lock.json"]').click();
+    const top = await until((s) => s.file === 'lib/lock.json' && s.first, 'its lines are read');
+    assert.deepEqual([top.top, top.first], [true, '@@ -1 +1,80000 @@']);
+    await files.hover();
+    await w.mouse.wheel(0, 10);
+    const end = await files.evaluate((e) => { const f = e.querySelector('.dvfile[data-file="lib/lock.json"]'); e.scrollTop = f.offsetTop + f.offsetHeight - e.clientHeight - 2; return f.offsetHeight; });
+    assert.ok(end > 80_000 * 20, `as high as all its lines: ${end}`);
+    await until((s) => s.file === 'lib/lock.json' && !s.empty && s.last === `+${entry(80_000)}`, 'its last line');
+    // everything in one line: cut where it is shown, and said
+    await win.locator('nav [data-nav="lib/one-line.js"]').click();
+    await files.locator('.dvfile[data-file="lib/one-line.js"] .dvcut', { hasText: '… 5,180,000 more characters' }).waitFor({ state: 'attached' });
+    // git cannot be asked: said there, and tried again
+    const head = readFileSync(join(proj, '.git', 'HEAD'), 'utf8');
+    writeFileSync(join(proj, '.git', 'HEAD'), 'nothing\n');
+    await win.locator('nav [data-nav="src/f15.json"]').click();
+    const undone = files.locator('.dvfile[data-file="src/f15.json"]');
+    await undone.getByText(/^Its changes could not be read: .*not a git repository/).waitFor();
+    writeFileSync(join(proj, '.git', 'HEAD'), head);
+    // … and undone meanwhile: that is said, too
+    git(proj, 'checkout', '--', 'src/f15.json');
+    await undone.getByRole('button', { name: 'Try again' }).click();
+    await undone.getByText('It has no change any more.').waitFor();
+    assert.ok((await undone.boundingBox()).height < 200, 'and takes no more room than that');
+    assert.match(await win.locator('header').textContent(), new RegExp(`66 files · \\+${160_000 + 61 * 450 + 2} −63`));
+    // a file was chosen, then one goes elsewhere by the scrollbar: one is not taken back while other files get their lines
+    await win.locator(`nav [data-nav="${file(20)}"]`).click();
+    const bar = await files.evaluate((e) => { const b = e.getBoundingClientRect(); return { x: b.left + e.clientWidth + (b.width - e.clientWidth) / 2, y: b.top + 14 + ((e.clientHeight - 28) * (e.scrollTop + e.clientHeight / 2)) / e.scrollHeight, down: e.clientHeight / 3 }; });
+    const was = await files.evaluate((e) => e.scrollTop);
+    await w.mouse.move(bar.x, bar.y);
+    await w.mouse.down();
+    await w.mouse.move(bar.x, bar.y + bar.down / 10, { steps: 5 });
+    await w.waitForTimeout(400);
+    const now = await files.evaluate((e) => e.scrollTop);
+    await w.mouse.up();
+    assert.ok(now > was + 1000, `${was} → ${now}`);
+    await until((s) => !s.empty, 'the lines where the scrollbar was let go');
+
+    // text larger: the lines not drawn yet take their room as they will
+    await win.locator(`nav [data-nav="${file(20)}"]`).click();
+    for (let i = 0; i < 4; i++) await win.getByRole('button', { name: 'Larger text' }).click();
+    await win.locator(`nav [data-nav="${file(40)}"]`).click();
+    const large = await seen();
+    assert.deepEqual([large.file, large.top, large.first, large.empty], [file(40), true, '@@ -1 +1,450 @@', 0]);
+    await win.getByRole('button', { name: 'Usual text size' }).click();
+
+    await win.getByRole('button', { name: 'Close' }).click();
+
+    // the session's own changes: a comment far down in a file is written, kept and sent as in a small one, and nothing jumps
+    await w.locator('.turn').getByRole('button', { name: 'View diff' }).first().click();
+    await win.locator(`nav [data-nav="${file(33)}"]`).click();
+    await files.hover();
+    for (let i = 0; i < 14; i++) await w.mouse.wheel(0, 500);
+    const row = files.locator(`[data-line="${file(33)}:new:320"]`);
+    await row.scrollIntoViewIfNeeded();
+    const place = async () => Math.round((await row.boundingBox()).y);
+    const before = await place();
+    await row.hover();
+    await win.getByRole('button', { name: `Comment on line 320 of ${file(33)}` }).click();
+    await win.getByLabel('Comment on line 320', { exact: true }).fill('Why this one?');
+    assert.ok(Math.abs((await place()) - before) <= 1, 'the line stays where it is');
+    await win.getByRole('button', { name: 'Add comment' }).click();
+    await win.locator('.dvc', { hasText: 'Why this one?' }).waitFor();
+    assert.ok(Math.abs((await place()) - before) <= 1);
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"] .ncount`).textContent(), '1 ●');
+    await win.getByRole('button', { name: 'Send 1 comment to the agent' }).waitFor();
+    // opened again: the comment is where it was, once one comes there
+    await win.getByRole('button', { name: 'Close' }).click();
+    await w.locator('.turn').getByRole('button', { name: 'View diff' }).first().click();
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"] .ncount`).textContent(), '1 ●');
+    await win.locator(`nav [data-nav="${file(33)}"]`).click();
+    await files.hover();
+    for (let i = 0; i < 14; i++) await w.mouse.wheel(0, 500);
+    await win.locator('.dvc', { hasText: 'Why this one?' }).waitFor();
+    assert.equal(await files.locator('.dvl.hascomment').count(), 1);
+    // … and gone when they are cleared: from the lines, and from the list
+    await win.getByRole('button', { name: 'Clear comments' }).click();
+    await win.getByRole('button', { name: 'Send to the agent' }).waitFor();
+    assert.equal(await files.locator('.dvc, .dvl.hascomment').count(), 0);
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"]`).textContent(), 'f33.js+450 −1');
+    await win.getByRole('button', { name: 'Close' }).click();
+
+    // a commit so large: the same. A file that is too large for the window says so there, and keeps its line counts; one
+    // of so many lines that all together would be higher than a page can be: what comes after it is still come to
+    write(proj, { 'lib/one-line.js': '0123456789'.repeat(1_700_000), 'src/f45.txt': '\n'.repeat(3_000_000) });
+    git(proj, 'add', '-A');
+    git(proj, 'commit', '-qm', 'feat: much of it');
+    await w.getByRole('button', { name: 'Refresh' }).click();
+    await w.locator('.gcommit', { hasText: 'feat: much of it' }).click();
+    const commit = w.getByRole('dialog', { name: 'feat: much of it' });
+    await commit.waitFor();
+    assert.equal(await commit.locator('nav button').count(), 66);
+    for (const f of [59, 46]) {
+      await commit.locator(`nav [data-nav="${file(f)}"]`).click();
+      const s = await commit.locator('.dvfiles').evaluate((e, name) => { const f = e.querySelector(`.dvfile[data-file="${name}"]`); return [Math.round(f.getBoundingClientRect().top - e.getBoundingClientRect().top), f.querySelector('.code')?.textContent]; }, file(f));
+      assert.deepEqual([Math.abs(s[0]) <= 1, s[1]], [true, '@@ -1 +1,450 @@'], `${file(f)}: ${s}`);
+    }
+    await commit.locator('nav [data-nav="zzy-large.txt"]').click();
+    await commit.locator('.dvfile[data-file="zzy-large.txt"] .dvl.add', { hasText: '"package-1"' }).waitFor();
+    await commit.locator('nav [data-nav="lib/one-line.js"]').click();
+    await commit.locator('.dvfile[data-file="lib/one-line.js"]').getByText('Not shown: its changes are more than 16 MB').waitFor();
+    assert.equal(await commit.locator('nav [data-nav="lib/one-line.js"]').textContent(), 'one-line.js+1 −1');
+    assert.deepEqual(failed, []);
+  } finally {
+    await second.close();
+  }
+});
+
 test('the diff window is as large as one makes it: any edge or corner is dragged and goes with the pointer, the list of files too; both are kept, a double click gives the usual size', async () => {
   const own = tmp('k-ui-size-home-');
   const names = Array.from({ length: 30 }, (_, i) => `src/a-file-with-quite-a-long-name-${i}.js`);

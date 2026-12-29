@@ -500,9 +500,12 @@ export function parseDiff(diff) {
   let leftOld = 0;
   let leftNew = 0;
   const strip = (p) => p.replace(/^"|"$/g, '').replace(/^[ab]\//, '');
-  const all = String(diff ?? '').replace(/\r\n?/g, '\n').split('\n');
+  // (a CR alone is inside its line, as for git: counted as a line of its own, the last ones of the hunk were lost)
+  const all = String(diff ?? '').replace(/\r\n/g, '\n').split('\n');
   for (let i = 0; i < all.length; i++) {
     const raw = all[i];
+    // the next file (no line of a hunk begins without its sign): whatever this one still lacked
+    if (raw.startsWith('diff --git ')) leftOld = leftNew = 0;
     if (leftOld > 0 || leftNew > 0) {
       if (raw.startsWith('+')) {
         f.lines.push({ kind: 'add', text: raw.slice(1), new: newN++ });

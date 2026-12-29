@@ -42,7 +42,7 @@ When the agent answers with a plan and changes nothing, the answer is shown as a
 
 ## The Git panel
 
-The Session card has two tabs: **Session** and **Git** (the tab is remembered). Git shows the branch and how it stands against its upstream (↑ commits of yours, ↓ commits of the server's, as last fetched), the changed files with their status and line counts (renamed, new, deleted, binary, conflicted), **Stage all** and a box per file to stage it, the commit message with **Write it with the agent** (a model writes it from what is staged, the Conventional Commits way) and **Commit N files**, and the last commits. Nothing changes the repository while a session works in the folder. A turn that ends reads the repository again.
+The Session card has two tabs: **Session** and **Git** (the tab is remembered). Git shows the branch and how it stands against its upstream (↑ commits of yours, ↓ commits of the server's, as last fetched), the changed files with their status and line counts (renamed, new, deleted, binary, conflicted), **Stage all** and a box per file to stage it, the commit message with **Write it with the agent** (a model writes it from what is staged, the Conventional Commits way) and **Commit N files**, and the last commits. A click on a file, or the button above the list, opens every changed file in a window; a click on a commit shows what it changed, of a merge what came in with it. Nothing changes the repository while a session works in the folder. A turn that ends reads the repository again.
 
 ### Commit, Push, Create merge request
 
