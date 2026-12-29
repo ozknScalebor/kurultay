@@ -1069,11 +1069,33 @@ select.lrtarget:disabled { opacity: 0.55; }
 .plancard li.pstep { padding: 3px 0; }
 
 /* ---------- View diff with comments on its lines ---------- */
-.modal.diffview { width: min(1240px, 94vw); height: min(86vh, calc(100vh - 16px - var(--tbh))); min-width: 480px; min-height: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px - var(--tbh)); resize: both; overflow: hidden; }
+.modal.diffview { width: min(1240px, 94vw); height: min(86vh, calc(100vh - 16px - var(--tbh))); min-width: 480px; min-height: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px - var(--tbh)); position: relative; }
+/* its edges and corners are dragged: they lie on its border, for the most part outside it – the scrollbar beside the
+   right one stays free – and show themselves under the pointer; the lower right corner has its mark always */
+.diffview .dvedge { position: absolute; z-index: 2; touch-action: none; }
+.diffview .dvedge:is(.n, .s) { left: 9px; right: 9px; height: 8px; cursor: ns-resize; }
+.diffview .dvedge:is(.e, .w) { top: 9px; bottom: 9px; width: 8px; cursor: ew-resize; }
+.diffview .dvedge:is(.ne, .se, .sw, .nw) { width: 15px; height: 15px; }
+.diffview .dvedge:is(.ne, .sw) { cursor: nesw-resize; }
+.diffview .dvedge:is(.nw, .se) { cursor: nwse-resize; }
+.diffview .dvedge:is(.n, .ne, .nw) { top: -6px; }
+.diffview .dvedge:is(.s, .se, .sw) { bottom: -6px; }
+.diffview .dvedge:is(.e, .ne, .se) { right: -6px; }
+.diffview .dvedge:is(.w, .nw, .sw) { left: -6px; }
+.diffview .dvedge:is(.n, .e, .s, .w)::after, .diffview .dvgrip::after { content: ''; position: absolute; border-radius: 1px; background: var(--primary); opacity: 0; transition: opacity .12s; }
+.diffview .dvedge:is(.n, .e, .s, .w):is(:hover, .on)::after, .diffview .dvgrip:is(:hover, .on)::after { opacity: .75; }
+.diffview .dvedge.n::after { inset: 5px 0 auto; height: 2px; }
+.diffview .dvedge.s::after { inset: auto 0 5px; height: 2px; }
+.diffview .dvedge.e::after { inset: 0 5px 0 auto; width: 2px; }
+.diffview .dvedge.w::after { inset: 0 auto 0 5px; width: 2px; }
+.diffview .dvedge.se::after { content: ''; position: absolute; right: 10px; bottom: 10px; width: 8px; height: 8px; background: linear-gradient(135deg, transparent 50%, var(--dim) 50% 58%, transparent 58% 72%, var(--dim) 72% 80%, transparent 80%); }
+.diffview .dvedge.se:is(:hover, .on)::after { filter: brightness(1.4); }
 .diffview header .dvzoomgrp { display: inline-flex; align-items: center; gap: 4px; }
 .diffview header .dvzoomgrp .linkbtn { font-size: 12px; min-width: 40px; text-align: center; }
 .diffview .dvbody { flex: 1; display: flex; min-height: 0; }
-.diffview nav { flex: 0 0 230px; border-right: 1px solid var(--line); padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.diffview nav { flex: 0 0 230px; min-width: 120px; max-width: calc(100% - 240px); border-right: 1px solid var(--line); padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.diffview .dvgrip { flex: none; width: 8px; margin: 0 -5px 0 -3px; position: relative; z-index: 2; cursor: ew-resize; touch-action: none; }
+.diffview .dvgrip::after { inset: 0 auto 0 1px; width: 2px; }
 .diffview nav button { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: var(--r); font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
 .diffview nav button:hover, .diffview nav button:focus-visible { background: var(--chip); color: var(--text); }
 .diffview nav .ncount { color: var(--yellow); flex: none; }
@@ -1082,7 +1104,15 @@ select.lrtarget:disabled { opacity: 0.55; }
 .diffview .dvlines { width: max-content; min-width: 100%; }
 .diffview .dvfile + .dvfile { border-top: 1px solid var(--line); }
 .diffview .dvfh { position: sticky; top: 0; left: 0; z-index: 1; width: 100cqw; display: flex; justify-content: space-between; padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--line2); font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: calc(var(--dvfs, 13px) - 1px); color: var(--text2); }
-.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * 3.5) calc(var(--dvfs, 13px) * 3.5) minmax(max-content, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
+.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * var(--dvn, 3.5)) calc(var(--dvfs, 13px) * var(--dvn, 3.5)) minmax(max-content, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
+/* lines that are not drawn yet take the room they will have; so does a file whose lines are still to be read (its word
+   about it stays in view); the longest lines of all are there from the start, for the width */
+.diffview .dvblock:empty, .diffview .dvlater { height: calc(var(--rows) * 1.7 * var(--dvfs, 13px) * var(--dvk, 1)); }
+.diffview .dvlater { min-height: 40px; color: var(--muted); font-size: 13px; }
+.diffview .dvlater > span { position: sticky; top: 40px; left: 14px; display: inline-block; padding: 10px 14px; }
+.diffview .dvl.dvruler { height: 0; overflow: hidden; visibility: hidden; }
+.diffview .dvruler [data-text]::before { content: attr(data-text); }
+.diffview .dvcut { color: var(--dim); }
 .diffview .dvl .n { color: var(--faint); text-align: right; padding-right: 10px; user-select: none; }
 .diffview .dvl.add { background: var(--add-bg); }
 .diffview .dvl.del { background: var(--del-bg); }
@@ -1090,7 +1120,7 @@ select.lrtarget:disabled { opacity: 0.55; }
 .diffview .dvl.note { color: var(--dim); }
 .diffview .dvl.hascomment { box-shadow: inset 3px 0 0 var(--yellow); }
 .diffview .dvl .code { padding-right: 14px; }
-.diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: 0 auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
+.diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: -1px auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
 .diffview .dvl:hover .lc, .diffview .dvl .lc:focus-visible { opacity: 1; }
 .diffview .dvc { position: sticky; left: 118px; width: calc(100cqw - 132px); margin: 6px 14px 10px 118px; padding: 9px 12px; border-radius: var(--rc); background: var(--yellow-bg); border: 1px solid var(--yellow-line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .diffview .dvc b { color: var(--yellow); font-size: 12px; flex: none; }
@@ -1423,7 +1453,7 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .issuegit { margin: 12px 24px 0; max-height: 40%; overflow: auto; flex: none; }
 .issuemid > .issueconv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .issueconv > .logcol, .issueconv > .conv { flex: 1; min-height: 0; }
-.diffview .dvbody.nonav nav { display: none; }
+.diffview .dvbody.nonav :is(nav, .dvgrip) { display: none; }
 .gitp .gbranchbtn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
 /* the branch: one box across the panel, the name at its left, the chevron at its right */
 .gitp .gbranchrow .gbranchbtn { flex: 1; width: 100%; justify-content: space-between; }

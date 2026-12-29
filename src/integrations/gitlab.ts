@@ -103,8 +103,8 @@ export function longPaths(platform: NodeJS.Platform = process.platform): string[
   return platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
 }
 
-/** File names as they are: git writes one with letters beyond ASCII as escapes in quotes ("\303\266.txt"), and no file of that name is found. */
-export const PLAIN_NAMES = ['-c', 'core.quotepath=off'];
+/** File names as they are: git writes one with letters beyond ASCII as escapes in quotes ("\303\266.txt"), and no file of that name is found. And no word on a commit's signature before what is asked for (log.showSignature). */
+export const PLAIN_NAMES = ['-c', 'core.quotepath=off', '-c', 'log.showSignature=false'];
 
 /** A fetch leaves the submodules alone: what a library needs is fetched when it is checked out, and one whose server is gone does not hold up the others. */
 const NO_SUBMODULES = ['-c', 'fetch.recurseSubmodules=false'];

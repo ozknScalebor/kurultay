@@ -226,6 +226,19 @@ describe('desktop: a diff with the numbers of its lines', () => {
     assert.deepEqual(f[1].lines.slice(1).map((l) => `${l.kind}:${l.old ?? l.new}`), ['del:3', 'add:3']);
   });
 
+  it('a CR inside a line is no line of its own: the last lines of the file are there; a hunk that ends too early leaves the next file whole', () => {
+    const cr = M.parseDiff('diff --git a/log b/log\nnew file mode 100644\n--- /dev/null\n+++ b/log\n@@ -0,0 +1,3 @@\n+10%\r20%\r30%\n+two\n+three\n');
+    assert.deepEqual(cr[0].lines.slice(1).map((l) => `${l.new}:${l.text}`), ['1:10%\r20%\r30%', '2:two', '3:three']);
+    const early = M.parseDiff('diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,9 +1,9 @@\n x\ndiff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n-1\n+2\n');
+    assert.deepEqual(early.map((x) => [x.path, x.lines.length]), [['a', 2], ['b', 3]]);
+  });
+
+  it('a name git writes in quotes: as it is, also of a file without lines; the one before it stays', () => {
+    const f = M.parseDiff('diff --git a/bin b/bin\nBinary files a/bin and b/bin differ\ndiff --git "a/we\\"ird\\\\n.txt" "b/we\\"ird\\\\n.txt"\n--- "a/we\\"ird\\\\n.txt"\n+++ "b/we\\"ird\\\\n.txt"\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/x b/x "b/tab\\tor\\011.bin"\nBinary files differ\n');
+    assert.deepEqual(f.map((x) => [x.path, x.lines.length]), [['bin', 0], ['we"ird\\n.txt', 3], ['tab\tor\t.bin', 0]]);
+    assert.equal(f[2].oldPath, 'x b/x');
+  });
+
   it('nothing to read: no files; CRLF line ends are read as LF', () => {
     assert.deepEqual(M.parseDiff(''), []);
     assert.deepEqual(M.parseDiff('--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n')[0].lines.map((l) => l.text), ['@@ -1 +1 @@', 'a', 'b']);

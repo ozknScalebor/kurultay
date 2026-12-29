@@ -1,7 +1,10 @@
-import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, rmdirSync, rmSync } from 'node:fs';
+import { lstat, readFile, readlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CONVENTIONAL } from '../integrations/gitlab.js';
-import { nothingOpen, openWork } from '../util/git-process.js';
+import { errorMessage } from '../util/async.js';
+import { absent, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
 import { plural, unthought } from '../util/text.js';
 import { failure, git, netGit, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
@@ -121,9 +124,9 @@ export function parseStatus(out: string): { branch?: string; detached?: string; 
   return r;
 }
 
-/** git diff --numstat -z: added and removed lines per path ("-" for a binary file). */
-export function parseNumstat(out: string): Map<string, { added?: number; removed?: number; binary?: boolean }> {
-  const m = new Map<string, { added?: number; removed?: number; binary?: boolean }>();
+/** git diff --numstat -z: added and removed lines per path ("-" for a binary file), of a renamed one also its old path. */
+export function parseNumstat(out: string): Map<string, { added?: number; removed?: number; binary?: boolean; from?: string }> {
+  const m = new Map<string, { added?: number; removed?: number; binary?: boolean; from?: string }>();
   const parts = out.split('\0');
   for (let i = 0; i < parts.length; i++) {
     const e = parts[i];
@@ -131,11 +134,13 @@ export function parseNumstat(out: string): Map<string, { added?: number; removed
     if (!x) continue;
     // a rename: an empty path, then the old and the new one
     let path = x[3];
+    let from: string | undefined;
     if (!path) {
+      from = parts[i + 1];
       i += 2;
       path = parts[i] ?? '';
     }
-    m.set(path, x[1] === '-' ? { binary: true } : { added: Number(x[1]), removed: Number(x[2]) });
+    m.set(path, { ...(x[1] === '-' ? { binary: true } : { added: Number(x[1]), removed: Number(x[2]) }), ...(from ? { from } : {}) });
   }
   return m;
 }
@@ -371,7 +376,7 @@ export async function gitCheckout(root: string, branch: string): Promise<void> {
   if (!branches.includes(branch)) throw new Error(`no local branch ${branch}`);
   // (commits made on no branch would be left behind, with nothing that leads back to them)
   // (git cannot say: it is not gone from)
-  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'], 'could not look for commits that are on no branch'));
+  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags', '--'], 'could not look for commits that are on no branch'));
   if (loose) throw new Error(`${plural(loose, 'commit')} here ${loose === 1 ? 'is' : 'are'} on no branch and would be lost – make a branch for ${loose === 1 ? 'it' : 'them'} (New branch) or push ${loose === 1 ? 'it' : 'them'} first`);
   await must(root, ['switch', '--quiet', branch], `could not switch to ${branch}`);
 }
@@ -520,7 +525,7 @@ export async function workCounts(root: string, st: Extract<GitStatus, { repo: tr
   const count = (...but: Array<string | undefined>): Promise<number> => {
     const not = [...new Set(but.filter((x): x is string => !!x))];
     const key = not.join(' ');
-    if (!counts.has(key)) counts.set(key, git(root, ['rev-list', '--count', 'HEAD', ...(not.length ? ['--not', ...not] : [])]).then((r) => Number(r.stdout.trim()) || 0));
+    if (!counts.has(key)) counts.set(key, git(root, ['rev-list', '--count', 'HEAD', ...(not.length ? ['--not', ...not] : []), '--']).then((r) => Number(r.stdout.trim()) || 0));
     return counts.get(key)!;
   };
   const base = into ?? local;
@@ -591,7 +596,7 @@ export async function takeIn(root: string, ref: string, message?: string): Promi
 /** Did this folder stand on a commit before? What the server has then is not somebody else's: it was written again here (amended, rebased). */
 export async function stoodOn(root: string, ref: string): Promise<boolean> {
   const at = (await git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`])).stdout.trim();
-  return !!at && (await git(root, ['rev-list', '-g', 'HEAD'])).stdout.split('\n').includes(at);
+  return !!at && (await git(root, ['rev-list', '-g', 'HEAD', '--'])).stdout.split('\n').includes(at);
 }
 
 /** The branch of the work under another name (it is not on the server yet). */
@@ -640,17 +645,117 @@ export function afterCommit(st: GitStatus, sha: string, to?: string): { text: st
 }
 
 /**
- * One commit of the Git panel's list as a diff (what it changed against its parent; the first commit: everything it
- * added). Only a commit of the repository's history is read: a hex id that git resolves to a commit.
+ * A change as the Changes window reads it: the text of its files and, when that is more than is read at once, the files
+ * that are only named here (`later`) – the window asks for each when the person comes to it.
  */
-export async function gitCommitDiff(root: string, sha: string, max = 400_000): Promise<{ diff: string; sha: string; subject: string; author: string; at: string }> {
+export interface Changes {
+  diff: string;
+  later?: LaterFile[];
+}
+export interface LaterFile extends OneFile {
+  /** (not known of a new file: it was not read) */
+  added?: number;
+  removed?: number;
+  /** its place among the others: so many characters of `diff` come before it */
+  at: number;
+}
+/** A file of a change, as it is asked for by itself. */
+export interface OneFile {
+  /** from the top of the repository, as git names it: the project may be a folder in it */
+  path: string;
+  /** a renamed file: its old path */
+  from?: string;
+  /** a new one git does not have yet (the same path can be there twice: taken out of git, and new) */
+  fresh?: boolean;
+}
+
+/** So much text is read at once – about 100,000 lines – and so many new files, each of which is opened. */
+const AT_ONCE = 5_000_000;
+const NEW_AT_ONCE = 2000;
+/** A file with more than this is named, not shown. */
+const ONE_FILE = 16 * 1024 * 1024;
+
+const PATCH = ['--no-color', '--no-ext-diff', '-M'];
+/** written as the window reads it, whatever the person's own git settings say */
+const PLAIN = ['diff.noprefix=false', 'diff.mnemonicPrefix=false', 'diff.srcPrefix=a/', 'diff.dstPrefix=b/', 'diff.relative=false', 'diff.submodule=short', 'log.diffMerges=separate', 'log.showRoot=true'].flatMap((c) => ['-c', c]);
+/** a commit against its parent; one that merges against the branch it was made on – what came in with it */
+const COMMIT = ['-m', '--first-parent', '--format='];
+/** a file's name in a diff, as git writes it: one with a quote, a backslash or a tab in it stands in quotes */
+const named = (side: 'a' | 'b', path: string) => (/["\\\p{Cc}]/u.test(path) ? `"${side}/${path.replace(/["\\]/g, '\\$&').replace(/\p{Cc}/gu, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, '0')}`)}"` : `${side}/${path}`);
+/** a file that cannot be shown, and why – as git writes what is not a line of it */
+const notShown = (path: string, why: string) => `diff --git ${named('a', path)} ${named('b', path)}\n\\ Not shown: ${why}\n`;
+const MB = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
+
+/** What `git diff …` or `git show …` tells, up to `max` characters; the files beyond that by their names and line counts. */
+async function changes(root: string, verb: 'diff' | 'show', rest: string[], max: number): Promise<{ diff: string; later: LaterFile[] }> {
+  // (some large files are no reason to ask for each of the others by itself; "--": a file can be called HEAD)
+  const all = await git(root, [...PLAIN, verb, ...PATCH, ...rest, '--'], process.env, 60_000, undefined, 4 * ONE_FILE);
+  // (ended: it is even more than that, or took too long)
+  if (all.code && !all.ended) throw new Error(`git ${verb}: ${short(all.stderr || all.stdout) || 'it failed'}`);
+  if (!all.code && all.stdout.length <= max) return { diff: all.stdout, later: [] };
+  const files = [...parseNumstat(await must(root, [...PLAIN, verb, ...PATCH, '--numstat', '-z', ...rest, '--'], `git ${verb}`))];
+  // (no line of a file begins like this: git puts a sign before each; a file that became a link has two such parts)
+  const texts = all.code ? [] : all.stdout.split(/(?<=\n)(?=diff --)/);
+  const later: LaterFile[] = [];
+  let diff = '';
+  files.forEach(([path, { from, added, removed }], i) => {
+    const text = texts.length === files.length ? texts[i] : undefined;
+    if (text !== undefined && diff.length + text.length <= max) diff += text;
+    else later.push({ path, from, added, removed, at: diff.length });
+  });
+  return { diff, later };
+}
+
+/** A path as git is asked for it. One that is not UTF-8 came with a U+FFFD for each letter that is not: whatever stands there. */
+const spec = (path: string) => (path.includes('\ufffd') ? `:(top,glob)${path.replace(/[*?[\]\\]/g, '\\$&').replace(/\ufffd+/g, '*')}` : `:(top,literal)${path}`);
+
+/** What `git diff …` or `git show …` tells of one file */
+async function ofFile(root: string, { path, from }: OneFile, args: string[]): Promise<{ path: string; diff: string }> {
+  const r = await git(root, [...PLAIN, args[0], ...PATCH, ...args.slice(1), '--', ...(from ? [spec(from)] : []), spec(path)], process.env, 60_000, undefined, ONE_FILE);
+  if (r.ended) return { path, diff: notShown(path, /git took more than .*/.exec(r.stderr)?.[0] ?? `its changes are more than ${MB(ONE_FILE)}`) };
+  if (r.code) throw new Error(`git ${args[0]}: ${short(r.stderr || r.stdout) || 'it failed'}`);
+  return { path, diff: r.stdout };
+}
+
+/**
+ * The files asked for, in their order, until they are much together – the first one always; the window asks for the
+ * others again. Git reads some at once, each is a process; how large a new file is, nobody said: one after another.
+ */
+async function upTo(files: OneFile[], read: (f: OneFile) => Promise<{ path: string; diff: string }>): Promise<Array<{ path: string; diff: string }>> {
+  const got: Array<{ path: string; diff: string }> = [];
+  for (let size = 0; got.length < files.length && size < AT_ONCE; ) {
+    const next = files.slice(got.length, got.length + 4);
+    const fresh = next.findIndex((f) => f.fresh);
+    const some = await Promise.all((fresh < 0 ? next : next.slice(0, fresh || 1)).map(read));
+    got.push(...some);
+    size += some.reduce((n, f) => n + f.diff.length, 0);
+  }
+  return got;
+}
+
+/** a commit's full id: only a hex id that git resolves to a commit of this repository is read */
+async function commitOf(root: string, sha: string): Promise<string> {
   if (!/^[0-9a-f]{4,64}$/i.test(sha)) throw new Error('not a commit id');
   const id = await git(root, ['rev-parse', '--verify', '-q', `${sha}^{commit}`]);
   if (id.code) throw new Error(`no commit ${sha} here`);
-  const full = id.stdout.trim();
-  const head = (await must(root, ['show', '-s', '--format=%h%x1f%s%x1f%an%x1f%aI', full], 'git show')).trim().split('\x1f');
-  const diff = await must(root, ['show', '--no-color', '--no-ext-diff', '-M', '--format=', full], 'git show');
-  return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff, sha: head[0] ?? full.slice(0, 7), subject: head[1] ?? '', author: head[2] ?? '', at: head[3] ?? '' };
+  return id.stdout.trim();
+}
+
+/**
+ * One commit of the Git panel's list as a diff (what it changed against its parent; the first commit: everything it
+ * added).
+ */
+export async function gitCommitDiff(root: string, sha: string, max = AT_ONCE): Promise<Changes & { sha: string; subject: string; author: string; at: string }> {
+  const full = await commitOf(root, sha);
+  const [head, all] = await Promise.all([must(root, ['show', '-s', '--format=%h%x1f%s%x1f%an%x1f%aI', full], 'git show'), changes(root, 'show', [...COMMIT, full], max)]);
+  const [short7, subject, author, at] = head.trim().split('\x1f');
+  return { ...all, sha: short7 || full.slice(0, 7), subject: subject ?? '', author: author ?? '', at: at ?? '' };
+}
+
+/** Some files of a commit, each as a diff: those gitCommitDiff only named (`upTo` much at once). */
+export async function gitCommitFiles(root: string, sha: string, files: OneFile[]): Promise<Array<{ path: string; diff: string }>> {
+  const full = await commitOf(root, sha);
+  return upTo(files, (f) => ofFile(root, f, ['show', ...COMMIT, full]));
 }
 
 /** What is staged, as a diff for the model that writes the commit message (cut to `max` characters). */
@@ -661,70 +766,85 @@ export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: st
   return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff, files: names };
 }
 
-/**
- * One changed file of the Git panel as a diff against the last commit – what is staged and what is
- * not, together; a new file not yet added as all added lines. The path must be one git lists as
- * changed (nothing outside the work tree is read).
- */
-export async function gitFileDiff(root: string, path?: string, max = 400_000): Promise<{ diff: string }> {
+/** The tree with nothing in it, which git knows without having it (an older git does not say its format: SHA-1). */
+const emptyTree = (format?: string) => createHash(format === 'sha256' ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
+
+/** What git lists as changed, what it is changed against (no commit yet: nothing at all), and the top of the repository */
+async function changed(root: string): Promise<{ files: GitFile[]; base: string[]; top: string }> {
   // only the status (a rename shows with both names) and whether there is a commit at all – not the whole panel's
   // seven commands: a click opens the file at once
-  const [all, head] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
+  const [all, head, up] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD']), git(root, ['rev-parse', '--show-toplevel', '--show-object-format'])]);
   if (all.code) throw new Error(short(all.stderr) || 'not a git repository');
-  const st = { empty: head.code !== 0 };
-  const cut = (diff: string) => ({ diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff });
-  // no path: every changed file – the tracked ones against the last commit, then each new one
-  if (path === undefined) {
-    const files = parseStatus(all.stdout).files;
-    const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
-    const parts = [files.some((f) => !f.untracked) ? await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base], 'git diff') : ''];
-    // the new files are read here, not one git each: thousands of them took minutes and the window never opened;
-    // once the window's text is full, the rest are only named
-    let size = parts[0].length;
-    const left: string[] = [];
-    for (const f of files.filter((x) => x.untracked)) {
-      if (size > max) {
-        left.push(f.path);
-        continue;
-      }
-      const d = newFileDiff(root, f.path);
-      size += d.length;
-      parts.push(d);
-    }
-    const out = cut(parts.join(''));
-    if (left.length) out.diff += `\n… ${left.length} more new file${left.length === 1 ? '' : 's'} not shown here (click one in the list): ${left.slice(0, 20).join(', ')}${left.length > 20 ? ', …' : ''}\n`;
-    return out;
-  }
-  const f = parseStatus(all.stdout).files.find((x) => x.path === path);
-  if (!f) throw new Error(`${path} has no change`);
-  let diff: string;
-  if (f.untracked) {
-    // git diff --no-index ends with 1 when the files differ: that is its answer, not a failure
-    diff = (await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-index', '--', '/dev/null', path], process.env, 60_000)).stdout;
-  } else {
-    const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
-    diff = await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base, '--', ...(f.from ? [f.from] : []), path], 'git diff');
-  }
-  return cut(diff);
+  // (the project can be a link to a folder in the repository: git says where its top is)
+  const [top = '', format] = up.stdout.split(/\r?\n/);
+  return { files: parseStatus(all.stdout).files, base: [head.code ? emptyTree(format) : 'HEAD'], top: top || root };
 }
 
-/** A new file as git shows it (all lines added) – read directly; a binary or very large one is only named. */
-function newFileDiff(root: string, path: string): string {
-  const head = `diff --git a/${path} b/${path}\nnew file mode 100644\n`;
-  let buf: Buffer;
-  try {
-    const st = statSync(join(root, path));
-    if (!st.isFile()) return '';
-    if (st.size > 2_000_000) return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+(a large file: ${Math.round(st.size / 1024)} KB – not shown)\n`;
-    buf = readFileSync(join(root, path));
-  } catch {
-    return '';
+/**
+ * The changed files of the Git panel as a diff against the last commit – what is staged and what is not, together; a
+ * new file not yet added as all added lines. The tracked ones first, then each new one.
+ */
+export async function gitChanges(root: string, max = AT_ONCE): Promise<Changes> {
+  const { files, base, top } = await changed(root);
+  const fresh = files.filter((f) => f.untracked);
+  const { diff, later } = fresh.length < files.length ? await changes(root, 'diff', base, max) : { diff: '', later: [] };
+  // the new files are read here, not one git each: thousands of them took minutes and the window never opened
+  const parts = [diff];
+  let size = diff.length;
+  let i = 0;
+  for (; i < Math.min(fresh.length, NEW_AT_ONCE) && size < max; i += 32) {
+    const some = fresh.slice(i, i + 32);
+    const texts = await Promise.all(some.map((f) => newFileDiff(top, f.path, max - size)));
+    texts.forEach((text, k) => {
+      if (text === undefined || size + text.length > max) return void later.push({ path: some[k].path, fresh: true, at: size });
+      parts.push(text);
+      size += text.length;
+    });
   }
-  if (buf.subarray(0, 8000).includes(0)) return `${head}Binary files /dev/null and b/${path} differ\n`;
+  for (const f of fresh.slice(i)) later.push({ path: f.path, fresh: true, at: size });
+  return { diff: parts.join(''), later };
+}
+
+/**
+ * Some of the changed files, each as such a diff – those gitChanges only named. `diff` is empty when there is no such
+ * change (any more): of the folder nothing is read but what git knows, or lists as new. `upTo` much at once.
+ */
+export async function gitFilesDiff(root: string, files: OneFile[]): Promise<Array<{ path: string; diff: string }>> {
+  const { files: all, base, top } = await changed(root);
+  const [fresh, tracked] = [true, false].map((is) => new Set(all.filter((f) => f.untracked === is).map((f) => f.path)));
+  return upTo(files, async (f) => {
+    // (it can have been staged since it was named, or taken back)
+    if (fresh.has(f.path) && (f.fresh || !tracked.has(f.path))) return { path: f.path, diff: (await newFileDiff(top, f.path)) ?? notShown(f.path, `the file has more than ${MB(ONE_FILE)}`) };
+    return f.fresh && !tracked.has(f.path) ? { path: f.path, diff: '' } : ofFile(root, f, ['diff', ...base]);
+  });
+}
+
+/** A new file as git shows it (all lines added) – read directly; a binary one is only named. Not read when it has more than `max`. */
+async function newFileDiff(top: string, path: string, max = ONE_FILE): Promise<string | undefined> {
+  // (git names a new folder only when it is one of its own)
+  if (path.endsWith('/')) return notShown(path, 'it is a git repository of its own');
+  const at = join(top, path);
+  let buf: Buffer;
+  let link = false;
+  try {
+    const st = await lstat(at);
+    link = st.isSymbolicLink();
+    if (!st.isFile() && !link) return '';
+    if (st.size > max) return undefined;
+    // (of a link what it names, as git has it: what is there may be outside the project)
+    buf = link ? Buffer.from(await readlink(at)) : await readFile(at);
+  } catch (e) {
+    // (gone since git listed it, or it cannot be opened: another program has it)
+    if (!absent(at)) return notShown(path, `it could not be read (${errorMessage(e)})`);
+    return path.includes('\ufffd') ? notShown(path, 'its name is not UTF-8') : '';
+  }
+  const name = named('b', path);
+  const head = `diff --git ${named('a', path)} ${name}\nnew file mode ${link ? '120000' : '100644'}\n`;
+  if (buf.subarray(0, 8000).includes(0)) return `${head}Binary files /dev/null and ${name} differ\n`;
   const text = buf.toString('utf8');
   if (!text.length) return head;
   const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
-  return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
+  return `${head}--- /dev/null\n+++ ${name}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
 }
 
 /** A model's answer as a commit message: no thinking, fences, quotes or "Commit message:" in front. */

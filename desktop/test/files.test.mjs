@@ -1097,6 +1097,19 @@ test('another screen chosen in the moment the sent session, or the question, has
     assert.equal(await w.evaluate(() => location.hash), to, from.name);
     await w.evaluate(() => window.dispatchEvent(new window.Event('hashchange')));
   }
+  // … and in the moment a question goes: the empty Ask does not come over what was chosen
+  const asked = async () => (await call('ask.list')).threads.filter((q) => q.title.startsWith('Gone at once'));
+  const [q] = await asked();
+  await go(`#/ask/${q.id}`);
+  await w.getByRole('button', { name: 'Delete', exact: true }).click();
+  const release = await hold('ask.remove');
+  await w.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await until(() => app.evaluate(() => globalThis.kHeld.count), 'the question on its way out');
+  await go('#/jira');
+  await release();
+  await until(async () => !(await asked()).length, 'the question is gone');
+  await moment();
+  assert.equal(await w.evaluate(() => location.hash), '#/jira');
 });
 
 const configFile = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
