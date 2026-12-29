@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.6
 
 - **The window of a diff is made larger or smaller by any of its edges and corners**, and the edge stays under the pointer. Only its lower right corner could be dragged, and it moved half as far as the pointer. The list of files on its left gets wider or narrower, too: drag the line beside it. Both are there the next time; a double click on an edge, or on that line, gives the usual size back.
 - **A file chosen in that window shows its lines from their start.** Where another file had been scrolled sideways, one with shorter lines came up empty.
