@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { IssueChoice } from '../../src/integrations/jira-worker.js';
 import { gitHttpServer } from '../git-http-server.js';
+import { HOLDS, pausedQueue } from '../helpers.js';
 import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, restartApp, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
@@ -119,12 +120,12 @@ describe('Jira: a work that an earlier version took from its description keeps i
     await list(true);
     assert.deepEqual(state().choices!['ABC-311']!.source, { kind: 'git', repo: 'https://gitlab.local/team/fourth.git', target: 'next' });
     assert.deepEqual(state().choices!['ABC-316'], mine);
-    await svc.call('jira.queue.pause', { paused: true });
+    pausedQueue(home);
     await svc.call('jira.queue.add', { key: 'ABC-311', source: where() });
+    await svc.call('jira.queue.remove', { key: HOLDS });
     assert.deepEqual([state().choices!['ABC-311']!.source, state().choices!['ABC-311']!.said], [where(), undefined]);
     assert.equal(((await view('ABC-311')) as unknown as { row: { queued?: number } }).row.queued, 1, 'its own page says that it is in the queue');
     await svc.call('jira.queue.remove', { key: 'ABC-311' });
-    await svc.call('jira.queue.pause', { paused: false });
   });
 
   it('an address the person typed: only their own server is asked for its branches – what Kurultay signs in with there is not sent to another', async () => {

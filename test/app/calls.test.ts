@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { desktopAgentKit, type DesktopAgentKit } from '../desktop-agent.js';
+import { HOLDS, pausedQueue } from '../helpers.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 
 /**
@@ -266,9 +267,13 @@ describe('the queue: order, pause, history', () => {
   const keys = (q: Q) => q.items.map((i) => i.key);
 
   it('paused: issues wait in the order they were added; Move up / down (jira.queue.move) swap with the next one, not past the ends; Remove takes one off; an issue twice is once', async () => {
+    // (with nothing in it there is nothing to pause)
     let q = (await svc.call('jira.queue.pause', { paused: true })) as Q;
-    assert.equal(q.paused, true);
+    assert.equal(q.paused, false);
+    pausedQueue(kit.home);
     for (const k of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-2']) q = (await svc.call('jira.queue.add', { key: k, source: { kind: 'git', repo: 'https://gitlab.local/team/app.git', target: 'main' } })) as Q;
+    q = (await svc.call('jira.queue.remove', { key: HOLDS })) as Q;
+    assert.equal(q.paused, true);
     assert.deepEqual(keys(q), ['ABC-1', 'ABC-2', 'ABC-3'], 'ABC-2 once');
     assert.deepEqual(q.items.map((i) => [i.position, i.state]), [[1, 'paused'], [2, 'paused'], [3, 'paused']]);
     q = (await svc.call('jira.queue.move', { key: 'ABC-3', by: -1 })) as Q;

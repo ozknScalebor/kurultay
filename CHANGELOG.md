@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A queue with nothing left in it is not paused any more.** *Stop* on its running review or issue pauses the queue. With the last one taken off, or done, it stayed paused: *Go on* could be pressed with nothing to go on with, and the next issue or review you added did not start until you pressed it. What you add to an empty queue starts by itself now, also when an earlier version left it paused.
+- *Pause* and *Clear* on the *Queue* page could be pressed with nothing to pause or to clear, right after they had been pressed.
 - **What an agent may do is told by the step itself, not by its words.** A command could look like one of Kurultay's own tools and then ran without a question, in a Jira work, too. Commands that are put together on the way (piped into a shell, kept in a variable, run for each file that is found) are looked at as they will run. A file is judged by the place its path leads to, not by how the path begins.
 - **A project cannot take the second agent out of Kurultay's hands.** The project's own files could name another model server, another key or another proxy for it, and start programs with a sub-agent that nobody was asked about. A project whose `.env` has an `OPENAI_API_KEY` of its own did not work with it at all: every message ended with *Unknown key*.
 

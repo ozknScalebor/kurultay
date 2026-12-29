@@ -497,6 +497,15 @@ const sideTab = async (name) => {
   await tab.waitFor({ timeout: 60_000 });
   if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
 };
+/**
+ * The queue waits, so nothing put in it starts while a test looks at it: paused, with an issue in it (HOLD-1 – one with
+ * nothing in it is not paused). letQueueGo takes that off again.
+ */
+function holdQueue(history = []) {
+  writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [{ key: 'HOLD-1', title: 'Holds the queue', added: new Date().toISOString() }], history }));
+}
+const letQueueGo = () => w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'HOLD-1' }));
+
 /** A new session in a project: Projects, the project, its + (a session's own screen shows the work list, not the projects). */
 async function newSessionIn(root) {
   const name = root.split(/[\\/]/).pop();
@@ -3320,12 +3329,11 @@ test('every screen renders in both themes without a script error, its status dot
   assert.deepEqual(errors, []);
 });
 
-test('the queue: issues are put in it from Jira, shown in order, and taken off', async () => {
-  // paused, so nothing starts while the test looks at it
-  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+test('the queue: issues are put in it from Jira, shown in order, and taken off; with nothing left in it there is nothing to go on with, and nothing to pause', async () => {
   await go('#/queue');
   await w.getByRole('heading', { name: 'Queue' }).waitFor();
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
+  holdQueue([{ key: 'ABC-7', title: 'Implement clamp', status: 'no-change', at: new Date().toISOString() }]);
   await go('#/jira');
   // its window opens for every issue, also for one that has a place: that one is chosen already. Auto only
   await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
@@ -3336,7 +3344,7 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await shot('32-queue-window');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   await dlg.waitFor({ state: 'detached' });
-  assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, [], 'cancelled: not in the queue');
+  assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items.map((i) => i.key), ['HOLD-1'], 'cancelled: not in the queue');
   await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg.getByLabel('First note').fill('A note for the queue');
@@ -3350,11 +3358,11 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await w.getByRole('button', { name: 'Add ABC-11 to the queue' }).click();
   await toast(/ABC-11 is worked on with you \(Manual\)/);
   assert.equal(await w.getByRole('dialog', { name: 'Queue ABC-11' }).count(), 0);
-  assert.match(await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).textContent(), /Queued #1/);
+  assert.match(await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).textContent(), /Queued #2/);
   // the issue's own page says it, too, and takes it off
   await go('#/jira/ABC-9');
   const here = w.locator('main').getByRole('button', { name: 'Remove ABC-9 from the queue' });
-  assert.match(await here.textContent(), /Queued #1/);
+  assert.match(await here.textContent(), /Queued #2/);
   await here.click();
   await w.locator('main').getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
@@ -3364,12 +3372,27 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   const row = w.locator('.qrow', { hasText: 'ABC-9' });
   await row.waitFor();
   assert.match(await row.locator('.pill').textContent(), /Paused/);
-  assert.match(await w.locator('.toolbar b').first().textContent(), /1 issue in the queue · paused/);
-  await w.getByRole('button', { name: 'Go on' }).waitFor();
+  const count = w.locator('.toolbar b').first();
+  assert.equal(await count.textContent(), '2 issues in the queue · paused');
+  await w.getByRole('button', { name: 'Go on', exact: true }).waitFor();
   await shot('32-queue');
   await row.getByRole('button', { name: 'Remove ABC-9 from the queue' }).click();
+  await row.waitFor({ state: 'detached' });
+  assert.equal(await count.textContent(), '1 issue in the queue · paused');
+  assert.equal(await w.getByRole('button', { name: 'Go on', exact: true }).isDisabled(), false);
+  // the last one: Go on stayed there, and what was added next waited for it
+  await w.getByRole('button', { name: 'Remove HOLD-1 from the queue' }).click();
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
-  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+  await w.locator('main').getByRole('button', { name: 'Pause', exact: true, disabled: true }).waitFor({ timeout: 5000 });
+  assert.equal(await count.textContent(), '0 issues in the queue');
+  assert.equal(await w.getByRole('button', { name: 'Go on', exact: true }).count(), 0);
+  await shot('32-queue-empty');
+  // a button that closes by its own press stays closed: it was open again once the press was done
+  const clear = w.locator('main').getByRole('button', { name: 'Clear', exact: true });
+  await clear.click();
+  await w.locator('.qlist .empty', { hasText: 'No issue done from the queue yet' }).waitFor();
+  await w.waitForTimeout(300);
+  assert.equal(await clear.isDisabled(), true);
   assert.deepEqual(errors, []);
 });
 
@@ -3448,7 +3471,7 @@ test('the window of Queue: what was chosen before can be taken while the server\
     const s = JSON.parse(was);
     s.choices['ABC-9'] = { source: { kind: 'git', repo: url, target: 'release' }, mode: 'auto', at: new Date().toISOString() };
     writeFileSync(st, JSON.stringify(s));
-    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+    holdQueue();
     await go('#/jira');
     await hold('jira.repos');
     await add.click();
@@ -3503,7 +3526,7 @@ test('the window of Queue: what was chosen before can be taken while the server\
   } finally {
     await release();
     writeFileSync(st, was);
-    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+    await letQueueGo();
   }
   assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, []);
   assert.deepEqual(errors, []);
@@ -4105,16 +4128,17 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   // in the queue: its place on the button, no review by hand beside it; stopped from the queue's screen, the queue waits
   slowReview = 'hold';
   reviewHeld = new Promise((r) => (letGo = r));
-  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+  holdQueue();
   await w.getByRole('button', { name: 'Add to queue' }).click();
   await toast(/In the queue/);
-  const queued = w.getByRole('button', { name: /Queued #1/ });
+  const queued = w.getByRole('button', { name: /Queued #2/ });
   await queued.waitFor();
   assert.equal(await w.getByRole('button', { name: 'Review again' }).isDisabled(), true);
   await queued.click();
   await toast(/The review is off the queue/);
   await w.getByRole('button', { name: 'Add to queue' }).click();
-  await w.getByRole('button', { name: /Queued #1/ }).waitFor();
+  await queued.waitFor();
+  await letQueueGo();
   await go('#/queue');
   const row = w.locator('.qlist .qrow', { hasText: 'team/app!4' }).first();
   await row.waitFor();
@@ -4129,7 +4153,7 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   assert.equal(mrPosts.length, posts, 'a stopped review of the queue sends nothing');
   await row.getByRole('button', { name: 'Remove team/app!4 from the queue' }).click();
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
-  await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+  await w.locator('main').getByRole('button', { name: 'Pause', exact: true, disabled: true }).waitFor({ timeout: 5000 });
   await w.evaluate(() => window.kurultay.call('reviews.discard', { id: '7!4' }));
 
   // new commits on a merge request Kurultay reviewed: its own group, and its comments are of an earlier commit
@@ -4441,8 +4465,9 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
   slowReview = 'hold';
   try {
     // a Jira issue in the queue (paused, so it stays there), a merge request and a project being reviewed – Review was not opened for it
-    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+    holdQueue();
     await w.evaluate(() => window.kurultay.call('jira.queue.add', { key: 'ABC-9' })); // (at the place it has)
+    await letQueueGo();
     await w.evaluate(() => window.kurultay.call('reviews.start', { id: '7!4' }));
     await w.evaluate((p) => window.kurultay.call('local.start', { root: p }), lp);
     // and a session that waits for an answer
@@ -4536,7 +4561,6 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
     endLocal();
     localHeld = Promise.resolve();
     await w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'ABC-9' })).catch(() => undefined);
-    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
     await w.evaluate(() => window.kurultay.call('reviews.discard', { id: '7!4' })).catch(() => undefined);
   }
   assert.deepEqual(errors, []);
@@ -7036,7 +7060,8 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await core('reviews.queue', { id: '7!33', label: 'team/app!33', title: 'Many 33' });
     await until(() => posted(33).length > 1, 'its comments');
     await press(w.locator('.qrow.live').getByRole('button', { name: 'Stop' }), (n) => until(() => n.evaluate((b) => !b.isConnected), 'the list drawn anew'));
-    await until(async () => (await core('jira.queue')).paused, 'the queue waits');
+    // (it waits – until that review, its last one, has ended with what was sent)
+    await until(async () => { const q = await core('jira.queue'); return q.paused || !q.items.length; }, 'the queue waits');
     await until(async () => !(await core('reviews.get', { id: '7!33' })).publishing, 'the end');
     assert.ok(posted(33).length < N, `${posted(33).length} sent`);
     serverHeld = undefined;
