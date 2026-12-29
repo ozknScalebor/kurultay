@@ -901,9 +901,9 @@ function workRow(x) {
 }
 
 /**
- * A diff's window: its text larger or smaller (A− / A+, kept in settings.json for the next start) and its size
- * by dragging its lower right corner (kept too). The text size is a variable of the page, so every diff
- * window – and the one already open – follows it.
+ * A diff's window: its text larger or smaller (A− / A+) and its size, by dragging any of its edges and corners – both
+ * kept in settings.json for the next start. The text size is a variable of the page, so every diff window – and the
+ * one already open – follows it.
  */
 const DIFF_TEXT = { min: 10, max: 24, base: 13 };
 function setDiffText(px, save = true) {
@@ -923,32 +923,71 @@ function diffZoom() {
     h('button', { class: 'linkbtn mono', type: 'button', 'data-diff-text': '', title: 'The text size – click for the usual one', 'aria-label': 'Usual text size', onclick: () => setDiffText(DIFF_TEXT.base) }, `${now()}px`),
     btn('+', 'A+', 'Larger text'));
 }
-function diffSized(box) {
-  const b = S.info?.diffBox;
-  if (b) {
-    // never under the system's buttons at the top (the room they take is --tbh)
-    box.style.width = `min(${b.w}px, calc(100vw - 16px))`;
-    box.style.height = `min(${b.h}px, calc(100vh - 16px - var(--tbh)))`;
-  }
-  // its size, once it was changed by hand (dragged), for the next diff window and the next start
-  let first = true;
-  let timer;
-  new window.ResizeObserver(() => {
-    if (first) return void (first = false);
-    if (!box.isConnected || !box.dataset.dragged) return;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      const r = box.getBoundingClientRect();
-      const diffBox = { w: Math.round(r.width), h: Math.round(r.height) };
-      if (S.info) S.info.diffBox = diffBox;
-      void call('settings.save', { ui: { diffBox } }).catch(() => undefined);
-    }, 400);
-  }).observe(box);
-  // a drag of the corner (the browser's resize handle): only then is a new size kept – not a smaller window
-  box.addEventListener('pointerdown', (e) => {
-    const r = box.getBoundingClientRect();
-    if (e.clientX > r.right - 24 && e.clientY > r.bottom - 24) box.dataset.dragged = '1';
+/**
+ * `el` is dragged: `start` is called at the press and gives what a move does (how far the pointer is from the press –
+ * also when it has left the window), `end` once the button is let go. A press that moves nothing is no drag.
+ */
+function dragged(el, start, end) {
+  // (what has the focus keeps it, and no text is selected on the way)
+  el.addEventListener('mousedown', (e) => e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const move = start();
+    let moved = false;
+    const on = (m) => {
+      const [dx, dy] = [m.clientX - e.clientX, m.clientY - e.clientY];
+      moved ||= !!(dx || dy);
+      if (moved) move(dx, dy);
+    };
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('on');
+    el.addEventListener('pointermove', on);
+    el.addEventListener('lostpointercapture', () => {
+      el.removeEventListener('pointermove', on);
+      el.classList.remove('on');
+      if (moved) end();
+    }, { once: true });
   });
+}
+/** The diff window takes the size it was last given; each of its edges and corners changes it, a double click on one gives it its usual size again. */
+function diffSized(box) {
+  // (never larger than the app's window, nor under the system's buttons at the top: .diffview has the limits)
+  const size = (b) => {
+    box.style.width = b ? `${b.w}px` : '';
+    box.style.height = b ? `${b.h}px` : '';
+  };
+  const keep = (b) => {
+    if (S.info) S.info.diffBox = b;
+    void call('settings.save', { ui: { diffBox: b ?? null } }).catch((e) => toast(e.message, true));
+  };
+  size(S.info?.diffBox);
+  for (const at of ['n', 'e', 's', 'w', 'ne', 'se', 'sw', 'nw']) {
+    // the window stands in the middle: the edge across moves as far the other way, so the size changes twice as much
+    const x = at.includes('e') ? 2 : at.includes('w') ? -2 : 0;
+    const y = at.includes('s') ? 2 : at.includes('n') ? -2 : 0;
+    const edge = h('div', { class: `dvedge ${at}`, 'data-edge': at, title: 'Drag to resize – double-click for the usual size', ondblclick: () => { size(); keep(); } });
+    dragged(edge, () => {
+      const { width, height } = box.getBoundingClientRect();
+      return (dx, dy) => size({ w: Math.max(0, width + x * dx), h: Math.max(0, height + y * dy) });
+    }, () => {
+      const { width, height } = box.getBoundingClientRect();
+      keep({ w: Math.round(width), h: Math.round(height) });
+    });
+    box.append(edge);
+  }
+}
+/** The border between the list of files and the changes of a diff window: dragged, the list gets wider or narrower (kept in this browser, as its folding is) */
+function diffNavGrip(nav) {
+  const KEY = 'kurultay.diffNavWidth';
+  const width = (px) => { nav.style.flexBasis = px ? `${px}px` : ''; };
+  const keep = (px) => { try { window.localStorage.setItem(KEY, px ? String(px) : ''); } catch { /* per viewer only */ } };
+  try { width(Number(window.localStorage.getItem(KEY)) || 0); } catch { /* per viewer only */ }
+  const grip = h('div', { class: 'dvgrip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Width of the list of files', title: 'Drag to make the list wider or narrower – double-click for its usual width', ondblclick: () => { width(0); keep(0); } });
+  dragged(grip, () => {
+    const was = nav.offsetWidth;
+    return (dx) => width(Math.max(1, was + dx));
+  }, () => keep(nav.offsetWidth));
+  return grip;
 }
 
 /**
@@ -3098,6 +3137,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     const body = h('div', { class: 'dvfiles' });
     const nav = h('nav', { 'aria-label': 'Files' });
     const foot = h('footer');
+    /** a file from its first line on, and from the start of its lines: where another file was scrolled to sideways, a shorter one shows nothing */
+    const showFile = (path) => {
+      [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === path)?.scrollIntoView({ block: 'start' });
+      body.scrollLeft = 0;
+    };
     const save = (c, text) => act(null, async () => {
       const r = await call('sessions.diffComment', { id, path: c.path, line: c.line, side: c.side, code: c.code, text });
       comments = r.comments;
@@ -3138,7 +3182,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         const k = comments.filter((c) => c.path === f.path).length;
         const add = f.lines.filter((l) => l.kind === 'add').length;
         const del = f.lines.filter((l) => l.kind === 'del').length;
-        return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
+        return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => showFile(f.path) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
       }));
       const { scrollTop: top, scrollLeft: left } = body;
       set(body, h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
@@ -3161,7 +3205,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     // the list of files on the left: folded away and back (kept for the next window, in this browser)
     const withNav = files.length > 1 || !!given?.files;
-    const dvbody = h('div', { class: 'dvbody' }, withNav ? nav : null, body);
+    const dvbody = h('div', { class: 'dvbody' }, withNav ? [nav, diffNavGrip(nav)] : null, body);
     let navShut = false;
     try {
       navShut = window.localStorage.getItem('kurultay.diffNav') === 'shut';
@@ -3183,7 +3227,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     paint();
     document.addEventListener('keydown', esc, true);
     document.body.append(back);
-    if (focus) [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === focus)?.scrollIntoView({ block: 'start' });
+    if (focus) showFile(focus);
   }
 
   /** Every changed file of the Git panel against the last commit, in a window – at one file when it was clicked. */
@@ -5770,7 +5814,8 @@ function askScreen(id) {
   const del = id ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
     if (!(await ask('Delete the question?', h('p', {}, 'The question and its answers are deleted.'), { ok: 'Delete', danger: true }))) return;
     await call('ask.remove', { id });
-    location.hash = '#/ask';
+    // (not when the person went to another screen meanwhile)
+    if (here()) location.hash = '#/ask';
   }) }, 'Delete') : null;
   const el = h('main', { class: 'screen' },
     h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'muted', style: 'font-size:12px' }, 'no project · nothing is read or changed'), del),

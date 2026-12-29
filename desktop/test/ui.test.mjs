@@ -1308,16 +1308,15 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await dvw.getByRole('button', { name: 'Usual text size' }).click();
   assert.equal(await lineSize(), '13px');
   await dvw.getByRole('button', { name: 'Larger text' }).click();
-  // its corner dragged: a smaller window, kept
+  // its corner dragged: a smaller window, kept (its other edges: the test of the diff window's size)
   const win = dvw;
   const r0 = await win.boundingBox();
-  assert.equal(await win.evaluate((e) => window.getComputedStyle(e).resize), 'both');
   await w.mouse.move(r0.x + r0.width - 4, r0.y + r0.height - 4);
   await w.mouse.down();
   await w.mouse.move(r0.x + r0.width - 204, r0.y + r0.height - 104, { steps: 5 });
   await w.mouse.up();
   const r1 = await win.boundingBox();
-  assert.ok(r1.width < r0.width - 100 && r1.height < r0.height - 50, `${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
+  assert.ok(Math.abs(r1.x + r1.width - (r0.x + r0.width - 200)) <= 1 && Math.abs(r1.y + r1.height - (r0.y + r0.height - 100)) <= 1, `the corner goes where the pointer goes: ${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
   for (let i = 0; i < 50 && !uiOf().diffBox; i++) await w.waitForTimeout(100);
   assert.deepEqual(uiOf().diffBox, { w: Math.round(r1.width), h: Math.round(r1.height) });
   await w.getByRole('button', { name: 'Close' }).click();
@@ -1632,7 +1631,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await fileWin.getByRole('button', { name: 'The list of files' }).click();
   assert.equal(await fileWin.locator('nav').isVisible(), true);
   await fileWin.getByRole('button', { name: 'Larger text' }).waitFor();
-  assert.equal(await fileWin.evaluate((e) => window.getComputedStyle(e).resize), 'both');
+  assert.equal(await fileWin.locator('.dvedge').count(), 8);
   await fileWin.getByRole('button', { name: 'Close' }).click();
   await fileWin.waitFor({ state: 'detached' });
   assert.equal(await gp.getByLabel('Stage src/app.js').isChecked(), false, 'not staged by the click');
@@ -5789,13 +5788,13 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
   const own = tmp('k-ui-wide-home-');
   const long = `export const LONG = '${'abcdefghi '.repeat(60)}END';`;
   const many = Array.from({ length: 120 }, (_, i) => `export const v${i} = ${i};`);
-  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n' });
+  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n', 'src/z-short.js': 'const z = 1;\n' });
   git(proj, 'init', '-q', '-b', 'main');
   git(proj, 'config', 'user.name', 'Dev');
   git(proj, 'config', 'user.email', 'dev@example.com');
   git(proj, 'add', '-A');
   git(proj, 'commit', '-qm', 'feat: the app');
-  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n` });
+  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n`, 'src/z-short.js': `const z = 2;\n${'z();\n'.repeat(60)}` });
   const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
   write(own, {
     'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
@@ -5837,6 +5836,17 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
     const rights = await files.locator('.dvl.add').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
     assert.equal(rights.length, 1);
     if (shots) await w.screenshot({ path: join(shots, '36-diff-scrolled.png') });
+    // another file chosen on the left now: its lines from their start on (they are short – it was an empty green box)
+    await w.locator('.diffview nav button[data-nav="src/z-short.js"]').click();
+    const short = await files.evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const file = e.querySelector('.dvfile[data-file="src/z-short.js"]');
+      const r = document.createRange();
+      r.selectNodeContents(file.querySelector('.dvl.add .code'));
+      const text = r.getBoundingClientRect();
+      return { at: e.scrollLeft, text: text.left >= b.left && text.right <= b.right && text.top >= b.top && text.bottom <= b.bottom, name: Math.abs(file.getBoundingClientRect().top - b.top) <= 1 };
+    });
+    assert.deepEqual(short, { at: 0, text: true, name: true });
     await w.keyboard.press('Escape');
     // the local review: its scrollbar is in view though the end of the file is not, and moves the diff
     await w.evaluate((p) => { location.hash = `#/review/local/${encodeURIComponent(p)}`; }, proj);
@@ -5855,6 +5865,132 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
     await box.locator('.dl.add', { hasText: 'LONG' }).hover();
     await w.mouse.wheel(-9000, 0);
     await w.waitForFunction(() => document.querySelector('.dscroll').scrollLeft === 0);
+  } finally {
+    await second.close();
+  }
+});
+
+test('the diff window is as large as one makes it: any edge or corner is dragged and goes with the pointer, the list of files too; both are kept, a double click gives the usual size', async () => {
+  const own = tmp('k-ui-size-home-');
+  const names = Array.from({ length: 30 }, (_, i) => `src/a-file-with-quite-a-long-name-${i}.js`);
+  const proj = write(tmp('k-ui-size-'), { 'README.md': '# P\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  write(proj, Object.fromEntries(names.map((n, i) => [n, `export const v = ${i};\n`.repeat(20)])));
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/size-1.json': JSON.stringify({ id: 'size-1', project: proj, title: 'Sizes', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+  });
+  // (before the first save there is no file, and one that is written just now may not open)
+  const kept = () => { try { return JSON.parse(readFileSync(join(own, 'settings.json'), 'utf8')).ui?.diffBox; } catch (e) { return e.message; } };
+  const keeps = async (is, why) => {
+    for (let i = 0; i < 100 && !is(kept()); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(is(kept()), `${why}: ${JSON.stringify(kept())}`);
+  };
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/size-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const win = w.getByRole('dialog', { name: /^Changes/ });
+    const open = async () => {
+      await w.getByRole('button', { name: 'Open the changes in a window' }).click();
+      await win.locator('.dvfile').first().waitFor();
+    };
+    const box = async () => { const b = await win.boundingBox(); return { w: Math.round(b.width), h: Math.round(b.height) }; };
+    const near = (a, b) => Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+    /** the pointer takes hold of something in its middle, and lets go `dx`, `dy` further; how far it is from there then */
+    const drag = async (what, dx, dy) => {
+      const mid = async () => { const b = await what.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+      const [x, y] = await mid();
+      await w.mouse.move(x, y);
+      await w.mouse.down();
+      await w.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
+      await w.mouse.move(x + dx, y + dy, { steps: 3 });
+      await w.mouse.up();
+      const [x2, y2] = await mid();
+      return [x2 - x - dx, y2 - y - dy];
+    };
+    await open();
+    const usual = await box();
+    // each edge changes one measure, each corner both – and stays under the pointer
+    let now = usual;
+    for (const [edge, dx, dy, to] of [['e', -90, 0, [-180, 0]], ['w', 40, 0, [-80, 0]], ['s', 0, -60, [0, -120]], ['n', 0, 30, [0, -60]], ['se', 30, 20, [60, 40]], ['nw', 25, 15, [-50, -30]], ['ne', 20, -10, [40, 20]], ['sw', -35, 25, [70, 50]]]) {
+      const off = await drag(win.locator(`[data-edge="${edge}"]`), dx, dy);
+      assert.ok(Math.abs(off[0]) <= 1 && Math.abs(off[1]) <= 1, `${edge} is under the pointer (${off})`);
+      const next = await box();
+      assert.ok(near(next, { w: now.w + to[0], h: now.h + to[1] }), `${edge}: ${JSON.stringify(now)} → ${JSON.stringify(next)}`);
+      now = next;
+    }
+    // let go over what is behind the window (a click there closes it): it is still open
+    const top = (await win.boundingBox()).y;
+    const right = await win.locator('[data-edge="e"]').boundingBox();
+    await drag(win.locator('[data-edge="e"]'), 20, top / 2 - (right.y + right.height / 2));
+    assert.equal(await win.count(), 1, 'letting go beside it does not close it');
+    now = { w: now.w + 40, h: now.h };
+    assert.ok(near(await box(), now));
+    await keeps((b) => b && near(b, now), 'the size is kept');
+    // a press that moves nothing changes nothing; the scrollbar beside the right edge is a scrollbar
+    await win.locator('[data-edge="e"]').click();
+    assert.ok(near(await box(), now));
+    const files = win.locator('.dvfiles');
+    const fb = await files.boundingBox();
+    await w.mouse.move(fb.x + fb.width - 5, fb.y + 25);
+    await w.mouse.down();
+    await w.mouse.move(fb.x + fb.width - 5, fb.y + 200, { steps: 4 });
+    await w.mouse.up();
+    assert.ok(await files.evaluate((e) => e.scrollTop > 0), 'the scrollbar scrolls');
+    assert.ok(near(await box(), now));
+    // the list of files: wider, the names in one line; never so wide or narrow that one of the two is gone
+    const list = win.locator('nav');
+    const width = async () => Math.round((await list.boundingBox()).width);
+    const grip = win.getByRole('separator', { name: 'Width of the list of files' });
+    assert.equal(await width(), 230);
+    await drag(grip, 170, 0);
+    assert.equal(await width(), 400);
+    if (shots) await w.screenshot({ path: join(shots, '36c-diff-size.png') });
+    // closed and opened again: both as they were left
+    await w.keyboard.press('Escape');
+    await win.waitFor({ state: 'detached' });
+    await open();
+    assert.ok(near(await box(), now), 'opened again: the same size');
+    assert.equal(await width(), 400);
+    // folded, the list has no border to drag
+    await win.getByRole('button', { name: 'The list of files' }).click();
+    assert.equal(await grip.isVisible(), false);
+    await win.getByRole('button', { name: 'The list of files' }).click();
+    await drag(grip, 3000, 0);
+    assert.ok((await files.boundingBox()).width >= 235, 'the changes are still seen');
+    await drag(grip, -3000, 0);
+    assert.equal(await width(), 120);
+    // let go far outside of it: it is as small, or as large, as it goes
+    await drag(win.locator('[data-edge="nw"]'), 3000, 3000);
+    assert.deepEqual(await box(), { w: 480, h: 320 });
+    await drag(win.locator('[data-edge="se"]'), 3000, 3000);
+    const large = await box();
+    assert.ok(large.w === 1440 - 16 && large.h > usual.h, JSON.stringify(large));
+    // a smaller app window: it goes along, all of it in sight
+    await w.setViewportSize({ width: 1100, height: 700 });
+    const small = await win.boundingBox();
+    assert.ok(small.x >= 0 && small.y >= 0 && small.x + small.width <= 1100 && small.y + small.height <= 700, JSON.stringify(small));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    // a double click: the usual size, also the next time
+    await grip.dblclick();
+    assert.equal(await width(), 230);
+    await win.locator('[data-edge="s"]').dblclick();
+    assert.ok(near(await box(), usual));
+    await keeps((b) => b === undefined, 'no size of its own is kept');
+    await w.keyboard.press('Escape');
+    await win.waitFor({ state: 'detached' });
+    await open();
+    assert.ok(near(await box(), usual));
+    assert.equal(await width(), 230);
   } finally {
     await second.close();
   }

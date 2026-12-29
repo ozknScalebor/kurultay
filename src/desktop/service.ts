@@ -7007,7 +7007,8 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
   if (u.sendKey === 'enter' || u.sendKey === 'ctrl-enter') out.sendKey = u.sendKey;
   if (typeof u.modelInfo === 'boolean') out.modelInfo = u.modelInfo;
   if (typeof u.diffText === 'number') out.diffText = u.diffText;
-  if (u.diffBox && typeof u.diffBox === 'object') out.diffBox = u.diffBox as UiPrefs['diffBox'];
+  // (null: the usual size again)
+  if (typeof u.diffBox === 'object') out.diffBox = u.diffBox as UiPrefs['diffBox'];
   return Object.keys(out).length ? out : undefined;
 }
 

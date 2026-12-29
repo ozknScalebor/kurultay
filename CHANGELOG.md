@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The window of a diff is made larger or smaller by any of its edges and corners**, and the edge stays under the pointer. Only its lower right corner could be dragged, and it moved half as far as the pointer. The list of files on its left gets wider or narrower, too: drag the line beside it. Both are there the next time; a double click on an edge, or on that line, gives the usual size back.
+- **A file chosen in that window shows its lines from their start.** Where another file had been scrolled sideways, one with shorter lines came up empty.
+- Another screen chosen right after a question in *Ask* was deleted stays; the empty *Ask* came over it.
+
 ## v0.6.5
 
 - **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. After 30 look-ups for a message the agent is told to answer with what it has; when it searches on, its tools are taken away. What it had found is kept. The same for both agents, for a merge request and for a local review, and with a small window, too, where the conversation is shortened again and again.

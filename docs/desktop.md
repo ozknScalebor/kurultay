@@ -38,7 +38,7 @@ When the agent answers with a plan and changes nothing, the answer is shown as a
 
 ## Comments on lines of a change
 
-**View diff** shows the changes file by file with the numbers of their lines (a list of the files on the left when there are several). The **+** beside a line – a new one, or one the change removed – opens a comment on it; the comments stand under their lines (*Edit*, *Delete*) and are kept with the session. **Send N comments to the agent** hands them over as one message, with the file, the line and its code; while the agent works they become its next turn. **Clear comments** throws them away. Comments on changes that were discarded cannot be sent, and comments on older changes are dropped when newer ones come.
+**View diff** shows the changes file by file with the numbers of their lines (a list of the files on the left when there are several). Its window, and that of the Git panel's changes, is made larger or smaller by any of its edges and corners, and the list of files wider by the line beside it; both stay as you left them, a double click puts the usual size back. The **+** beside a line – a new one, or one the change removed – opens a comment on it; the comments stand under their lines (*Edit*, *Delete*) and are kept with the session. **Send N comments to the agent** hands them over as one message, with the file, the line and its code; while the agent works they become its next turn. **Clear comments** throws them away. Comments on changes that were discarded cannot be sent, and comments on older changes are dropped when newer ones come.
 
 ## The Git panel
 

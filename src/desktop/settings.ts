@@ -96,7 +96,7 @@ export interface UiPrefs {
   modelInfo?: boolean;
   /** the text size of a diff's window (px), its A− / A+ */
   diffText?: number;
-  /** the size of a diff's window (px), as it was last made by dragging its corner */
+  /** the size of a diff's window (px), as it was last made by dragging its edges and corners */
   diffBox?: { w: number; h: number };
 }
 
