@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A queue with nothing left in it is not paused any more.** *Stop* on its running review or issue pauses the queue. With the last one taken off, or done, it stayed paused: *Go on* could be pressed with nothing to go on with, and the next issue or review you added did not start until you pressed it. What you add to an empty queue starts by itself now, also when an earlier version left it paused.
+- *Pause* and *Clear* on the *Queue* page could be pressed with nothing to pause or to clear, right after they had been pressed.
+
 ## v0.6.5
 
 - **A review does not search for ever.** In a big project a model could search and open files on and on – over an hour for four changed files – and nothing ended it. After 30 look-ups for a message the agent is told to answer with what it has; when it searches on, its tools are taken away. What it had found is kept. The same for both agents, for a merge request and for a local review, and with a small window, too, where the conversation is shortened again and again.

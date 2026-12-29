@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
+import { CLAMP_PROJECT, emptyQueue, tmpProject } from '../helpers.js';
 import { TEST_AGENT } from '../desktop-agent.js';
 
 /**
@@ -386,7 +386,7 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.deepEqual([q.paused, q.items.map((i) => i.key), q.history.length], [false, ['ABC-9'], 0]);
     // only the start-up's own connection test asked Jira (one round of requests), not the work
     assert.ok(jiraHits - hitsBefore <= 6, `${jiraHits - hitsBefore} requests`);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
   });
 
   it('an agent that works is not cut off by a test: what is written is the next turn, and that turn waits for the test', async () => {
@@ -518,7 +518,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const again = service();
     const thread = (await again.call('ask.get', { id: askId })) as { running?: boolean; turns: Array<{ a?: string; error?: string }> };
     assert.deepEqual([thread.running, thread.turns[0].a, thread.turns[0].error], [false, undefined, 'Kurultay was closed']);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
     jiraHeld = undefined;
     workMs = 0;
     slowMs = 0;

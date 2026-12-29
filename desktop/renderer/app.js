@@ -340,16 +340,34 @@ window.addEventListener('unhandledrejection', (e) => {
   if (m) toast(m, true);
 });
 
+/** the buttons whose action runs, and whether their screen closed them meanwhile (setClosed) */
+const ACTING = new WeakMap();
+
 /** Run an action of a button: the button waits, an error is shown. */
 async function act(btn, fn) {
-  if (btn) btn.disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    ACTING.set(btn, false);
+  }
   try {
     return await fn();
   } catch (e) {
     toast(e.message || String(e), true);
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) {
+      btn.disabled = ACTING.get(btn) ?? false;
+      ACTING.delete(btn);
+    }
   }
+}
+
+/**
+ * Close a button that stays on its screen, or open it. One whose action runs waits for its end, and is then as the screen
+ * said: the action reads the screen again, and what that closed was open again right after.
+ */
+function setClosed(btn, closed) {
+  if (ACTING.has(btn)) ACTING.set(btn, closed);
+  else btn.disabled = closed;
 }
 
 /**
@@ -4378,7 +4396,7 @@ function queueScreen() {
     count.textContent = `${reviews ? `${data.items.length} in the queue – ${plural(data.items.length - reviews, 'issue')}, ${plural(reviews, 'review')}` : `${data.items.length} ${data.items.length === 1 ? 'issue' : 'issues'} in the queue`}${data.paused ? ' · paused' : ''}`;
     pause.textContent = data.paused ? 'Go on' : 'Pause';
     pause.className = `btn${data.paused ? ' soft' : ''}`;
-    pause.disabled = !data.items.length && !data.paused;
+    setClosed(pause, !data.items.length);
     const move = (k, by, label, dis) => h('button', { class: 'iconbtn', title: label, 'aria-label': `${label}: ${k}`, disabled: dis, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.move', { key: k, by }); await refresh(); }) }, icon(by < 0 ? 'up' : 'down'));
     set(list, data.items.length
       ? data.items.map((i, n) => h('div', { class: `qrow${i.state === 'running' ? ' live' : ''}`, role: 'listitem' },
@@ -4392,7 +4410,7 @@ function queueScreen() {
               h('button', { class: 'iconbtn', title: 'Take it off the queue', 'aria-label': `Remove ${i.key} from the queue`, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.remove', { key: i.key }); await refresh(); }) }, icon('x')),
             ])))
       : h('div', { class: 'empty' }, 'Nothing in the queue. ', h('a', { href: '#/jira' }, 'Jira issues'), ' – Queue on an issue puts it here.'));
-    clear.disabled = !data.history.length;
+    setClosed(clear, !data.history.length);
     set(hist, data.history.length
       ? data.history.map((x) => {
           const st = DONE_STATE[x.status] ?? [capital(x.status), x.review && x.status.startsWith('reviewed') ? 's-done' : 's-waiting'];
