@@ -140,6 +140,9 @@ describe('a session around its turns', () => {
     assert.deepEqual(await view().then((v) => [v.modelInfo, v.diffText]), [true, 15], 'nothing given: kept');
     const settings = JSON.parse(readFileSync(join(kit.home, 'settings.json'), 'utf8')) as { ui: Record<string, unknown> };
     assert.ok(settings.ui.diffBox, 'the diff window\'s size is kept');
+    await svc.call('settings.save', { ui: { diffBox: null } });
+    const later = JSON.parse(readFileSync(join(kit.home, 'settings.json'), 'utf8')) as { ui: Record<string, unknown> };
+    assert.deepEqual([later.ui.diffBox, later.ui.diffText], [undefined, 15], 'null: its usual size again, the rest stays');
     writeFileSync(join(kit.home, 'settings.json'), JSON.stringify(settings));
   });
 });

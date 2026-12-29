@@ -54,7 +54,7 @@ describe('the Git panel reads git\'s own output', () => {
 
   it('numstat: lines per file, a binary file, a rename', () => {
     const m = parseNumstat(['3\t1\tsrc/a.java', '-\t-\timg.png', '0\t0\t', 'old/x.c', 'new/x.c', ''].join('\0'));
-    assert.deepEqual([...m], [['src/a.java', { added: 3, removed: 1 }], ['img.png', { binary: true }], ['new/x.c', { added: 0, removed: 0 }]]);
+    assert.deepEqual([...m], [['src/a.java', { added: 3, removed: 1 }], ['img.png', { binary: true }], ['new/x.c', { added: 0, removed: 0, from: 'old/x.c' }]]);
   });
 
   it('a model\'s commit message: its thinking, fences, quotes and a label in front are taken off', () => {

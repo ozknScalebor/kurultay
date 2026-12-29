@@ -139,6 +139,22 @@ describe('a session while git is in the middle of something', () => {
     const after = (await svc.call('sessions.diff', { id })) as { diff: string; live?: boolean };
     assert.equal(after.live, undefined);
     assert.match(after.diff, /b\.txt/);
+
+    // the next turn: while it works, too, each turn's diff is its own – the first one's stays what it was
+    kit.script = ({ step }) => [write('a.txt', 'AA\n'), runCmd(nodeCmd("require('fs').writeFileSync('c.txt','c')")), say('done')][step];
+    await svc.call('sessions.send', { id, text: 'change a.txt again' });
+    const now = await until(async () => { const s = await kit.session(svc, id); return s.ask && s.turns.length === 2 ? s : undefined; }, 30_000, 'the command question of the second turn');
+    const of = async (turn?: string) => (await svc.call('sessions.diff', { id, turn })) as { diff: string; live?: boolean; turn?: string };
+    const [one, two] = now!.turns.map((t: { id: string }) => t.id);
+    assert.deepEqual(await of(one), { diff: after.diff, turn: one });
+    for (const d2 of [await of(two), await of()]) assert.deepEqual([d2.live, /^-A$/m.test(d2.diff), /^\+AA$/m.test(d2.diff), /b\.txt/.test(d2.diff)], [true, true, true, false]);
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    await ended(id, 2);
+    assert.deepEqual(await of(one), { diff: after.diff, turn: one });
+    const last = await of(two);
+    assert.deepEqual([last.turn, last.live, /c\.txt/.test(last.diff)], [two, undefined, true]);
+    assert.deepEqual(await of(), last);
+    assert.deepEqual(await of('none'), { diff: '' });
   });
 
   it('a file that cannot be written when Discard runs: the others go back, it is named, and the next Discard finishes', async () => {

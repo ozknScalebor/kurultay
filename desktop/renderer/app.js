@@ -919,9 +919,9 @@ function workRow(x) {
 }
 
 /**
- * A diff's window: its text larger or smaller (A− / A+, kept in settings.json for the next start) and its size
- * by dragging its lower right corner (kept too). The text size is a variable of the page, so every diff
- * window – and the one already open – follows it.
+ * A diff's window: its text larger or smaller (A− / A+) and its size, by dragging any of its edges and corners – both
+ * kept in settings.json for the next start. The text size is a variable of the page, so every diff window – and the
+ * one already open – follows it.
  */
 const DIFF_TEXT = { min: 10, max: 24, base: 13 };
 function setDiffText(px, save = true) {
@@ -941,32 +941,104 @@ function diffZoom() {
     h('button', { class: 'linkbtn mono', type: 'button', 'data-diff-text': '', title: 'The text size – click for the usual one', 'aria-label': 'Usual text size', onclick: () => setDiffText(DIFF_TEXT.base) }, `${now()}px`),
     btn('+', 'A+', 'Larger text'));
 }
-function diffSized(box) {
-  const b = S.info?.diffBox;
-  if (b) {
-    // never under the system's buttons at the top (the room they take is --tbh)
-    box.style.width = `min(${b.w}px, calc(100vw - 16px))`;
-    box.style.height = `min(${b.h}px, calc(100vh - 16px - var(--tbh)))`;
-  }
-  // its size, once it was changed by hand (dragged), for the next diff window and the next start
-  let first = true;
-  let timer;
-  new window.ResizeObserver(() => {
-    if (first) return void (first = false);
-    if (!box.isConnected || !box.dataset.dragged) return;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      const r = box.getBoundingClientRect();
-      const diffBox = { w: Math.round(r.width), h: Math.round(r.height) };
-      if (S.info) S.info.diffBox = diffBox;
-      void call('settings.save', { ui: { diffBox } }).catch(() => undefined);
-    }, 400);
-  }).observe(box);
-  // a drag of the corner (the browser's resize handle): only then is a new size kept – not a smaller window
-  box.addEventListener('pointerdown', (e) => {
-    const r = box.getBoundingClientRect();
-    if (e.clientX > r.right - 24 && e.clientY > r.bottom - 24) box.dataset.dragged = '1';
+/**
+ * `el` is dragged: `start` is called at the press and gives what a move does (how far the pointer is from the press –
+ * also when it has left the window), `end` once the button is let go. A press that moves nothing is no drag.
+ */
+function dragged(el, start, end) {
+  // (what has the focus keeps it, and no text is selected on the way)
+  el.addEventListener('mousedown', (e) => e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const move = start();
+    let moved = false;
+    const on = (m) => {
+      const [dx, dy] = [m.clientX - e.clientX, m.clientY - e.clientY];
+      moved ||= !!(dx || dy);
+      if (moved) move(dx, dy);
+    };
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('on');
+    el.addEventListener('pointermove', on);
+    el.addEventListener('lostpointercapture', () => {
+      el.removeEventListener('pointermove', on);
+      el.classList.remove('on');
+      if (moved) end();
+    }, { once: true });
   });
+}
+/** The diff window takes the size it was last given; each of its edges and corners changes it, a double click on one gives it its usual size again. */
+function diffSized(box) {
+  // (never larger than the app's window, nor under the system's buttons at the top: .diffview has the limits)
+  const size = (b) => {
+    box.style.width = b ? `${b.w}px` : '';
+    box.style.height = b ? `${b.h}px` : '';
+  };
+  const keep = (b) => {
+    if (S.info) S.info.diffBox = b;
+    void call('settings.save', { ui: { diffBox: b ?? null } }).catch((e) => toast(e.message, true));
+  };
+  size(S.info?.diffBox);
+  for (const at of ['n', 'e', 's', 'w', 'ne', 'se', 'sw', 'nw']) {
+    // the window stands in the middle: the edge across moves as far the other way, so the size changes twice as much
+    const x = at.includes('e') ? 2 : at.includes('w') ? -2 : 0;
+    const y = at.includes('s') ? 2 : at.includes('n') ? -2 : 0;
+    const edge = h('div', { class: `dvedge ${at}`, 'data-edge': at, title: 'Drag to resize – double-click for the usual size', ondblclick: () => { size(); keep(); } });
+    dragged(edge, () => {
+      const { width, height } = box.getBoundingClientRect();
+      return (dx, dy) => size({ w: Math.max(0, width + x * dx), h: Math.max(0, height + y * dy) });
+    }, () => {
+      const { width, height } = box.getBoundingClientRect();
+      keep({ w: Math.round(width), h: Math.round(height) });
+    });
+    box.append(edge);
+  }
+}
+/** The border between the list of files and the changes of a diff window: dragged, the list gets wider or narrower (kept in this browser, as its folding is) */
+function diffNavGrip(nav) {
+  const KEY = 'kurultay.diffNavWidth';
+  const width = (px) => { nav.style.flexBasis = px ? `${px}px` : ''; };
+  const keep = (px) => { try { window.localStorage.setItem(KEY, px ? String(px) : ''); } catch { /* per viewer only */ } };
+  try { width(Number(window.localStorage.getItem(KEY)) || 0); } catch { /* per viewer only */ }
+  const grip = h('div', { class: 'dvgrip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Width of the list of files', title: 'Drag to make the list wider or narrower – double-click for its usual width', ondblclick: () => { width(0); keep(0); } });
+  dragged(grip, () => {
+    const was = nav.offsetWidth;
+    return (dx) => width(Math.max(1, was + dx));
+  }, () => keep(nav.offsetWidth));
+  return grip;
+}
+
+/**
+ * The files of a diff window. `later`: those of a very large change that were only named (each `at` its place in the
+ * text) – they stand among the others, their lines are read when one comes to them.
+ */
+function diffFiles(diff, later = []) {
+  const files = [];
+  let from = 0;
+  for (const x of later) {
+    files.push(...parseDiff(diff.slice(from, x.at)), { path: x.path, oldPath: x.from ?? x.path, lines: [], later: x });
+    from = x.at;
+  }
+  files.push(...parseDiff(diff.slice(from)));
+  for (const f of files) diffCount(f);
+  return files;
+}
+/** how many lines a file of it adds and removes (not known of a new one that was only named) */
+function diffCount(f) {
+  const n = (kind) => f.lines.reduce((a, l) => a + (l.kind === kind ? 1 : 0), 0);
+  [f.add, f.del] = f.later ? [f.later.added, f.later.removed] : [n('add'), n('del')];
+}
+/** its lines are drawn in blocks of so many, each once it comes near what is seen: a very large change opens at once, too */
+const DIFF_ROWS = 200;
+/** a line with more characters is cut where it is drawn, and says so */
+const DIFF_LINE = 20_000;
+/** the room a line takes, in letters of the code's font */
+function diffColumns(text) {
+  if (!/[^ -~]/.test(text)) return text.length;
+  // (its sign stands before it; CJK and the like are twice as wide)
+  let n = 1;
+  for (const c of text) n += c === '\t' ? 8 - (n % 8) : c >= '\u2e80' ? 2 : 1;
+  return n - 1;
 }
 
 /**
@@ -3041,7 +3113,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
     const place = placeOf();
     // (a diff that cannot be read says why – it did nothing)
-    const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
+    const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff(undefined, undefined, t.id)) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
     const canDiscard = discardable(t);
     const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null;
@@ -3090,21 +3162,30 @@ function sessionScreen(id, projectArg, opts = {}) {
   /**
    * The changes in a window of their own: the session's last task's (comments on their lines go to the
    * agent), or – `given` – another diff to read only (a file of the Git panel against the last commit).
-   * `focus`: the file shown first.
+   * `focus`: the file shown first, { path, fresh: a new one git does not have }. `of`: the turn whose button it was.
    */
-  async function showDiff(focus, given) {
-    const [{ diff, live: sofar }, s0] = given ? [{ diff: given.diff, live: false }, { turns: [], diffComments: [] }] : await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
-    const files = parseDiff(diff);
-    const turn = s0.turns.find((t) => t.id === s0.diffTurn);
+  async function showDiff(focus, given, of) {
+    const [{ diff, live: sofar, turn: shown }, s0] = given ? [{ diff: given.diff, live: false }, { turns: [], diffComments: [] }] : await Promise.all([call('sessions.diff', { id, turn: of }), call('sessions.get', { id })]);
+    const files = diffFiles(diff, given?.later);
+    const turn = s0.turns.find((t) => t.id === shown);
+    // (a file of the turn without lines in its diff is named, too, in its place)
+    for (const [i, f] of (turn?.result?.files ?? []).entries()) {
+      if (files.some((x) => x.path === f.path)) continue;
+      const why = f.unkept ? 'binary, or too large to keep' : f.added || f.removed ? 'its lines were not kept' : '';
+      files.splice(i, 0, { path: f.path, oldPath: f.path, lines: why ? [{ kind: 'note', text: `\\ Not shown: ${why}` }] : [], add: f.added, del: f.removed });
+    }
     const gone = !sofar && !!turn && (turn.result?.discarded || !turn.result?.applied);
+    // the comments are on what was changed last: an earlier turn's changes are to read, also while the next one works
+    const old = !!turn && (turn.id !== s0.diffTurn || (!!of && s0.running));
     // while the agent works: what it changed so far, to read – comments when its turn is done; a given diff is to read
-    const still = !!given || gone || !!sofar;
-    let comments = s0.diffComments ?? [];
+    const still = !!given || gone || !!sofar || old;
+    let comments = turn && turn.id !== s0.diffTurn ? [] : s0.diffComments ?? [];
     let editing = null; // { path, line, side, code, draft }
     const key = (c) => `${c.path}\u0000${c.side}\u0000${c.line}`;
     const prev = document.activeElement;
     const close = () => {
       back.remove();
+      near.disconnect();
       document.removeEventListener('keydown', esc, true);
       prev?.focus?.();
     };
@@ -3116,6 +3197,20 @@ function sessionScreen(id, projectArg, opts = {}) {
     const body = h('div', { class: 'dvfiles' });
     const nav = h('nav', { 'aria-label': 'Files' });
     const foot = h('footer');
+    /** the file that was jumped to: it stays at the top while others get their lines – until the person scrolls */
+    let aim = null;
+    const toAim = () => aim?.el.scrollIntoView({ block: 'start' });
+    for (const on of ['wheel', 'pointerdown', 'keydown']) body.addEventListener(on, () => { aim = null; }, { capture: true, passive: true });
+    /** a file from its first line on, and from the start of its lines: where another file was scrolled to sideways, a shorter one shows nothing */
+    const showFile = (f) => {
+      aim = f;
+      drawFrom(files.indexOf(f));
+      toAim();
+      body.scrollLeft = 0;
+    };
+    // the file one clicked elsewhere. (Taken out of git and still there, it is in the diff twice: deleted, then new. One
+    // that was moved is there under its new name.)
+    const meant = focus && ((focus.fresh ? files.findLast((f) => f.path === focus.path) : files.find((f) => f.path === focus.path)) ?? files.find((f) => f.oldPath === focus.path));
     const save = (c, text) => act(null, async () => {
       const r = await call('sessions.diffComment', { id, path: c.path, line: c.line, side: c.side, code: c.code, text });
       comments = r.comments;
@@ -3129,7 +3224,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const here = comments.find((c) => c.path === f.path && c.side === side && c.line === line);
       const c = { path: f.path, line, side, code: l.text };
       const plus = still ? h('span') : h('button', { class: 'lc', type: 'button', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line} of ${f.path}`, onclick: () => { editing = { ...c, draft: here?.text ?? '' }; paint(); } }, '+');
-      const row = h('div', { class: `dvl ${l.kind}${here ? ' hascomment' : ''}`, 'data-line': `${f.path}:${side}:${line}` }, plus, h('span', { class: 'n' }, l.old ?? ''), h('span', { class: 'n' }, l.new ?? ''), h('span', { class: 'code' }, `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`));
+      const row = h('div', { class: `dvl ${l.kind}${here ? ' hascomment' : ''}`, 'data-line': `${f.path}:${side}:${line}` }, plus, h('span', { class: 'n' }, l.old ?? ''), h('span', { class: 'n' }, l.new ?? ''), h('span', { class: 'code' }, `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text.slice(0, DIFF_LINE)}`, l.text.length > DIFF_LINE ? h('span', { class: 'dvcut' }, ` … ${(l.text.length - DIFF_LINE).toLocaleString('en-US')} more characters`) : null));
       const out = [row];
       if (editing && key(editing) === key(c)) {
         const ta = h('textarea', { class: 'inp', rows: '2', 'aria-label': `Comment on ${side === 'old' ? 'removed ' : ''}line ${line}`, placeholder: 'What should the agent change here?' });
@@ -3150,24 +3245,170 @@ function sessionScreen(id, projectArg, opts = {}) {
       }
       return out;
     };
+    // ---- the lines, block by block
+    /** each block's element → the block: { f, el, lines, drawn, marks } – `lines` is missing where the file was only named */
+    const blocks = new Map();
+    const near = new window.IntersectionObserver((seen) => {
+      for (const x of seen) {
+        const b = blocks.get(x.target);
+        if (!b) continue;
+        if (!b.lines) wanted[x.isIntersecting ? 'add' : 'delete'](b.f);
+        else if (x.isIntersecting) draw(b);
+      }
+      toAim();
+      void readWanted();
+    }, { root: body, rootMargin: '1500px 0px' });
+    /** what of the comments stands in a block: when that changes it is drawn anew, no other one */
+    const marksOf = (b) => [editing, ...comments].filter((c) => c && c.path === b.f.path && b.lines.some((l) => (l.kind === 'del' ? c.side === 'old' && c.line === l.old : c.side === 'new' && c.line === l.new)));
+    const drawNow = (b) => {
+      b.marks = marksOf(b);
+      set(b.el, b.lines.map((l) => lineEl(b.f, l)));
+    };
+    const draw = (b) => {
+      if (b.drawn) return;
+      b.drawn = true;
+      near.unobserve(b.el);
+      drawNow(b);
+    };
+    /** what fills the window from this file on, at once: the rest comes a moment later */
+    const drawFrom = (i) => {
+      let room = window.innerHeight / 17;
+      for (const f of files.slice(i, i + 200)) {
+        for (const b of f.blocks) {
+          if (room <= 0) return;
+          if (b.lines) draw(b);
+          room -= b.lines?.length ?? 1;
+        }
+        room--;
+      }
+    };
+    /** a file's blocks, as high as they will be */
+    const lay = (f) => {
+      const block = (props, lines, ...kids) => {
+        const b = { f, el: h('div', props, ...kids), lines };
+        blocks.set(b.el, b);
+        near.observe(b.el);
+        return b;
+      };
+      for (const b of f.blocks ?? []) {
+        near.unobserve(b.el);
+        blocks.delete(b.el);
+      }
+      f.blocks = [];
+      if (f.later) f.blocks.push(block({ class: 'dvlater', style: `--rows:${Math.max(2, (f.later.added ?? 0) + (f.later.removed ?? 0))}` }, undefined, h('span', {}, 'Reading its changes …')));
+      for (let i = 0; i < f.lines.length; i += DIFF_ROWS) {
+        const lines = f.lines.slice(i, i + DIFF_ROWS);
+        f.blocks.push(block({ class: 'dvblock', style: `--rows:${lines.length}` }, lines));
+      }
+      set(f.rows, f.blocks.map((b) => b.el));
+    };
+    // ---- the files that were only named: read once they come near, the nearest first
+    const wanted = new Set();
+    let reading = false;
+    const readWanted = async () => {
+      if (reading || !wanted.size) return;
+      reading = true;
+      const top = body.getBoundingClientRect().top;
+      let some = [...wanted].map((f) => ({ f, far: Math.abs(f.el.getBoundingClientRect().top - top) })).sort((a, b) => a.far - b.far).slice(0, 20).map((x) => x.f);
+      const got = await given.read(some.map(({ later: { path, from, fresh } }) => ({ path, from, fresh }))).then((r) => r.files, (e) => e);
+      reading = false;
+      if (!back.isConnected) return;
+      // (the first of them only, when they are much together)
+      if (Array.isArray(got)) some = some.slice(0, got.length);
+      some.forEach((f, i) => {
+        wanted.delete(f);
+        const say = (...x) => set(f.blocks[0].el, h('span', {}, ...x));
+        if (got instanceof Error) return void say(`Its changes could not be read: ${got.message} `, h('button', { class: 'linkbtn', type: 'button', onclick: () => { say('Reading its changes …'); wanted.add(f); void readWanted(); } }, 'Try again'));
+        const all = parseDiff(got[i].diff);
+        if (all.length) {
+          const mine = all.filter((x) => x.path === f.path);
+          f.lines = (mine.length ? mine : all).flatMap((x) => x.lines);
+          // (only why it is not shown: how many lines it changes is what git said)
+          const told = f.lines.length && f.lines.every((l) => l.kind === 'note');
+          if (!told) delete f.later;
+          diffCount(f);
+          delete f.later;
+          lay(f);
+          if (f.blocks.length) draw(f.blocks[0]);
+        } else {
+          [f.add, f.del] = [0, 0];
+          f.blocks[0].el.style.setProperty('--rows', '2');
+          say('It has no change any more.');
+        }
+        set(f.sum, sums(f));
+        tab(f);
+      });
+      wide(some);
+      roomFor();
+      told();
+      toAim();
+      // (now that these have their lines, others may no longer be near: that is seen first)
+      window.requestAnimationFrame(() => setTimeout(() => void readWanted()));
+    };
+    /**
+     * A box cannot be higher than 2^25 px of the screen (Chromium): the files beyond could not be come to. Before a very
+     * large change is that high – at the largest text, on a fine screen – what is not drawn yet takes less room.
+     */
+    const roomFor = () => {
+      const rows = files.reduce((a, f) => a + f.blocks.reduce((n, b) => n + Number(b.el.style.getPropertyValue('--rows')), 0), 0);
+      lines.style.setProperty('--dvk', String(Math.min(1, 25e6 / (rows * 1.7 * DIFF_TEXT.max * Math.max(2, window.devicePixelRatio)))));
+    };
+    // ---- the longest lines of all, not seen: every file is as wide as they are, also before they are drawn
+    let longest = [];
+    let digits = 4;
+    const ruler = h('div', { class: 'dvl dvruler', 'aria-hidden': 'true' });
+    const wide = (of) => {
+      for (const f of of) {
+        for (const l of f.lines) {
+          const n = diffColumns(l.text.slice(0, DIFF_LINE));
+          if (longest.length === 3 && n <= longest[2].n) continue;
+          longest = [...longest, { n, l }].sort((a, b) => b.n - a.n).slice(0, 3);
+        }
+        const last = f.lines.findLast((l) => l.new ?? l.old);
+        digits = Math.max(digits, String(Math.max(last?.new ?? 0, last?.old ?? 0)).length);
+      }
+      set(ruler, h('span'), h('span'), h('span'), h('span', { class: 'code' }, longest.map((x) => h('div', { 'data-text': `+${x.l.text.slice(0, DIFF_LINE)}` }))));
+      lines.style.setProperty('--dvn', String(Math.max(3.5, digits * 0.6 + 1)));
+    };
+    const sums = (f) => (f.add === undefined ? '…' : [h('span', { class: 'plus' }, `+${f.add}`), ' ', h('span', { class: 'minus' }, `−${f.del}`)]);
+    /** a file's row in the list on the left: how many comments it has, else its lines */
+    const tab = (f) => {
+      const k = comments.filter((c) => c.path === f.path).length;
+      f.tab.lastChild.replaceWith(k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, sums(f)));
+      f.noted = k;
+    };
+    const total = h('span', { class: 'muted', style: 'font-size:12px' });
+    const told = () => {
+      const [add, del] = files.reduce(([a, d], f) => [a + (f.add ?? 0), d + (f.del ?? 0)], [0, 0]);
+      total.textContent = `${plural(files.length, 'file')} · ${files.some((f) => f.add === undefined) ? 'at least ' : ''}+${add} −${del}`;
+    };
+    for (const f of files) {
+      f.sum = h('span', {}, sums(f));
+      f.rows = h('div');
+      f.el = h('div', { class: 'dvfile', 'data-file': f.path }, h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), f.sum), f.rows);
+      f.tab = h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => showFile(f) }, h('span', {}, f.path.split('/').findLast(Boolean)), h('span'));
+      tab(f);
+      lay(f);
+    }
+    const lines = h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : old ? h('div', { class: 'banner dvnote dvold' }, 'This is what an earlier turn changed. Comments go on the changes of the last turn, once it is done.') : null,
+      focus && !meant ? h('div', { class: 'banner dvnote dvnone' }, `There is nothing to show of ${focus.path}${given ? ': it is as it was at the last commit' : ''}.`) : null,
+      ruler, files.length ? files.map((f) => f.el) : h('div', { class: 'empty' }, 'No changes.'));
+    wide(files);
+    roomFor();
+    told();
+    set(nav, files.map((f) => f.tab));
+    set(body, lines);
     function paint() {
       const n = comments.length;
-      set(nav, ...files.map((f) => {
-        const k = comments.filter((c) => c.path === f.path).length;
-        const add = f.lines.filter((l) => l.kind === 'add').length;
-        const del = f.lines.filter((l) => l.kind === 'del').length;
-        return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
-      }));
-      const { scrollTop: top, scrollLeft: left } = body;
-      set(body, h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
-        files.length ? files.map((f) => h('div', { class: 'dvfile', 'data-file': f.path },
-          h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.lines.filter((l) => l.kind === 'add').length}`), ' ', h('span', { class: 'minus' }, `−${f.lines.filter((l) => l.kind === 'del').length}`))),
-          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.')));
-      body.scrollTop = top;
-      body.scrollLeft = left;
-      const files1 = new Set(comments.map((c) => c.path)).size;
+      const noted = new Set(comments.map((c) => c.path));
+      for (const f of files) if (f.noted || noted.has(f.path)) tab(f);
+      for (const b of blocks.values()) {
+        if (!b.drawn) continue;
+        const marks = marksOf(b);
+        if (marks.length !== b.marks.length || marks.some((c, i) => c !== b.marks[i])) drawNow(b);
+      }
       if (given) return void set(foot, h('span', { class: 'muted' }, given.note ?? ''));
-      set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
+      set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(noted.size, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
         h('span', { class: 'grow' }),
         n ? h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.diffComments.clear', { id }); comments = []; paint(); }) }, 'Clear comments') : null,
         h('button', { class: 'btn small primary', type: 'button', disabled: !n || still, onclick: (e) => act(e.currentTarget, async () => {
@@ -3179,7 +3420,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     // the list of files on the left: folded away and back (kept for the next window, in this browser)
     const withNav = files.length > 1 || !!given?.files;
-    const dvbody = h('div', { class: 'dvbody' }, withNav ? nav : null, body);
+    const dvbody = h('div', { class: 'dvbody' }, withNav ? [nav, diffNavGrip(nav)] : null, body);
     let navShut = false;
     try {
       navShut = window.localStorage.getItem('kurultay.diffNav') === 'shut';
@@ -3194,26 +3435,31 @@ function sessionScreen(id, projectArg, opts = {}) {
     } }, icon('panelLeft')) : null;
     dvbody.classList.toggle('nonav', withNav && navShut);
     const box = h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': given?.title ?? 'Changes' },
-      h('header', {}, navBtn, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), diffZoom(), h('button', { class: 'btn small', onclick: close }, 'Close')),
+      h('header', {}, navBtn, h('b', {}, given?.title ?? 'Changes'), total, diffZoom(), h('button', { class: 'btn small', onclick: close }, 'Close')),
       dvbody, foot);
     diffSized(box);
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() }, box);
     paint();
+    drawFrom(0);
     document.addEventListener('keydown', esc, true);
     document.body.append(back);
-    if (focus) [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === focus)?.scrollIntoView({ block: 'start' });
+    if (meant) showFile(meant);
   }
 
   /** Every changed file of the Git panel against the last commit, in a window – at one file when it was clicked. */
-  async function gitAllDiff(focus) {
-    const { diff } = await call('git.diff', { project: data.project });
-    await showDiff(focus, { diff, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
+  async function gitAllDiff(file) {
+    const { project } = data;
+    const { diff, later } = await call('git.diff', { project });
+    const read = (files) => call('git.diff', { project, files });
+    await showDiff(file && { path: file.path, fresh: file.untracked }, { diff, later, read, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
   }
 
   /** One commit of the Git panel's list in the same window: the files it changed on the left, their diff on the right. */
   async function gitCommitDiff(c) {
-    const r = await call('git.show', { project: data.project, sha: c.sha });
-    await showDiff(undefined, { diff: r.diff, title: r.subject || c.subject, note: `${r.sha} · ${r.author} · ${r.at ? new Date(r.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''} – what this commit changed against the one before it.`, files: true });
+    const { project } = data;
+    const r = await call('git.show', { project, sha: c.sha });
+    const read = (files) => call('git.show', { project, sha: c.sha, files });
+    await showDiff(undefined, { diff: r.diff, later: r.later, read, title: r.subject || c.subject, note: `${r.sha} · ${r.author} · ${r.at ? new Date(r.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''} – what this commit changed against the one before it.`, files: true });
   }
 
   /** The branch's menu: Update project (pull) and New branch from it, then the branches – a click switches to one. */
@@ -3317,7 +3563,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff({ path: f.path }, undefined, changedTurn.id)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
         earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still ${placeOf()} from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null) : null),
@@ -3477,7 +3723,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
       h('input', { type: 'checkbox', checked: f.staged && !f.unstaged ? true : undefined, disabled: busy || f.conflict ? true : undefined, 'aria-label': `Stage ${f.path}`, onchange: (e) => gitAct(e.currentTarget, 'git.stage', { paths: [f.path], on: e.currentTarget.checked }) }),
       h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
-      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f.path)); } }, f.path),
+      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f)); } }, f.path),
       f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
     // what is typed is kept in G.creds: the card is drawn again under the person's hands (a look at the repository that
     // was on its way when the server asked) – an emptied password went out as none, and the server only asked again
@@ -3685,7 +3931,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
       if (!v) {
-        v = { el: h('div', { class: 'turn', 'data-turn': t.id }), part: partsOf(), wl: flowLog({ viewDiff: () => showDiff() }) };
+        v = { el: h('div', { class: 'turn', 'data-turn': t.id }), part: partsOf(), wl: flowLog({ viewDiff: () => showDiff(undefined, undefined, t.id) }) };
         views.set(t.id, v);
       }
       if (v.log !== t.log) v.wl.update((v.log = t.log));
@@ -5788,7 +6034,8 @@ function askScreen(id) {
   const del = id ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => {
     if (!(await ask('Delete the question?', h('p', {}, 'The question and its answers are deleted.'), { ok: 'Delete', danger: true }))) return;
     await call('ask.remove', { id });
-    location.hash = '#/ask';
+    // (not when the person went to another screen meanwhile)
+    if (here()) location.hash = '#/ask';
   }) }, 'Delete') : null;
   const el = h('main', { class: 'screen' },
     h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'muted', style: 'font-size:12px' }, 'no project · nothing is read or changed'), del),

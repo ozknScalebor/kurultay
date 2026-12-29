@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1317,16 +1317,15 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   await dvw.getByRole('button', { name: 'Usual text size' }).click();
   assert.equal(await lineSize(), '13px');
   await dvw.getByRole('button', { name: 'Larger text' }).click();
-  // its corner dragged: a smaller window, kept
+  // its corner dragged: a smaller window, kept (its other edges: the test of the diff window's size)
   const win = dvw;
   const r0 = await win.boundingBox();
-  assert.equal(await win.evaluate((e) => window.getComputedStyle(e).resize), 'both');
   await w.mouse.move(r0.x + r0.width - 4, r0.y + r0.height - 4);
   await w.mouse.down();
   await w.mouse.move(r0.x + r0.width - 204, r0.y + r0.height - 104, { steps: 5 });
   await w.mouse.up();
   const r1 = await win.boundingBox();
-  assert.ok(r1.width < r0.width - 100 && r1.height < r0.height - 50, `${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
+  assert.ok(Math.abs(r1.x + r1.width - (r0.x + r0.width - 200)) <= 1 && Math.abs(r1.y + r1.height - (r0.y + r0.height - 100)) <= 1, `the corner goes where the pointer goes: ${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
   for (let i = 0; i < 50 && !uiOf().diffBox; i++) await w.waitForTimeout(100);
   assert.deepEqual(uiOf().diffBox, { w: Math.round(r1.width), h: Math.round(r1.height) });
   await w.getByRole('button', { name: 'Close' }).click();
@@ -1641,7 +1640,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await fileWin.getByRole('button', { name: 'The list of files' }).click();
   assert.equal(await fileWin.locator('nav').isVisible(), true);
   await fileWin.getByRole('button', { name: 'Larger text' }).waitFor();
-  assert.equal(await fileWin.evaluate((e) => window.getComputedStyle(e).resize), 'both');
+  assert.equal(await fileWin.locator('.dvedge').count(), 8);
   await fileWin.getByRole('button', { name: 'Close' }).click();
   await fileWin.waitFor({ state: 'detached' });
   assert.equal(await gp.getByLabel('Stage src/app.js').isChecked(), false, 'not staged by the click');
@@ -5813,13 +5812,13 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
   const own = tmp('k-ui-wide-home-');
   const long = `export const LONG = '${'abcdefghi '.repeat(60)}END';`;
   const many = Array.from({ length: 120 }, (_, i) => `export const v${i} = ${i};`);
-  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n' });
+  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n', 'src/z-short.js': 'const z = 1;\n' });
   git(proj, 'init', '-q', '-b', 'main');
   git(proj, 'config', 'user.name', 'Dev');
   git(proj, 'config', 'user.email', 'dev@example.com');
   git(proj, 'add', '-A');
   git(proj, 'commit', '-qm', 'feat: the app');
-  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n` });
+  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n`, 'src/z-short.js': `const z = 2;\n${'z();\n'.repeat(60)}` });
   const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
   write(own, {
     'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
@@ -5861,6 +5860,17 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
     const rights = await files.locator('.dvl.add').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
     assert.equal(rights.length, 1);
     if (shots) await w.screenshot({ path: join(shots, '36-diff-scrolled.png') });
+    // another file chosen on the left now: its lines from their start on (they are short – it was an empty green box)
+    await w.locator('.diffview nav button[data-nav="src/z-short.js"]').click();
+    const short = await files.evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const file = e.querySelector('.dvfile[data-file="src/z-short.js"]');
+      const r = document.createRange();
+      r.selectNodeContents(file.querySelector('.dvl.add .code'));
+      const text = r.getBoundingClientRect();
+      return { at: e.scrollLeft, text: text.left >= b.left && text.right <= b.right && text.top >= b.top && text.bottom <= b.bottom, name: Math.abs(file.getBoundingClientRect().top - b.top) <= 1 };
+    });
+    assert.deepEqual(short, { at: 0, text: true, name: true });
     await w.keyboard.press('Escape');
     // the local review: its scrollbar is in view though the end of the file is not, and moves the diff
     await w.evaluate((p) => { location.hash = `#/review/local/${encodeURIComponent(p)}`; }, proj);
@@ -5879,6 +5889,430 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
     await box.locator('.dl.add', { hasText: 'LONG' }).hover();
     await w.mouse.wheel(-9000, 0);
     await w.waitForFunction(() => document.querySelector('.dscroll').scrollLeft === 0);
+  } finally {
+    await second.close();
+  }
+});
+
+test('a very large change: every file is in its window, in its place and with all its lines, and the window opens with few of them drawn; what is far too large for one look is read when one comes to it', async () => {
+  const own = tmp('k-ui-large-home-');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const js = (f, n) => Array.from({ length: n }, (_, i) => `const f${f}_${i + 1} = ${i + 1};\n`).join('');
+  const file = (f) => `src/f${String(f).padStart(2, '0')}.js`;
+  // 60 files of 450 lines, three that are more than is read at once by themselves (two of many lines, one of one line), one after them; a large new one and a small one
+  const small = Array.from({ length: 60 }, (_, f) => f);
+  const proj = write(tmp('k-ui-large-'), { ...Object.fromEntries(small.map((f) => [file(f), `// ${f}\n`])), 'lib/lock.json': '{}\n', 'lib/one-line.js': '1\n', 'src/f15.json': '{}\n', 'zz/last.js': '// z\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'config', 'core.autocrlf', 'false');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  const entry = (i) => `  "package-${i}": { "version": "1.${i}.0", "resolved": "a registry" },`;
+  const lock = `${Array.from({ length: 80_000 }, (_, i) => entry(i + 1)).join('\n')}\n`;
+  write(proj, { ...Object.fromEntries(small.map((f) => [file(f), js(f, 450)])), 'lib/lock.json': lock, 'lib/one-line.js': `${'0123456789'.repeat(520_000)}\n`, 'src/f15.json': lock, 'zz/last.js': js('z', 450), 'zzy-large.txt': lock, 'zzz-new.txt': 'the new one\n' });
+  // the same files as what a session's turn changed: with comments on their lines
+  const patch = join(own, 'turn.diff');
+  writeFileSync(patch, git(proj, 'diff', 'HEAD', '--', 'src/*.js'));
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/large-1.json': JSON.stringify({ id: 'large-1', project: proj, title: 'Much', createdAt: at, updatedAt: at, status: 'done', turns: [{ id: 't1', text: 'Do much', at, mode: 'task', steps: [], todos: [], result: { status: 'done', files: small.map((f) => ({ path: file(f), status: 'modified', added: 450, removed: 1 })), applied: true, diffPath: patch } }] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const failed = [];
+    w.on('pageerror', (e) => failed.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/large-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const win = w.getByRole('dialog', { name: /^Changes/ });
+    const files = win.locator('.dvfiles');
+    /** the file at the top of the window and the lines of it that are seen (a place with nothing drawn in it is said) */
+    const seen = () => files.evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const at = (y) => document.elementFromPoint(b.left + 200, b.top + y);
+      const file = at(60).closest('.dvfile');
+      const rows = [...file.querySelectorAll('.dvl')].filter((r) => { const q = r.getBoundingClientRect(); return q.top >= b.top + 30 && q.bottom <= b.bottom; });
+      return { file: file.dataset.file, top: Math.abs(file.getBoundingClientRect().top - b.top) <= 1, first: rows[0]?.querySelector('.code').textContent, last: rows.at(-1)?.querySelector('.code').textContent, empty: [60, b.height / 2, b.height - 30].filter((y) => !at(y)?.closest('.dvl, .dvfh')).length };
+    });
+    const until = async (is, why) => {
+      let s;
+      for (let i = 0; i < 100; i++) {
+        s = await seen();
+        if (is(s)) return s;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.fail(`${why}: ${JSON.stringify(s)}`);
+    };
+
+    // a file of the panel's list that was missing: the window opens at it
+    await w.locator('.gfile[data-path="zz/last.js"] button.p').click();
+    await win.waitFor();
+    const last = await seen();
+    assert.deepEqual([last.file, last.first, last.last?.startsWith('+const fz_')], ['zz/last.js', '@@ -1 +1,450 @@', true]);
+    const names = await win.locator('nav button').evaluateAll((els) => els.map((e) => [e.dataset.nav, e.querySelector('.mono').textContent]));
+    assert.deepEqual(names, [['lib/lock.json', '+80000 −1'], ['lib/one-line.js', '+1 −1'], ...small.flatMap((f) => [[file(f), '+450 −1'], ...(f === 15 ? [['src/f15.json', '+80000 −1']] : [])]), ['zz/last.js', '+450 −1'], ['zzy-large.txt', '…'], ['zzz-new.txt', '+1 −0']]);
+    const total = () => win.locator('header').textContent();
+    assert.match(await total(), new RegExp(`66 files · at least \\+${160_000 + 61 * 450 + 2} −64`));
+    assert.deepEqual(await files.locator('.dvfile').evaluateAll((els) => els.map((e) => e.dataset.file)), names.map(([n]) => n), 'in the order of the list');
+    assert.ok((await files.locator('.dvl').count()) < 3000, 'only what is near is drawn');
+    if (shots) await w.screenshot({ path: join(shots, '36d-large-change.png') });
+
+    // the last one chosen: it stays in view while the large one before it, of which only the name was there, gets its lines
+    await win.locator('nav [data-nav="zzz-new.txt"]').click();
+    await win.locator('nav [data-nav="zzy-large.txt"] .plus', { hasText: '+80000' }).waitFor();
+    assert.match(await total(), new RegExp(`66 files · \\+${240_000 + 61 * 450 + 2} −64`));
+    const foot = () => files.evaluate((e) => { const b = e.getBoundingClientRect(); const f = e.querySelector('.dvfile[data-file="zzz-new.txt"]').getBoundingClientRect(); return f.top >= b.top - 1 && f.bottom <= b.bottom; });
+    assert.ok(await foot());
+
+    // each file chosen: there at once, from its first line
+    for (const f of [0, 31, 59, 7]) {
+      await win.locator(`nav [data-nav="${file(f)}"]`).click();
+      const s = await seen();
+      assert.deepEqual([s.file, s.top, s.first, s.empty], [file(f), true, '@@ -1 +1,450 @@', 0]);
+    }
+    // by the wheel through a file and into the next one: no line missing, none twice
+    await files.hover();
+    const read = new Set();
+    for (let i = 0; i < 90 && (await seen()).file === file(7); i++) {
+      await w.mouse.wheel(0, 400);
+      await w.waitForTimeout(20);
+      for (const l of await files.locator(`.dvfile[data-file="${file(7)}"] .dvl.add .n:nth-child(3)`).allTextContents()) read.add(l);
+    }
+    await until((s) => s.file === file(8) && !s.empty, 'the next file');
+    assert.deepEqual([...read].map(Number).sort((a, b) => a - b), Array.from({ length: 450 }, (_, i) => i + 1));
+    assert.equal(await files.locator(`.dvfile[data-file="${file(7)}"] .dvl.add`).count(), 450);
+
+    // one that was only named: read when it is chosen, from its first line – and wherever one goes in it
+    await win.locator('nav [data-nav="lib/lock.json"]').click();
+    const top = await until((s) => s.file === 'lib/lock.json' && s.first, 'its lines are read');
+    assert.deepEqual([top.top, top.first], [true, '@@ -1 +1,80000 @@']);
+    await files.hover();
+    await w.mouse.wheel(0, 10);
+    const end = await files.evaluate((e) => { const f = e.querySelector('.dvfile[data-file="lib/lock.json"]'); e.scrollTop = f.offsetTop + f.offsetHeight - e.clientHeight - 2; return f.offsetHeight; });
+    assert.ok(end > 80_000 * 20, `as high as all its lines: ${end}`);
+    await until((s) => s.file === 'lib/lock.json' && !s.empty && s.last === `+${entry(80_000)}`, 'its last line');
+    // everything in one line: cut where it is shown, and said
+    await win.locator('nav [data-nav="lib/one-line.js"]').click();
+    await files.locator('.dvfile[data-file="lib/one-line.js"] .dvcut', { hasText: '… 5,180,000 more characters' }).waitFor({ state: 'attached' });
+    // git cannot be asked: said there, and tried again
+    const head = readFileSync(join(proj, '.git', 'HEAD'), 'utf8');
+    writeFileSync(join(proj, '.git', 'HEAD'), 'nothing\n');
+    await win.locator('nav [data-nav="src/f15.json"]').click();
+    const undone = files.locator('.dvfile[data-file="src/f15.json"]');
+    await undone.getByText(/^Its changes could not be read: .*not a git repository/).waitFor();
+    writeFileSync(join(proj, '.git', 'HEAD'), head);
+    // … and undone meanwhile: that is said, too
+    git(proj, 'checkout', '--', 'src/f15.json');
+    await undone.getByRole('button', { name: 'Try again' }).click();
+    await undone.getByText('It has no change any more.').waitFor();
+    assert.ok((await undone.boundingBox()).height < 200, 'and takes no more room than that');
+    assert.match(await win.locator('header').textContent(), new RegExp(`66 files · \\+${160_000 + 61 * 450 + 2} −63`));
+    // a file was chosen, then one goes elsewhere by the scrollbar: one is not taken back while other files get their lines
+    await win.locator(`nav [data-nav="${file(20)}"]`).click();
+    const bar = await files.evaluate((e) => { const b = e.getBoundingClientRect(); return { x: b.left + e.clientWidth + (b.width - e.clientWidth) / 2, y: b.top + 14 + ((e.clientHeight - 28) * (e.scrollTop + e.clientHeight / 2)) / e.scrollHeight, down: e.clientHeight / 3 }; });
+    const was = await files.evaluate((e) => e.scrollTop);
+    await w.mouse.move(bar.x, bar.y);
+    await w.mouse.down();
+    await w.mouse.move(bar.x, bar.y + bar.down / 10, { steps: 5 });
+    await w.waitForTimeout(400);
+    const now = await files.evaluate((e) => e.scrollTop);
+    await w.mouse.up();
+    assert.ok(now > was + 1000, `${was} → ${now}`);
+    await until((s) => !s.empty, 'the lines where the scrollbar was let go');
+
+    // text larger: the lines not drawn yet take their room as they will
+    await win.locator(`nav [data-nav="${file(20)}"]`).click();
+    for (let i = 0; i < 4; i++) await win.getByRole('button', { name: 'Larger text' }).click();
+    await win.locator(`nav [data-nav="${file(40)}"]`).click();
+    const large = await seen();
+    assert.deepEqual([large.file, large.top, large.first, large.empty], [file(40), true, '@@ -1 +1,450 @@', 0]);
+    await win.getByRole('button', { name: 'Usual text size' }).click();
+
+    await win.getByRole('button', { name: 'Close' }).click();
+
+    // the session's own changes: a comment far down in a file is written, kept and sent as in a small one, and nothing jumps
+    await w.locator('.turn').getByRole('button', { name: 'View diff' }).first().click();
+    await win.locator(`nav [data-nav="${file(33)}"]`).click();
+    await files.hover();
+    for (let i = 0; i < 14; i++) await w.mouse.wheel(0, 500);
+    const row = files.locator(`[data-line="${file(33)}:new:320"]`);
+    await row.scrollIntoViewIfNeeded();
+    const place = async () => Math.round((await row.boundingBox()).y);
+    const before = await place();
+    await row.hover();
+    await win.getByRole('button', { name: `Comment on line 320 of ${file(33)}` }).click();
+    await win.getByLabel('Comment on line 320', { exact: true }).fill('Why this one?');
+    assert.ok(Math.abs((await place()) - before) <= 1, 'the line stays where it is');
+    await win.getByRole('button', { name: 'Add comment' }).click();
+    await win.locator('.dvc', { hasText: 'Why this one?' }).waitFor();
+    assert.ok(Math.abs((await place()) - before) <= 1);
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"] .ncount`).textContent(), '1 ●');
+    await win.getByRole('button', { name: 'Send 1 comment to the agent' }).waitFor();
+    // opened again: the comment is where it was, once one comes there
+    await win.getByRole('button', { name: 'Close' }).click();
+    await w.locator('.turn').getByRole('button', { name: 'View diff' }).first().click();
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"] .ncount`).textContent(), '1 ●');
+    await win.locator(`nav [data-nav="${file(33)}"]`).click();
+    await files.hover();
+    for (let i = 0; i < 14; i++) await w.mouse.wheel(0, 500);
+    await win.locator('.dvc', { hasText: 'Why this one?' }).waitFor();
+    assert.equal(await files.locator('.dvl.hascomment').count(), 1);
+    // … and gone when they are cleared: from the lines, and from the list
+    await win.getByRole('button', { name: 'Clear comments' }).click();
+    await win.getByRole('button', { name: 'Send to the agent' }).waitFor();
+    assert.equal(await files.locator('.dvc, .dvl.hascomment').count(), 0);
+    assert.equal(await win.locator(`nav [data-nav="${file(33)}"]`).textContent(), 'f33.js+450 −1');
+    await win.getByRole('button', { name: 'Close' }).click();
+
+    // a commit so large: the same. A file that is too large for the window says so there, and keeps its line counts; one
+    // of so many lines that all together would be higher than a page can be: what comes after it is still come to
+    write(proj, { 'lib/one-line.js': '0123456789'.repeat(1_700_000), 'src/f45.txt': '\n'.repeat(3_000_000) });
+    git(proj, 'add', '-A');
+    git(proj, 'commit', '-qm', 'feat: much of it');
+    await w.getByRole('button', { name: 'Refresh' }).click();
+    await w.locator('.gcommit', { hasText: 'feat: much of it' }).click();
+    const commit = w.getByRole('dialog', { name: 'feat: much of it' });
+    await commit.waitFor();
+    assert.equal(await commit.locator('nav button').count(), 66);
+    for (const f of [59, 46]) {
+      await commit.locator(`nav [data-nav="${file(f)}"]`).click();
+      const s = await commit.locator('.dvfiles').evaluate((e, name) => { const f = e.querySelector(`.dvfile[data-file="${name}"]`); return [Math.round(f.getBoundingClientRect().top - e.getBoundingClientRect().top), f.querySelector('.code')?.textContent]; }, file(f));
+      assert.deepEqual([Math.abs(s[0]) <= 1, s[1]], [true, '@@ -1 +1,450 @@'], `${file(f)}: ${s}`);
+    }
+    await commit.locator('nav [data-nav="zzy-large.txt"]').click();
+    await commit.locator('.dvfile[data-file="zzy-large.txt"] .dvl.add', { hasText: '"package-1"' }).waitFor();
+    await commit.locator('nav [data-nav="lib/one-line.js"]').click();
+    await commit.locator('.dvfile[data-file="lib/one-line.js"]').getByText('Not shown: its changes are more than 16 MB').waitFor();
+    assert.equal(await commit.locator('nav [data-nav="lib/one-line.js"]').textContent(), 'one-line.js+1 −1');
+    assert.deepEqual(failed, []);
+  } finally {
+    await second.close();
+  }
+});
+
+test('the diff window opens at what was clicked: a turn\'s own changes – an earlier one\'s, too, to read –, each of its files, also one without lines; in the Git panel one that was moved, or taken out of git and is still there', async () => {
+  const own = tmp('k-ui-opens-home-');
+  const many = (w) => Array.from({ length: 300 }, (_, i) => `${w} ${i + 1}\n`).join('');
+  const proj = write(tmp('k-ui-opens-'), { 'a.txt': 'a\n', 'long.txt': many('old'), 'moved.txt': many('moved'), 'out.txt': many('out'), 'same.txt': 'same\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'config', 'core.autocrlf', 'false');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const added = (path, lines) => `--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
+  const turn = (id, diff, files) => {
+    const diffPath = join(own, `${id}.diff`);
+    writeFileSync(diffPath, diff);
+    return { id, text: `Do ${id}`, at, mode: 'task', steps: [], todos: [], result: { status: 'done', applied: true, diffPath, files } };
+  };
+  const long = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`);
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/opens-1.json': JSON.stringify({ id: 'opens-1', project: proj, title: 'Opens', createdAt: at, updatedAt: at, status: 'done', turns: [
+      turn('t1', added('first.txt', ['of the first turn']), [{ path: 'first.txt', status: 'added', added: 1, removed: 0 }]),
+      turn('t2', added('a-long.txt', long) + added('last.txt', ['of the last turn']), [{ path: 'a-long.txt', status: 'added', added: 300, removed: 0 }, { path: 'empty.txt', status: 'added', added: 0, removed: 0 }, { path: 'icon.png', status: 'modified', added: 0, removed: 0, unkept: true }, { path: 'last.txt', status: 'added', added: 1, removed: 0 }]),
+    ], diffComments: [{ turn: 't2', path: 'last.txt', line: 1, side: 'new', code: 'of the last turn', text: 'Why?' }] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const failed = [];
+    w.on('pageerror', (e) => failed.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/opens-1'; });
+    const win = w.locator('.diffview');
+    const names = () => win.locator('.dvfile').evaluateAll((els) => els.map((e) => e.dataset.file));
+    /** the nth of the files with this name: seen as a whole, or from its first line on */
+    const seen = (path, n = 0) => win.locator(`.dvfile[data-file="${path}"]`).nth(n).evaluate((e) => {
+      const b = e.closest('.dvfiles').getBoundingClientRect();
+      const f = e.getBoundingClientRect();
+      return f.top >= b.top - 1 && (f.top <= b.top + 1 || f.bottom <= b.bottom + 1);
+    });
+    const close = () => win.getByRole('button', { name: 'Close' }).click();
+
+    // an earlier turn: what it changed, to read
+    await w.locator('.turn[data-turn="t1"]').getByRole('button', { name: 'View diff' }).click();
+    await win.locator('.dvl.add', { hasText: 'of the first turn' }).waitFor();
+    assert.deepEqual(await names(), ['first.txt']);
+    await win.locator('.dvold').getByText('This is what an earlier turn changed.').waitFor();
+    assert.deepEqual([await win.locator('.lc').count(), await win.locator('.dvc').count(), await win.getByRole('button', { name: /to the agent$/ }).isDisabled()], [0, 0, true]);
+    assert.equal(await win.locator('footer').textContent(), 'Send to the agent', 'the comment there is belongs to the last turn');
+    await close();
+    // the last one: comments on its lines, and the files that have none in the diff
+    await w.locator('.turn[data-turn="t2"]').getByRole('button', { name: 'View diff' }).click();
+    await win.waitFor();
+    assert.deepEqual(await names(), ['a-long.txt', 'empty.txt', 'icon.png', 'last.txt']);
+    assert.deepEqual([await win.locator('.dvold, .dvnone').count(), await win.locator('nav [data-nav="last.txt"] .ncount').textContent(), await win.getByRole('button', { name: 'Send 1 comment to the agent' }).isDisabled()], [0, '1 ●', false]);
+    assert.ok((await win.locator('.lc').count()) > 100);
+    await close();
+    // the Session card: the file that was clicked
+    await w.locator('aside.details .fpath', { hasText: 'icon.png' }).click();
+    await win.locator('.dvfile[data-file="icon.png"]').getByText('Not shown: binary, or too large to keep').waitFor();
+    assert.ok(await seen('icon.png'));
+    await close();
+
+    // the Git panel: moved outside git, only its new name ticked; taken out of git and still there; back as it was
+    writeFileSync(join(proj, 'long.txt'), many('new'));
+    renameSync(join(proj, 'moved.txt'), join(proj, 'renamed.txt'));
+    git(proj, 'add', 'renamed.txt');
+    git(proj, 'rm', '-q', '--cached', 'out.txt');
+    writeFileSync(join(proj, 'same.txt'), 'other\n');
+    git(proj, 'add', 'same.txt');
+    writeFileSync(join(proj, 'same.txt'), 'same\n');
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    await w.locator('.gfile[data-path="renamed.txt"]').waitFor();
+    const row = (path) => w.locator(`.gfile[data-path="${path}"]`);
+    await row('moved.txt').locator('button.p').click();
+    await win.waitFor();
+    assert.deepEqual(await names(), ['long.txt', 'out.txt', 'renamed.txt', 'out.txt']);
+    assert.ok(await seen('renamed.txt'));
+    await close();
+    for (const [i, kind] of [[0, 'del'], [1, 'add']]) {
+      await row('out.txt').filter({ has: w.locator('.st', { hasText: kind === 'del' ? 'D' : '?' }) }).locator('button.p').click();
+      await win.waitFor();
+      assert.ok(await seen('out.txt', i), kind);
+      assert.equal(await win.locator('.dvfile[data-file="out.txt"]').nth(i).locator('.dvl').nth(1).getAttribute('class'), `dvl ${kind}`);
+      // … and by the list on the left, whichever is seen now
+      await win.locator('nav [data-nav="out.txt"]').nth(1 - i).click();
+      assert.ok(await seen('out.txt', 1 - i), `the other than ${kind}`);
+      await close();
+    }
+    await row('same.txt').locator('button.p').click();
+    await win.getByText('There is nothing to show of same.txt: it is as it was at the last commit.').waitFor();
+    await close();
+    assert.deepEqual(failed, []);
+  } finally {
+    await second.close();
+  }
+});
+
+test('the diff window is as large as one makes it: any edge or corner is dragged and goes with the pointer, the list of files too; both are kept, a double click gives the usual size', async () => {
+  const own = tmp('k-ui-size-home-');
+  const names = Array.from({ length: 30 }, (_, i) => `src/a-file-with-quite-a-long-name-${i}.js`);
+  const proj = write(tmp('k-ui-size-'), { 'README.md': '# P\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  write(proj, Object.fromEntries(names.map((n, i) => [n, `export const v = ${i};\n`.repeat(20)])));
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/size-1.json': JSON.stringify({ id: 'size-1', project: proj, title: 'Sizes', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+  });
+  // (before the first save there is no file, and one that is written just now may not open)
+  const kept = () => { try { return JSON.parse(readFileSync(join(own, 'settings.json'), 'utf8')).ui?.diffBox; } catch (e) { return e.message; } };
+  const keeps = async (is, why) => {
+    for (let i = 0; i < 100 && !is(kept()); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(is(kept()), `${why}: ${JSON.stringify(kept())}`);
+  };
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/size-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const win = w.getByRole('dialog', { name: /^Changes/ });
+    const open = async () => {
+      await w.getByRole('button', { name: 'Open the changes in a window' }).click();
+      await win.locator('.dvfile').first().waitFor();
+    };
+    const box = async () => { const b = await win.boundingBox(); return { w: Math.round(b.width), h: Math.round(b.height) }; };
+    const near = (a, b) => Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1;
+    /** the pointer takes hold of something in its middle, and lets go `dx`, `dy` further; how far it is from there then */
+    const drag = async (what, dx, dy) => {
+      const mid = async () => { const b = await what.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+      const [x, y] = await mid();
+      await w.mouse.move(x, y);
+      await w.mouse.down();
+      await w.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
+      await w.mouse.move(x + dx, y + dy, { steps: 3 });
+      await w.mouse.up();
+      const [x2, y2] = await mid();
+      return [x2 - x - dx, y2 - y - dy];
+    };
+    await open();
+    const usual = await box();
+    // each edge changes one measure, each corner both – and stays under the pointer
+    let now = usual;
+    for (const [edge, dx, dy, to] of [['e', -90, 0, [-180, 0]], ['w', 40, 0, [-80, 0]], ['s', 0, -60, [0, -120]], ['n', 0, 30, [0, -60]], ['se', 30, 20, [60, 40]], ['nw', 25, 15, [-50, -30]], ['ne', 20, -10, [40, 20]], ['sw', -35, 25, [70, 50]]]) {
+      const off = await drag(win.locator(`[data-edge="${edge}"]`), dx, dy);
+      assert.ok(Math.abs(off[0]) <= 1 && Math.abs(off[1]) <= 1, `${edge} is under the pointer (${off})`);
+      const next = await box();
+      assert.ok(near(next, { w: now.w + to[0], h: now.h + to[1] }), `${edge}: ${JSON.stringify(now)} → ${JSON.stringify(next)}`);
+      now = next;
+    }
+    // let go over what is behind the window (a click there closes it): it is still open
+    const top = (await win.boundingBox()).y;
+    const right = await win.locator('[data-edge="e"]').boundingBox();
+    await drag(win.locator('[data-edge="e"]'), 20, top / 2 - (right.y + right.height / 2));
+    assert.equal(await win.count(), 1, 'letting go beside it does not close it');
+    now = { w: now.w + 40, h: now.h };
+    assert.ok(near(await box(), now));
+    await keeps((b) => b && near(b, now), 'the size is kept');
+    // a press that moves nothing changes nothing; the scrollbar beside the right edge is a scrollbar
+    await win.locator('[data-edge="e"]').click();
+    assert.ok(near(await box(), now));
+    const files = win.locator('.dvfiles');
+    const fb = await files.boundingBox();
+    await w.mouse.move(fb.x + fb.width - 5, fb.y + 25);
+    await w.mouse.down();
+    await w.mouse.move(fb.x + fb.width - 5, fb.y + 200, { steps: 4 });
+    await w.mouse.up();
+    assert.ok(await files.evaluate((e) => e.scrollTop > 0), 'the scrollbar scrolls');
+    assert.ok(near(await box(), now));
+    // the list of files: wider, the names in one line; never so wide or narrow that one of the two is gone
+    const list = win.locator('nav');
+    const width = async () => Math.round((await list.boundingBox()).width);
+    const grip = win.getByRole('separator', { name: 'Width of the list of files' });
+    assert.equal(await width(), 230);
+    await drag(grip, 170, 0);
+    assert.equal(await width(), 400);
+    if (shots) await w.screenshot({ path: join(shots, '36c-diff-size.png') });
+    // closed and opened again: both as they were left
+    await w.keyboard.press('Escape');
+    await win.waitFor({ state: 'detached' });
+    await open();
+    assert.ok(near(await box(), now), 'opened again: the same size');
+    assert.equal(await width(), 400);
+    // folded, the list has no border to drag
+    await win.getByRole('button', { name: 'The list of files' }).click();
+    assert.equal(await grip.isVisible(), false);
+    await win.getByRole('button', { name: 'The list of files' }).click();
+    await drag(grip, 3000, 0);
+    assert.ok((await files.boundingBox()).width >= 235, 'the changes are still seen');
+    await drag(grip, -3000, 0);
+    assert.equal(await width(), 120);
+    // let go far outside of it: it is as small, or as large, as it goes
+    await drag(win.locator('[data-edge="nw"]'), 3000, 3000);
+    assert.deepEqual(await box(), { w: 480, h: 320 });
+    await drag(win.locator('[data-edge="se"]'), 3000, 3000);
+    const large = await box();
+    assert.ok(large.w === 1440 - 16 && large.h > usual.h, JSON.stringify(large));
+    // a smaller app window: it goes along, all of it in sight
+    await w.setViewportSize({ width: 1100, height: 700 });
+    const small = await win.boundingBox();
+    assert.ok(small.x >= 0 && small.y >= 0 && small.x + small.width <= 1100 && small.y + small.height <= 700, JSON.stringify(small));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    // a double click: the usual size, also the next time
+    await grip.dblclick();
+    assert.equal(await width(), 230);
+    await win.locator('[data-edge="s"]').dblclick();
+    assert.ok(near(await box(), usual));
+    await keeps((b) => b === undefined, 'no size of its own is kept');
+    await w.keyboard.press('Escape');
+    await win.waitFor({ state: 'detached' });
+    await open();
+    assert.ok(near(await box(), usual));
+    assert.equal(await width(), 230);
   } finally {
     await second.close();
   }
