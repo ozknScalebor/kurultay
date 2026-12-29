@@ -9,7 +9,7 @@ import { startMockServer, type MockReply, type MockRequest, type MockServerHandl
 import { removalsDone } from '../../src/util/remove.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { fakeHost, type FakeHost, type HostKind } from '../fake-git-host.js';
-import { tmpProject } from '../helpers.js';
+import { emptyQueue, pausedQueue, tmpProject } from '../helpers.js';
 
 /**
  * Where a review reads the project: the first copy comes from the person's own folder when they have it open here, the
@@ -148,7 +148,7 @@ export const reviewFolderSuite = (kind: HostKind, part: keyof typeof PARTS = 1) 
     assert.deepEqual(await groups(svc), { 1: 'unreviewed', 2: 'unreviewed', 3: 'unreviewed' });
     const release = held();
     // one waits for its turn: that is not a review that runs
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    pausedQueue(home);
     await svc.call('reviews.queue', { id: gl.id(3), label: '!3' });
     await Promise.all([start(svc, 1), start(svc, 2)]);
     assert.deepEqual(await groups(svc), { 1: 'reviewing', 2: 'reviewing', 3: 'unreviewed' });
@@ -304,7 +304,7 @@ export const reviewFolderSuite = (kind: HostKind, part: keyof typeof PARTS = 1) 
     writeFileSync(join(fix, 'fix.txt'), 'on no server\n');
     git(fix, 'add', '-A');
     git(fix, 'commit', '-qm', 'fix');
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
     gone(clone(), 'refs/remotes/origin/feat/3:big.txt', true);
     gl.commit('feat/3', { 'big.txt': `${text(dir, 'HEAD:big.txt')}\none more` }, 'A line more');
     gl.sync(3);

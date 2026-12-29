@@ -8,7 +8,7 @@ import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { fakeHost, type FakeHost, type HostKind } from '../fake-git-host.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
-import { tmpProject } from '../helpers.js';
+import { emptyQueue, HOLDS, pausedQueue, tmpProject } from '../helpers.js';
 
 /**
  * Merge request reviews in the desktop service, against each git server of the test – GitLab and
@@ -442,10 +442,11 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     const svc = service();
     await setup(svc);
     await list(svc);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    pausedQueue(home);
     script = (step) => [call('review_comment', { path: 'src/total.h', line: 5, severity: 'minor', comment: '`count` `size_t` dönmeli.', suggestion: '#include <cstddef>' }), call('finish', { summary: 'Küçük bir not.' })][step];
     const before = posts().length;
-    const q0 = (await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' })) as Queue;
+    await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' });
+    const q0 = (await svc.call('jira.queue.remove', { key: HOLDS })) as Queue;
     assert.deepEqual(q0.items.map((i) => [i.key, i.title, i.review, i.state]), [['team/app!3', 'Declare count', id(3), 'paused']]);
     // twice is once; and a merge request of the queue is not reviewed by hand beside it
     assert.equal(((await svc.call('reviews.queue', { id: id(3) })) as Queue).items.length, 1);
@@ -469,7 +470,7 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     const st = (await get(svc, id(3))).review!;
     assert.deepEqual([st.status, st.mode, st.findings.map((f) => f.state)], ['published', 'queue', ['published']]);
     assert.equal(entry(await list(svc), 3).group, 'reviewed');
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
   });
 
   it('a review with nothing to say: no line comment, the closing note says so (the queue) – and by hand it is a draft with only its summary', async () => {
@@ -535,16 +536,15 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     await list(svc);
     // !1 has notes from the test before; !3 gets its own – the queue's review of !3 is given only those
     await svc.call('reviews.addNote', { id: id(3), text: 'Only the header matters here' });
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
     script = (step) => [call('finish', { summary: 'Başlık doğru.' })][step];
     const n0 = briefs.length;
     await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' });
-    await svc.call('jira.queue.pause', { paused: false });
     await until(async () => (((await svc.call('jira.queue')) as Queue).history.length ? true : undefined), 120_000, 'the queued review');
     const queued = briefs.slice(n0).map((b) => b.task).find((t) => /Title: Declare count/.test(t)) ?? '';
     assert.match(queued, /Notes from the person who asked for this review[^\n]*\n- Only the header matters here(\n|$)/);
     assert.doesNotMatch(queued, /Look at the division first|Also check count/, 'not the notes of another merge request');
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
 
     // stopped while it works: a note written then is kept, but no turn is asked for it
     let release = () => {};
@@ -652,7 +652,7 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     const svc = service();
     await setup(svc, gl.token, ['reviewer', 'reviewer-two']);
     await list(svc);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     // both reviewers give one finding, then wait until the test lets them finish
@@ -680,7 +680,6 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     assert.deepEqual((await list(svc)).running.sort(), [id(2), id(3)]);
     // the queue reaches !3 while its review (by hand) runs: it takes it over
     await svc.call('reviews.queue', { id: id(3), label: 'team/app!3' });
-    await svc.call('jira.queue.pause', { paused: false });
     const q = (await svc.call('jira.queue')) as Queue;
     assert.deepEqual([q.running, q.items.map((i) => i.state)], ['team/app!3', ['running']]);
     assert.equal((await get(svc, id(3))).review?.mode, 'queue');
@@ -697,7 +696,7 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     }, 30_000, 'the queue\'s history');
     assert.deepEqual([after.items.length, after.history[0].status], [0, 'reviewed – 1 comment']);
     await svc.call('reviews.discard', { id: id(2) });
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    emptyQueue(home);
   });
 
   it('the models are being tested: no review starts; the app closes: a running review stops and its findings are kept', async () => {

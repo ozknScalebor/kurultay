@@ -7,7 +7,7 @@ import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { fakeHost, type FakeHost, type HostKind } from '../fake-git-host.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
-import { tmpProject } from '../helpers.js';
+import { emptyQueue, HOLDS, pausedQueue, tmpProject } from '../helpers.js';
 
 /**
  * Merge request reviews, the less common ways: a change in two languages with a skill of the
@@ -96,7 +96,6 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     mkdirSync(tree(iid), { recursive: true });
     writeFileSync(join(tree(iid), 'left.txt'), 'left');
   };
-  const emptyQueue = () => writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
 
   before(async () => {
     gl = await fakeHost(kind, { files: FILES, me: 'ozkan' });
@@ -493,7 +492,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     const svc = service();
     await setup(svc);
     await list(svc);
-    emptyQueue();
+    pausedQueue(home);
     gl.commit('fix/eight', { 'README.md': '# app\n\nEight.\n' }, 'Eight more');
     gl.sync(8);
     gl.ghost(9, 'Lost', 'ali', 'e'.repeat(40));
@@ -509,6 +508,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     await svc.call('reviews.queue', { id: id(9), label: 'team/app!9' });
     await svc.call('reviews.queue', { id: id(8), label: 'team/app!8' });
     await svc.call('reviews.queue', { id: id(3), label: 'team/app!3' });
+    await svc.call('jira.queue.remove', { key: HOLDS });
     const before = posts().length;
     // !8: its second comment is taken neither on the line nor as a note; the closing note is
     gl.refuseLines.add(8);
@@ -548,7 +548,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     assert.equal(posts().length, before + 3, 'a stopped review of the queue sends nothing');
     await svc.call('reviews.discard', { id: id(3) });
     gl.shut(9);
-    emptyQueue();
+    emptyQueue(home);
   });
 
   it('a work tree is there while its review runs, also when the merge request is closed meanwhile; those an earlier version kept are taken away', async () => {
