@@ -584,7 +584,10 @@ describe('agent helpers', () => {
     assert.equal(isInside('a/b.txt', '/w'), true);
     assert.equal(isInside('/w', '/w/'), true);
     assert.equal(isInside('/wx/a.txt', '/w'), false);
-    assert.equal(isInside('/w/../etc/passwd'.replace('/w/..', ''), '/w'), false);
+    // by where it points, whatever it begins with
+    for (const p of ['/w/../etc/passwd', '/w/a/../../x', '../x', 'a/../../x', '/w/..', '/w\\..\\x', '/w//../x', '/w/./../x']) assert.equal(isInside(p, '/w'), false, p);
+    for (const p of ['/w/a/../b.txt', '/w/./a', 'a/../b', '/w/..a', '/w/a/..']) assert.equal(isInside(p, '/w'), true, p);
+    assert.equal(isInside('/w/a', '/x/../w'), true);
   });
 });
 

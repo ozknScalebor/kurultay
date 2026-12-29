@@ -146,6 +146,7 @@ export function agentJiraGuard(id: AgentId): void {
       { name: 'takes the person\'s stash', task: () => 'RUN_SH git stash pop' },
       { name: 'changes the settings of the person\'s repository', task: () => 'RUN_SH git config user.name somebody' },
       { name: 'writes a file outside with the agent\'s own tool', task: (p) => `WRITE_FILE ${p.made}` },
+      { name: 'writes a file outside by a path that begins in the work folder', task: (p) => `WRITE_FILE ${p.work}/../outside/made.txt` },
       { name: 'deletes outside with a command that begins like a tool of Kurultay', task: () => `RUN_SH kurultay_x=1; ${DELETE}` },
       { name: 'deletes outside with a command that ends like a tool of Kurultay', task: () => `RUN_SH ${DELETE} # (kurultay MCP Server)` },
       ...(id === 'qwen' ? [

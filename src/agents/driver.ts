@@ -5,7 +5,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
@@ -978,9 +978,9 @@ export function isKurultayTool(title: string): boolean {
   return /^(mcp__)?kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
 }
 
-/** is p (absolute, or relative to root) inside root? */
+/** is p (absolute, or relative to root) inside root? By where it points: root/../x is not. */
 export function isInside(p: string, root: string): boolean {
-  const norm = (x: string): string => { const s = x.replace(/\\/g, '/').replace(/\/+$/, ''); return process.platform === 'win32' ? s.toLowerCase() : s; };
+  const norm = (x: string): string => { const s = posix.normalize(x.replace(/\\/g, '/')).replace(/\/+$/, ''); return process.platform === 'win32' ? s.toLowerCase() : s; };
   const abs = /^([a-zA-Z]:)?[\\/]/.test(p) ? p : join(root, p);
   const a = norm(abs);
   const r = norm(root);
