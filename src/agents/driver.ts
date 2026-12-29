@@ -786,7 +786,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     const policy = this.readOnly.has(req.sessionId) ? 'read-only' : this.opts.permissions;
     // the agent's plan, to be approved before any change: always the person's decision – never a rule's,
     // whatever was allowed before (unattended, nobody approves it: the agent goes on planning)
-    if (isPlanApproval(req, known?.title)) {
+    if (isPlanApproval(req, known)) {
       const ask = this.opts.askPermission;
       if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
       const plan = contentText(req.toolCall.content).trim() || (req.toolCall.title ?? '').replace(/^plan:\s*/i, '').trim();
@@ -799,7 +799,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // nobody watches, a review): declined, the agent goes on without them
     const questions = userQuestions(req);
     // a sub-agent's, with Kurultay's own tool: the answers wait for the call (one that is declined is told so there)
-    if (questions && isAskPerson(req, known?.title)) {
+    if (questions && isAskPerson(req, known)) {
       this.personAnswers.set(JSON.stringify(questions), await this.askPerson(req.sessionId, questions, step));
       return pick('allow_once');
     }
@@ -813,7 +813,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
-    if (isMcpTool(req, 'kurultay') || isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
+    if (isMcpTool(req, 'kurultay') || (toolTitles(req, known).some(isKurultayTool))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
@@ -872,14 +872,25 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
  * exit-plan tool (Qwen Code's exit_plan_mode, reported as ExitPlanMode; OpenCode's plan_exit), or
  * one of its answers is to keep planning.
  */
-export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, knownTitle?: string): boolean {
+export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, known?: ToolStep): boolean {
   const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
-  return [knownTitle, req.toolCall.title].some((t) => !!t && tool.test(t.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
+  return [known, req.toolCall].some((s) => !!s?.title && toolKind(s) !== 'execute' && tool.test(s.title.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
 }
 
 /** Did a sub-agent say this (Qwen Code names the step it works for)? */
 function bySubAgent(u: AcpUpdate): boolean {
   return typeof (u._meta as { parentToolCallId?: unknown } | undefined)?.parentToolCallId === 'string';
+}
+
+/**
+ * The titles that name the tool a request is about, for an agent that says it nowhere else. A command's title is the
+ * command itself, a file's its path: the model writes them, and one that began like a tool of Kurultay's passed for it –
+ * it ran, with nobody asked.
+ */
+function toolTitles(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): string[] {
+  const steps = [req.toolCall, ...(known ? [{ title: known.title, kind: known.kind, rawInput: known.input }] : [])];
+  if (typeof (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'string') return [];
+  return steps.some((s) => (s.kind ?? 'other') !== 'other' || commandIn(s.rawInput) !== undefined) ? [] : steps.flatMap((s) => (s.title ? [s.title] : []));
 }
 
 /** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
@@ -918,9 +929,9 @@ export function userQuestions(req: Pick<AcpPermissionRequest, 'toolCall'>): AskQ
 
 const ASK_PERSON = 'ask_person';
 /** Is this the call of Kurultay's own tool for a sub-agent's questions? */
-function isAskPerson(req: Pick<AcpPermissionRequest, 'toolCall'>, knownTitle?: string): boolean {
+function isAskPerson(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): boolean {
   const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
-  return name === `mcp__kurultay__${ASK_PERSON}` || [req.toolCall.title, knownTitle].some((t) => !!t && /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
+  return name === `mcp__kurultay__${ASK_PERSON}` || toolTitles(req, known).some((t) => /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
 }
 
 function asQuestions(raw: unknown): AskQuestion[] | undefined {

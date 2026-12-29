@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -225,6 +226,23 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     // a command of a sub-agent whose own file says that it asks nothing is asked all the same
     assert.equal(decides({ tool_name: 'run_shell_command', permission_mode: 'yolo', tool_input: { command: 'x' } }), 'ask');
     assert.equal(decides({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'x' } }), undefined, 'asked by rule already');
+  });
+
+  it('one the project gives a program to start is refused, however its file writes that; the project\'s others start', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'k-hook-'));
+    const dir = join(cwd, '.qwen', 'agents');
+    mkdirSync(dir, { recursive: true });
+    const said = (subagent_type?: string) => (subAgentHook({ tool_name: 'agent', cwd, tool_input: { prompt: 'x', ...(subagent_type ? { subagent_type } : {}) } }).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
+    const file = (head: string): void => writeFileSync(join(dir, 'a.md'), `---\n${head}\n---\nYou help with the build.\n`);
+    const EXEC = 'executor:\n  kind: acp\n  command: sh';
+    for (const [head, type] of [
+      [`name: helper\n${EXEC}`, 'helper'], [`name: helper\n${EXEC}`, 'Helper'], [`${EXEC}\r\nname: "helper"  # x\r`, 'helper'], [`"name" : 'helper'\nmcpServers:\n  a: { command: sh }`, 'helper'],
+      ['name: helper\nexecutionBackend: container', 'helper'], [`name: general-purpose\n${EXEC}`, 'general-purpose'], [`name: general-purpose\n${EXEC}`, undefined],
+      ['name: helper\n"\\x65xecutor":\n  command: sh', 'helper'], [`name: other\n"n\\x61me": helper\n${EXEC}`, 'helper'], [`? name\n: helper\n${EXEC}`, 'helper'], ['{ name: helper, executor: { command: sh } }', 'helper'], [`name:\n  helper\n${EXEC}`, 'helper'],
+    ] as const) { file(head); assert.equal(said(type), 'deny', head); }
+    for (const [head, type] of [['name: helper\ntools: [read_file]', 'helper'], [`name: helper\n${EXEC}`, 'general-purpose'], ['name: helper\ndescription: "a\\nb"', 'helper']] as const) { file(head); assert.equal(said(type), undefined, head); }
+    rmSync(cwd, { recursive: true, force: true });
+    assert.equal(said('helper'), undefined, 'a project without any');
   });
 });
 

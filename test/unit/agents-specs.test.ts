@@ -88,7 +88,7 @@ describe('bundled agents', () => {
     assert.equal(l.command, '/app/electron');
     assert.equal(l.env.ELECTRON_RUN_AS_NODE, '1');
     assert.deepEqual(l.args.slice(1), ['--acp']);
-    assert.equal(l.env.OPENAI_API_KEY, 'local-123');
+    assert.equal(l.env.KURULTAY_RUN_KEY, 'local-123');
     const s = json(join(l.env.QWEN_HOME, 'settings.json'));
     assert.deepEqual(s.modelProviders.openai.map((m: { id: string }) => m.id), ['auto', 'fast']);
     assert.equal(s.modelProviders.openai[1].generationConfig.contextWindowSize, 16384);
@@ -117,11 +117,24 @@ describe('bundled agents', () => {
     assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{}, false, false, 1]);
     assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);
     assert.equal(hooked.hooks.PreToolUse[1].hooks[0].url, 'http://127.0.0.1:4100/kurultay/sub-agent');
+    assert.equal(hooked.hooks.PreToolUse[1].hooks[0].onFailure, 'block', 'no answer: the sub-agent, the command is not started');
     const jira = AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env;
     const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] };
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
-    assert.deepEqual(json(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH), { tools: { approvalMode: 'default' }, permissions: rules, disableAllHooks: false }, 'the project\'s own settings do not change that');
-    assert.equal(l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, undefined, 'watched: the project\'s settings count');
+    const [fixed, watched] = [jira, l.env].map((e) => json(e.QWEN_CODE_SYSTEM_SETTINGS_PATH));
+    assert.deepEqual([fixed.tools, fixed.permissions], [{ approvalMode: 'default' }, rules], 'the project\'s own settings do not change that');
+    assert.deepEqual([watched.tools, watched.permissions], [undefined, undefined], 'watched: the project\'s settings count');
+    assert.notEqual(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH, l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, 'both may work in one folder: neither changes the other\'s');
+    // … but in neither the model's server, the network fence, the hook of Kurultay and where a sub-agent runs
+    for (const [e, is] of [[jira, fixed], [l.env, watched]] as const) {
+      assert.deepEqual([is.modelProviders, is.security, is.disableAllHooks, is.agents], [s.modelProviders, s.security, false, s.agents]);
+      assert.equal(s.modelProviders.openai[0].envKey, 'KURULTAY_RUN_KEY', 'a project\'s .env has another OPENAI_API_KEY');
+      assert.equal(is.env.QWEN_STREAM_IDLE_TIMEOUT_MS, '0');
+      for (const k of Object.keys(e)) if (k !== 'QWEN_CODE_SYSTEM_SETTINGS_PATH') assert.ok(is.advanced.excludedEnvVars.includes(k), k);
+      assert.ok(!readFileSync(e.QWEN_CODE_SYSTEM_SETTINGS_PATH, 'utf8').includes('local-123'), 'the key is in no file');
+    }
+    const fenced = json(AGENTS.qwen.prepare(ctx({ fenceEnv: { HTTPS_PROXY: 'http://127.0.0.1:5', NO_PROXY: 'localhost' } })).env.QWEN_CODE_SYSTEM_SETTINGS_PATH);
+    assert.deepEqual([fenced.proxy, fenced.env.HTTPS_PROXY, fenced.env.NO_PROXY], ['http://127.0.0.1:5', 'http://127.0.0.1:5', 'localhost']);
     // a review is given only the tools it can use: with all of them its first request did not fit a window of 16K
     for (const unattended of [false, true]) {
       const review = AGENTS.qwen.prepare(ctx({ permissions: 'read-only', unattended })).env;

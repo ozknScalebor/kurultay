@@ -88,6 +88,8 @@ export interface AgentSpec {
 
 /** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start, an edit or a command */
 export const SUB_AGENT_HOOK = '/kurultay/sub-agent';
+/** the variable Qwen Code finds the gateway's key in: a project's own .env often has an OPENAI_API_KEY, which it takes instead */
+const RUN_KEY = 'KURULTAY_RUN_KEY';
 
 /** why a setting of an agent is not the user's to change */
 export const WHY = {
@@ -352,7 +354,7 @@ export const qwen: AgentSpec = {
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
-      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: qwenWindow(m.context), /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: RUN_KEY, generationConfig: { contextWindowSize: qwenWindow(m.context), /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
       // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
       // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
       // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
@@ -386,13 +388,14 @@ export const qwen: AgentSpec = {
     // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
     // has the edits and commands asked of a sub-agent whose own file says it asks nothing
     const hooks = (cfg.hooks ?? {}) as Record<string, unknown>;
-    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: 'Bearer $OPENAI_API_KEY' }, allowedEnvVars: ['OPENAI_API_KEY'], timeout: 30 }] };
+    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
     cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {
       ...ctx.fenceEnv,
       QWEN_HOME: qhome,
       OPENAI_BASE_URL: ctx.baseUrl,
+      [RUN_KEY]: ctx.apiKey,
       OPENAI_API_KEY: ctx.apiKey,
       OPENAI_MODEL: autoOf(ctx).id,
       // no request timeout of its own (a model of modelProviders has it in its generationConfig, NO_LIMITS: Qwen Code reads
@@ -409,13 +412,23 @@ export const qwen: AgentSpec = {
     // parent's after that one is gone, so other programs passed for them – now and then Windows' own, and the computer
     // was gone (the tests' machines were, 1 in 10)
     if (process.platform === 'win32') env.QWEN_SERVE_NO_MCP_POOL = '1';
-    if (ctx.unattended) {
-      // what is asked is not the project's to change where nobody watches: its own .qwen/settings.json wins over the
-      // agent's settings, but not over the computer's (which this file stands for)
-      const file = join(qhome, 'system-settings.json');
-      writeFileSync(file, JSON.stringify({ tools: { approvalMode: approval }, permissions: locked.permissions, disableAllHooks: false }, null, 2));
-      env.QWEN_CODE_SYSTEM_SETTINGS_PATH = file;
-    }
+    // the project's own .qwen/settings.json wins over the agent's settings, and its .env over the variables of the agent –
+    // but not over the settings of the computer, which this file stands for: which server the model is on, the network
+    // fence and Kurultay's hook are not the project's to change, and where nobody watches what is asked is not either
+    // (a file for each way it runs: a session and a Jira work may go on in the same folder)
+    const { QWEN_HOME: _home, [RUN_KEY]: _key, OPENAI_API_KEY: _same, ...kept } = { ...env, ...ctx.node?.env };
+    const file = join(qhome, `system-settings-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
+    writeFileSync(file, JSON.stringify({
+      ...(ctx.unattended ? { tools: { approvalMode: approval }, permissions: locked.permissions } : {}),
+      security: locked.security,
+      modelProviders: locked.modelProviders,
+      ...(ctx.fenceEnv.HTTPS_PROXY ? { proxy: ctx.fenceEnv.HTTPS_PROXY } : {}),
+      env: kept,
+      advanced: { excludedEnvVars: ['DEBUG', 'DEBUG_MODE', 'QWEN_HOME', RUN_KEY, 'OPENAI_API_KEY', ...Object.keys(kept)] },
+      agents: locked.agents,
+      disableAllHooks: false,
+    }, null, 2));
+    env.QWEN_CODE_SYSTEM_SETTINGS_PATH = file;
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
   },
   // a conversation is some files named after it: projects/<folder>/chats/<id>.jsonl, <id>.title.json, …

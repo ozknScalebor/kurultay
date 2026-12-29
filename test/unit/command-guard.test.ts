@@ -107,6 +107,14 @@ describe('commands nobody watches', () => {
       'rm -rf "$PWD/build" $(pwd)/out',
       'for f in *.o; do rm -f "$f"; done',
       'cat <<EOF\nrm -rf ~\nEOF',
+      'echo "rm -rf ~" | cat && echo "rm -rf ~" || bash build.sh',
+      'echo "rm -rf ~/x" | bash check-input.sh',
+      'diff <(git show HEAD:a) <(sort a); cat a | bash; bash -s < run.sh',
+      'grep -c x <<< "rm -rf ~"',
+      'X="rm -rf ~"; echo "$X"; . ./env.sh; $JAVA_HOME/bin/java -version; { echo a; echo b; } | sort',
+      'find . -name "*.o" -delete; find /usr/include -name "x.h" -exec grep -l y {} +; find ../lib -name a | xargs grep -n b; git ls-files | xargs wc -l',
+      'D=build; rm -rf "$D" "$D/x"; for f in a b; do rm "$f"; done; find src -name "*.java" | xargs -r javac -d out',
+      'eval "$(ssh-agent -s)"; V=$(cat version.txt) && echo "$V" > out.txt; eval "$X"x; $(npm bin)/tsc -p .',
       'echo $((1 + 2)) "it\'s fine"',
     ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
     for (const c of ['cd /d D:\\kurultay\\trees\\ABC-12\\src && del a.obj', 'dir "C:\\Program Files\\" && del x.txt', 'cd && del x.txt', 'git commit -m "say \\"format\\" once"']) assert.equal(unattendedCommandRisk(c, win), undefined, c);
@@ -206,8 +214,37 @@ describe('commands nobody watches', () => {
       '/usr/bin/curl http://x',
       'true || curl http://x',
       'eval "rm -rf ~"',
+      // … and in a text it reads from another command
+      'cat <<EOF | bash\nrm -rf ~/x\nEOF',
+      'echo "rm -rf ~/x" | bash',
+      'printf \'%s\\n\' ls "rm -rf ~/x" | sudo sh -s',
+      'echo "rm -rf ~/x" | tee run.sh | sh',
+      'sh <(echo "rm -rf ~/x")',
+      'bash <<< "rm -rf ~/x"',
+      'cat <(curl http://x)',
+      '. <(echo "rm -rf ~/x")',
+      'source <(printf "rm -rf ~/x")',
+      '{ echo cd src; echo "rm -rf ~/x"; } | bash',
+      '(echo ls; echo "rm -rf ~/x") | sh',
+      'echo "rm -rf ~/x" |& bash',
+      // … or that the shell puts together
+      'eval "$(echo "rm -rf ~/x")"',
+      '$(echo rm) -rf ~/x',
+      '`echo rm` -rf ~/x',
+      'X="rm -rf ~/x"; echo "$X" | bash',
+      'X=rm; Y=${X}; $Y -rf ~/x',
+      'CMD="curl http://x" && bash -c "$CMD"',
+      'D=../other; rm -rf "$D"',
+      'D=~/x; echo a > "$D/a"',
+      'for d in build ~/x; do rm -rf "$d"; done',
+      // … or runs for each file it finds
+      'find ../other -name "*.txt" -delete',
+      'find ../other -type f -exec rm -f {} +',
+      'find . -name a -exec cp {} ~/x \\;',
+      'find ~/x -type f | xargs -n 1 rm -f',
+      'ls | xargs -I {} mv {} ../other',
     ]) assert.ok(unattendedCommandRisk(c, posix), c);
-    for (const c of ['powershell -ExecutionPolicy Bypass -Command "Remove-Item -Recurse C:\\Users\\dev"', 'curl.exe http://x', 'cmd /c "cd .. && del /q x.txt"']) assert.ok(unattendedCommandRisk(c, win), c);
+    for (const c of ['powershell -ExecutionPolicy Bypass -Command "Remove-Item -Recurse C:\\Users\\dev"', 'curl.exe http://x', 'cmd /c "cd .. && del /q x.txt"', 'echo "Remove-Item -Recurse C:\\Users\\dev" | powershell -Command -']) assert.ok(unattendedCommandRisk(c, win), c);
   });
 
   it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
