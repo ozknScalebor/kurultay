@@ -233,6 +233,12 @@ describe('desktop: a diff with the numbers of its lines', () => {
     assert.deepEqual(early.map((x) => [x.path, x.lines.length]), [['a', 2], ['b', 3]]);
   });
 
+  it('a name git writes in quotes: as it is, also of a file without lines; the one before it stays', () => {
+    const f = M.parseDiff('diff --git a/bin b/bin\nBinary files a/bin and b/bin differ\ndiff --git "a/we\\"ird\\\\n.txt" "b/we\\"ird\\\\n.txt"\n--- "a/we\\"ird\\\\n.txt"\n+++ "b/we\\"ird\\\\n.txt"\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/x b/x "b/tab\\tor\\011.bin"\nBinary files differ\n');
+    assert.deepEqual(f.map((x) => [x.path, x.lines.length]), [['bin', 0], ['we"ird\\n.txt', 3], ['tab\tor\t.bin', 0]]);
+    assert.equal(f[2].oldPath, 'x b/x');
+  });
+
   it('nothing to read: no files; CRLF line ends are read as LF', () => {
     assert.deepEqual(M.parseDiff(''), []);
     assert.deepEqual(M.parseDiff('--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n')[0].lines.map((l) => l.text), ['@@ -1 +1 @@', 'a', 'b']);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6087,6 +6087,105 @@ test('a very large change: every file is in its window, in its place and with al
     await commit.locator('nav [data-nav="lib/one-line.js"]').click();
     await commit.locator('.dvfile[data-file="lib/one-line.js"]').getByText('Not shown: its changes are more than 16 MB').waitFor();
     assert.equal(await commit.locator('nav [data-nav="lib/one-line.js"]').textContent(), 'one-line.js+1 −1');
+    assert.deepEqual(failed, []);
+  } finally {
+    await second.close();
+  }
+});
+
+test('the diff window opens at what was clicked: a turn\'s own changes – an earlier one\'s, too, to read –, each of its files, also one without lines; in the Git panel one that was moved, or taken out of git and is still there', async () => {
+  const own = tmp('k-ui-opens-home-');
+  const many = (w) => Array.from({ length: 300 }, (_, i) => `${w} ${i + 1}\n`).join('');
+  const proj = write(tmp('k-ui-opens-'), { 'a.txt': 'a\n', 'long.txt': many('old'), 'moved.txt': many('moved'), 'out.txt': many('out'), 'same.txt': 'same\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'config', 'core.autocrlf', 'false');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const added = (path, lines) => `--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
+  const turn = (id, diff, files) => {
+    const diffPath = join(own, `${id}.diff`);
+    writeFileSync(diffPath, diff);
+    return { id, text: `Do ${id}`, at, mode: 'task', steps: [], todos: [], result: { status: 'done', applied: true, diffPath, files } };
+  };
+  const long = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`);
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/opens-1.json': JSON.stringify({ id: 'opens-1', project: proj, title: 'Opens', createdAt: at, updatedAt: at, status: 'done', turns: [
+      turn('t1', added('first.txt', ['of the first turn']), [{ path: 'first.txt', status: 'added', added: 1, removed: 0 }]),
+      turn('t2', added('a-long.txt', long) + added('last.txt', ['of the last turn']), [{ path: 'a-long.txt', status: 'added', added: 300, removed: 0 }, { path: 'empty.txt', status: 'added', added: 0, removed: 0 }, { path: 'icon.png', status: 'modified', added: 0, removed: 0, unkept: true }, { path: 'last.txt', status: 'added', added: 1, removed: 0 }]),
+    ], diffComments: [{ turn: 't2', path: 'last.txt', line: 1, side: 'new', code: 'of the last turn', text: 'Why?' }] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const failed = [];
+    w.on('pageerror', (e) => failed.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    await w.evaluate(() => { location.hash = '#/s/opens-1'; });
+    const win = w.locator('.diffview');
+    const names = () => win.locator('.dvfile').evaluateAll((els) => els.map((e) => e.dataset.file));
+    /** the nth of the files with this name: seen as a whole, or from its first line on */
+    const seen = (path, n = 0) => win.locator(`.dvfile[data-file="${path}"]`).nth(n).evaluate((e) => {
+      const b = e.closest('.dvfiles').getBoundingClientRect();
+      const f = e.getBoundingClientRect();
+      return f.top >= b.top - 1 && (f.top <= b.top + 1 || f.bottom <= b.bottom + 1);
+    });
+    const close = () => win.getByRole('button', { name: 'Close' }).click();
+
+    // an earlier turn: what it changed, to read
+    await w.locator('.turn[data-turn="t1"]').getByRole('button', { name: 'View diff' }).click();
+    await win.locator('.dvl.add', { hasText: 'of the first turn' }).waitFor();
+    assert.deepEqual(await names(), ['first.txt']);
+    await win.locator('.dvold').getByText('This is what an earlier turn changed.').waitFor();
+    assert.deepEqual([await win.locator('.lc').count(), await win.locator('.dvc').count(), await win.getByRole('button', { name: /to the agent$/ }).isDisabled()], [0, 0, true]);
+    assert.equal(await win.locator('footer').textContent(), 'Send to the agent', 'the comment there is belongs to the last turn');
+    await close();
+    // the last one: comments on its lines, and the files that have none in the diff
+    await w.locator('.turn[data-turn="t2"]').getByRole('button', { name: 'View diff' }).click();
+    await win.waitFor();
+    assert.deepEqual(await names(), ['a-long.txt', 'empty.txt', 'icon.png', 'last.txt']);
+    assert.deepEqual([await win.locator('.dvold, .dvnone').count(), await win.locator('nav [data-nav="last.txt"] .ncount').textContent(), await win.getByRole('button', { name: 'Send 1 comment to the agent' }).isDisabled()], [0, '1 ●', false]);
+    assert.ok((await win.locator('.lc').count()) > 100);
+    await close();
+    // the Session card: the file that was clicked
+    await w.locator('aside.details .fpath', { hasText: 'icon.png' }).click();
+    await win.locator('.dvfile[data-file="icon.png"]').getByText('Not shown: binary, or too large to keep').waitFor();
+    assert.ok(await seen('icon.png'));
+    await close();
+
+    // the Git panel: moved outside git, only its new name ticked; taken out of git and still there; back as it was
+    writeFileSync(join(proj, 'long.txt'), many('new'));
+    renameSync(join(proj, 'moved.txt'), join(proj, 'renamed.txt'));
+    git(proj, 'add', 'renamed.txt');
+    git(proj, 'rm', '-q', '--cached', 'out.txt');
+    writeFileSync(join(proj, 'same.txt'), 'other\n');
+    git(proj, 'add', 'same.txt');
+    writeFileSync(join(proj, 'same.txt'), 'same\n');
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    await w.locator('.gfile[data-path="renamed.txt"]').waitFor();
+    const row = (path) => w.locator(`.gfile[data-path="${path}"]`);
+    await row('moved.txt').locator('button.p').click();
+    await win.waitFor();
+    assert.deepEqual(await names(), ['long.txt', 'out.txt', 'renamed.txt', 'out.txt']);
+    assert.ok(await seen('renamed.txt'));
+    await close();
+    for (const [i, kind] of [[0, 'del'], [1, 'add']]) {
+      await row('out.txt').filter({ has: w.locator('.st', { hasText: kind === 'del' ? 'D' : '?' }) }).locator('button.p').click();
+      await win.waitFor();
+      assert.ok(await seen('out.txt', i), kind);
+      assert.equal(await win.locator('.dvfile[data-file="out.txt"]').nth(i).locator('.dvl').nth(1).getAttribute('class'), `dvl ${kind}`);
+      // … and by the list on the left, whichever is seen now
+      await win.locator('nav [data-nav="out.txt"]').nth(1 - i).click();
+      assert.ok(await seen('out.txt', 1 - i), `the other than ${kind}`);
+      await close();
+    }
+    await row('same.txt').locator('button.p').click();
+    await win.getByText('There is nothing to show of same.txt: it is as it was at the last commit.').waitFor();
+    await close();
     assert.deepEqual(failed, []);
   } finally {
     await second.close();

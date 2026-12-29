@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { existsSync, rmdirSync, rmSync } from 'node:fs';
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CONVENTIONAL } from '../integrations/gitlab.js';
-import { errorMessage, mapLimit } from '../util/async.js';
+import { errorMessage } from '../util/async.js';
 import { absent, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
 import { plural, unthought } from '../util/text.js';
@@ -375,7 +376,7 @@ export async function gitCheckout(root: string, branch: string): Promise<void> {
   if (!branches.includes(branch)) throw new Error(`no local branch ${branch}`);
   // (commits made on no branch would be left behind, with nothing that leads back to them)
   // (git cannot say: it is not gone from)
-  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'], 'could not look for commits that are on no branch'));
+  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags', '--'], 'could not look for commits that are on no branch'));
   if (loose) throw new Error(`${plural(loose, 'commit')} here ${loose === 1 ? 'is' : 'are'} on no branch and would be lost – make a branch for ${loose === 1 ? 'it' : 'them'} (New branch) or push ${loose === 1 ? 'it' : 'them'} first`);
   await must(root, ['switch', '--quiet', branch], `could not switch to ${branch}`);
 }
@@ -524,7 +525,7 @@ export async function workCounts(root: string, st: Extract<GitStatus, { repo: tr
   const count = (...but: Array<string | undefined>): Promise<number> => {
     const not = [...new Set(but.filter((x): x is string => !!x))];
     const key = not.join(' ');
-    if (!counts.has(key)) counts.set(key, git(root, ['rev-list', '--count', 'HEAD', ...(not.length ? ['--not', ...not] : [])]).then((r) => Number(r.stdout.trim()) || 0));
+    if (!counts.has(key)) counts.set(key, git(root, ['rev-list', '--count', 'HEAD', ...(not.length ? ['--not', ...not] : []), '--']).then((r) => Number(r.stdout.trim()) || 0));
     return counts.get(key)!;
   };
   const base = into ?? local;
@@ -595,7 +596,7 @@ export async function takeIn(root: string, ref: string, message?: string): Promi
 /** Did this folder stand on a commit before? What the server has then is not somebody else's: it was written again here (amended, rebased). */
 export async function stoodOn(root: string, ref: string): Promise<boolean> {
   const at = (await git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`])).stdout.trim();
-  return !!at && (await git(root, ['rev-list', '-g', 'HEAD'])).stdout.split('\n').includes(at);
+  return !!at && (await git(root, ['rev-list', '-g', 'HEAD', '--'])).stdout.split('\n').includes(at);
 }
 
 /** The branch of the work under another name (it is not on the server yet). */
@@ -676,21 +677,23 @@ const ONE_FILE = 16 * 1024 * 1024;
 
 const PATCH = ['--no-color', '--no-ext-diff', '-M'];
 /** written as the window reads it, whatever the person's own git settings say */
-const PLAIN = ['diff.noprefix=false', 'diff.mnemonicPrefix=false', 'diff.srcPrefix=a/', 'diff.dstPrefix=b/', 'diff.relative=false', 'diff.submodule=short', 'log.diffMerges=separate'].flatMap((c) => ['-c', c]);
+const PLAIN = ['diff.noprefix=false', 'diff.mnemonicPrefix=false', 'diff.srcPrefix=a/', 'diff.dstPrefix=b/', 'diff.relative=false', 'diff.submodule=short', 'log.diffMerges=separate', 'log.showRoot=true'].flatMap((c) => ['-c', c]);
 /** a commit against its parent; one that merges against the branch it was made on – what came in with it */
 const COMMIT = ['-m', '--first-parent', '--format='];
+/** a file's name in a diff, as git writes it: one with a quote, a backslash or a tab in it stands in quotes */
+const named = (side: 'a' | 'b', path: string) => (/["\\\p{Cc}]/u.test(path) ? `"${side}/${path.replace(/["\\]/g, '\\$&').replace(/\p{Cc}/gu, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, '0')}`)}"` : `${side}/${path}`);
 /** a file that cannot be shown, and why – as git writes what is not a line of it */
-const notShown = (path: string, why: string) => `diff --git a/${path} b/${path}\n\\ Not shown: ${why}\n`;
+const notShown = (path: string, why: string) => `diff --git ${named('a', path)} ${named('b', path)}\n\\ Not shown: ${why}\n`;
 const MB = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 
 /** What `git diff …` or `git show …` tells, up to `max` characters; the files beyond that by their names and line counts. */
 async function changes(root: string, verb: 'diff' | 'show', rest: string[], max: number): Promise<{ diff: string; later: LaterFile[] }> {
-  // (some large files are no reason to ask for each of the others by itself)
-  const all = await git(root, [...PLAIN, verb, ...PATCH, ...rest], process.env, 60_000, undefined, 4 * ONE_FILE);
+  // (some large files are no reason to ask for each of the others by itself; "--": a file can be called HEAD)
+  const all = await git(root, [...PLAIN, verb, ...PATCH, ...rest, '--'], process.env, 60_000, undefined, 4 * ONE_FILE);
   // (ended: it is even more than that, or took too long)
   if (all.code && !all.ended) throw new Error(`git ${verb}: ${short(all.stderr || all.stdout) || 'it failed'}`);
   if (!all.code && all.stdout.length <= max) return { diff: all.stdout, later: [] };
-  const files = [...parseNumstat(await must(root, [...PLAIN, verb, ...PATCH, '--numstat', '-z', ...rest], `git ${verb}`))];
+  const files = [...parseNumstat(await must(root, [...PLAIN, verb, ...PATCH, '--numstat', '-z', ...rest, '--'], `git ${verb}`))];
   // (no line of a file begins like this: git puts a sign before each; a file that became a link has two such parts)
   const texts = all.code ? [] : all.stdout.split(/(?<=\n)(?=diff --)/);
   const later: LaterFile[] = [];
@@ -714,6 +717,22 @@ async function ofFile(root: string, { path, from }: OneFile, args: string[]): Pr
   return { path, diff: r.stdout };
 }
 
+/**
+ * The files asked for, in their order, until they are much together – the first one always; the window asks for the
+ * others again. Git reads some at once, each is a process; how large a new file is, nobody said: one after another.
+ */
+async function upTo(files: OneFile[], read: (f: OneFile) => Promise<{ path: string; diff: string }>): Promise<Array<{ path: string; diff: string }>> {
+  const got: Array<{ path: string; diff: string }> = [];
+  for (let size = 0; got.length < files.length && size < AT_ONCE; ) {
+    const next = files.slice(got.length, got.length + 4);
+    const fresh = next.findIndex((f) => f.fresh);
+    const some = await Promise.all((fresh < 0 ? next : next.slice(0, fresh || 1)).map(read));
+    got.push(...some);
+    size += some.reduce((n, f) => n + f.diff.length, 0);
+  }
+  return got;
+}
+
 /** a commit's full id: only a hex id that git resolves to a commit of this repository is read */
 async function commitOf(root: string, sha: string): Promise<string> {
   if (!/^[0-9a-f]{4,64}$/i.test(sha)) throw new Error('not a commit id');
@@ -733,10 +752,10 @@ export async function gitCommitDiff(root: string, sha: string, max = AT_ONCE): P
   return { ...all, sha: short7 || full.slice(0, 7), subject: subject ?? '', author: author ?? '', at: at ?? '' };
 }
 
-/** Some files of a commit, each as a diff: those gitCommitDiff only named. */
+/** Some files of a commit, each as a diff: those gitCommitDiff only named (`upTo` much at once). */
 export async function gitCommitFiles(root: string, sha: string, files: OneFile[]): Promise<Array<{ path: string; diff: string }>> {
   const full = await commitOf(root, sha);
-  return mapLimit(files, 6, (f) => ofFile(root, f, ['show', ...COMMIT, full]));
+  return upTo(files, (f) => ofFile(root, f, ['show', ...COMMIT, full]));
 }
 
 /** What is staged, as a diff for the model that writes the commit message (cut to `max` characters). */
@@ -747,13 +766,18 @@ export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: st
   return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff, files: names };
 }
 
-/** What git lists as changed, and what it is changed against (no commit yet: everything is new) */
+/** The tree with nothing in it, which git knows without having it (an older git does not say its format: SHA-1). */
+const emptyTree = (format?: string) => createHash(format === 'sha256' ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
+
+/** What git lists as changed, what it is changed against (no commit yet: nothing at all), and the top of the repository */
 async function changed(root: string): Promise<{ files: GitFile[]; base: string[]; top: string }> {
   // only the status (a rename shows with both names) and whether there is a commit at all – not the whole panel's
   // seven commands: a click opens the file at once
-  const [all, head, up] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD']), git(root, ['rev-parse', '--show-cdup'])]);
+  const [all, head, up] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD']), git(root, ['rev-parse', '--show-toplevel', '--show-object-format'])]);
   if (all.code) throw new Error(short(all.stderr) || 'not a git repository');
-  return { files: parseStatus(all.stdout).files, base: head.code ? ['--cached', '--root'] : ['HEAD'], top: join(root, up.stdout.trim()) };
+  // (the project can be a link to a folder in the repository: git says where its top is)
+  const [top = '', format] = up.stdout.split(/\r?\n/);
+  return { files: parseStatus(all.stdout).files, base: [head.code ? emptyTree(format) : 'HEAD'], top: top || root };
 }
 
 /**
@@ -783,19 +807,22 @@ export async function gitChanges(root: string, max = AT_ONCE): Promise<Changes> 
 
 /**
  * Some of the changed files, each as such a diff – those gitChanges only named. `diff` is empty when there is no such
- * change (any more): of the folder nothing is read but what git knows, or lists as new.
+ * change (any more): of the folder nothing is read but what git knows, or lists as new. `upTo` much at once.
  */
 export async function gitFilesDiff(root: string, files: OneFile[]): Promise<Array<{ path: string; diff: string }>> {
   const { files: all, base, top } = await changed(root);
-  const fresh = new Set(all.filter((f) => f.untracked).map((f) => f.path));
-  return mapLimit(files, 6, async (f) => {
-    if (!f.fresh) return ofFile(root, f, ['diff', ...base]);
-    return { path: f.path, diff: fresh.has(f.path) ? ((await newFileDiff(top, f.path)) ?? notShown(f.path, `the file has more than ${MB(ONE_FILE)}`)) : '' };
+  const [fresh, tracked] = [true, false].map((is) => new Set(all.filter((f) => f.untracked === is).map((f) => f.path)));
+  return upTo(files, async (f) => {
+    // (it can have been staged since it was named, or taken back)
+    if (fresh.has(f.path) && (f.fresh || !tracked.has(f.path))) return { path: f.path, diff: (await newFileDiff(top, f.path)) ?? notShown(f.path, `the file has more than ${MB(ONE_FILE)}`) };
+    return f.fresh && !tracked.has(f.path) ? { path: f.path, diff: '' } : ofFile(root, f, ['diff', ...base]);
   });
 }
 
 /** A new file as git shows it (all lines added) – read directly; a binary one is only named. Not read when it has more than `max`. */
 async function newFileDiff(top: string, path: string, max = ONE_FILE): Promise<string | undefined> {
+  // (git names a new folder only when it is one of its own)
+  if (path.endsWith('/')) return notShown(path, 'it is a git repository of its own');
   const at = join(top, path);
   let buf: Buffer;
   let link = false;
@@ -808,14 +835,16 @@ async function newFileDiff(top: string, path: string, max = ONE_FILE): Promise<s
     buf = link ? Buffer.from(await readlink(at)) : await readFile(at);
   } catch (e) {
     // (gone since git listed it, or it cannot be opened: another program has it)
-    return absent(at) ? '' : notShown(path, `it could not be read (${errorMessage(e)})`);
+    if (!absent(at)) return notShown(path, `it could not be read (${errorMessage(e)})`);
+    return path.includes('\ufffd') ? notShown(path, 'its name is not UTF-8') : '';
   }
-  const head = `diff --git a/${path} b/${path}\nnew file mode ${link ? '120000' : '100644'}\n`;
-  if (buf.subarray(0, 8000).includes(0)) return `${head}Binary files /dev/null and b/${path} differ\n`;
+  const name = named('b', path);
+  const head = `diff --git ${named('a', path)} ${name}\nnew file mode ${link ? '120000' : '100644'}\n`;
+  if (buf.subarray(0, 8000).includes(0)) return `${head}Binary files /dev/null and ${name} differ\n`;
   const text = buf.toString('utf8');
   if (!text.length) return head;
   const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
-  return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
+  return `${head}--- /dev/null\n+++ ${name}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
 }
 
 /** A model's answer as a commit message: no thinking, fences, quotes or "Commit message:" in front. */

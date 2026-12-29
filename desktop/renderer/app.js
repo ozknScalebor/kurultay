@@ -3113,7 +3113,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
     const place = placeOf();
     // (a diff that cannot be read says why – it did nothing)
-    const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
+    const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff(undefined, undefined, t.id)) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
     const canDiscard = discardable(t);
     const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null;
@@ -3162,16 +3162,24 @@ function sessionScreen(id, projectArg, opts = {}) {
   /**
    * The changes in a window of their own: the session's last task's (comments on their lines go to the
    * agent), or – `given` – another diff to read only (a file of the Git panel against the last commit).
-   * `focus`: the file shown first.
+   * `focus`: the file shown first, { path, fresh: a new one git does not have }. `of`: the turn whose button it was.
    */
-  async function showDiff(focus, given) {
-    const [{ diff, live: sofar }, s0] = given ? [{ diff: given.diff, live: false }, { turns: [], diffComments: [] }] : await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
+  async function showDiff(focus, given, of) {
+    const [{ diff, live: sofar, turn: shown }, s0] = given ? [{ diff: given.diff, live: false }, { turns: [], diffComments: [] }] : await Promise.all([call('sessions.diff', { id, turn: of }), call('sessions.get', { id })]);
     const files = diffFiles(diff, given?.later);
-    const turn = s0.turns.find((t) => t.id === s0.diffTurn);
+    const turn = s0.turns.find((t) => t.id === shown);
+    // (a file of the turn without lines in its diff is named, too, in its place)
+    for (const [i, f] of (turn?.result?.files ?? []).entries()) {
+      if (files.some((x) => x.path === f.path)) continue;
+      const why = f.unkept ? 'binary, or too large to keep' : f.added || f.removed ? 'its lines were not kept' : '';
+      files.splice(i, 0, { path: f.path, oldPath: f.path, lines: why ? [{ kind: 'note', text: `\\ Not shown: ${why}` }] : [], add: f.added, del: f.removed });
+    }
     const gone = !sofar && !!turn && (turn.result?.discarded || !turn.result?.applied);
+    // the comments are on what was changed last: an earlier turn's changes are to read, also while the next one works
+    const old = !!turn && (turn.id !== s0.diffTurn || (!!of && s0.running));
     // while the agent works: what it changed so far, to read – comments when its turn is done; a given diff is to read
-    const still = !!given || gone || !!sofar;
-    let comments = s0.diffComments ?? [];
+    const still = !!given || gone || !!sofar || old;
+    let comments = turn && turn.id !== s0.diffTurn ? [] : s0.diffComments ?? [];
     let editing = null; // { path, line, side, code, draft }
     const key = (c) => `${c.path}\u0000${c.side}\u0000${c.line}`;
     const prev = document.activeElement;
@@ -3194,14 +3202,15 @@ function sessionScreen(id, projectArg, opts = {}) {
     const toAim = () => aim?.el.scrollIntoView({ block: 'start' });
     for (const on of ['wheel', 'pointerdown', 'keydown']) body.addEventListener(on, () => { aim = null; }, { capture: true, passive: true });
     /** a file from its first line on, and from the start of its lines: where another file was scrolled to sideways, a shorter one shows nothing */
-    const showFile = (path) => {
-      const i = files.findIndex((f) => f.path === path);
-      if (i < 0) return;
-      aim = files[i];
-      drawFrom(i);
+    const showFile = (f) => {
+      aim = f;
+      drawFrom(files.indexOf(f));
       toAim();
       body.scrollLeft = 0;
     };
+    // the file one clicked elsewhere. (Taken out of git and still there, it is in the diff twice: deleted, then new. One
+    // that was moved is there under its new name.)
+    const meant = focus && ((focus.fresh ? files.findLast((f) => f.path === focus.path) : files.find((f) => f.path === focus.path)) ?? files.find((f) => f.oldPath === focus.path));
     const save = (c, text) => act(null, async () => {
       const r = await call('sessions.diffComment', { id, path: c.path, line: c.line, side: c.side, code: c.code, text });
       comments = r.comments;
@@ -3300,10 +3309,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (reading || !wanted.size) return;
       reading = true;
       const top = body.getBoundingClientRect().top;
-      const some = [...wanted].map((f) => ({ f, far: Math.abs(f.el.getBoundingClientRect().top - top) })).sort((a, b) => a.far - b.far).slice(0, 20).map((x) => x.f);
+      let some = [...wanted].map((f) => ({ f, far: Math.abs(f.el.getBoundingClientRect().top - top) })).sort((a, b) => a.far - b.far).slice(0, 20).map((x) => x.f);
       const got = await given.read(some.map(({ later: { path, from, fresh } }) => ({ path, from, fresh }))).then((r) => r.files, (e) => e);
       reading = false;
       if (!back.isConnected) return;
+      // (the first of them only, when they are much together)
+      if (Array.isArray(got)) some = some.slice(0, got.length);
       some.forEach((f, i) => {
         wanted.delete(f);
         const say = (...x) => set(f.blocks[0].el, h('span', {}, ...x));
@@ -3331,7 +3342,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       roomFor();
       told();
       toAim();
-      void readWanted();
+      // (now that these have their lines, others may no longer be near: that is seen first)
+      window.requestAnimationFrame(() => setTimeout(() => void readWanted()));
     };
     /**
      * A box cannot be higher than 2^25 px of the screen (Chromium): the files beyond could not be come to. Before a very
@@ -3374,11 +3386,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       f.sum = h('span', {}, sums(f));
       f.rows = h('div');
       f.el = h('div', { class: 'dvfile', 'data-file': f.path }, h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), f.sum), f.rows);
-      f.tab = h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => showFile(f.path) }, h('span', {}, f.path.split('/').pop()), h('span'));
+      f.tab = h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => showFile(f) }, h('span', {}, f.path.split('/').findLast(Boolean)), h('span'));
       tab(f);
       lay(f);
     }
-    const lines = h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
+    const lines = h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : old ? h('div', { class: 'banner dvnote dvold' }, 'This is what an earlier turn changed. Comments go on the changes of the last turn, once it is done.') : null,
+      focus && !meant ? h('div', { class: 'banner dvnote dvnone' }, `There is nothing to show of ${focus.path}${given ? ': it is as it was at the last commit' : ''}.`) : null,
       ruler, files.length ? files.map((f) => f.el) : h('div', { class: 'empty' }, 'No changes.'));
     wide(files);
     roomFor();
@@ -3430,15 +3443,15 @@ function sessionScreen(id, projectArg, opts = {}) {
     drawFrom(0);
     document.addEventListener('keydown', esc, true);
     document.body.append(back);
-    if (focus) showFile(focus);
+    if (meant) showFile(meant);
   }
 
   /** Every changed file of the Git panel against the last commit, in a window – at one file when it was clicked. */
-  async function gitAllDiff(focus) {
+  async function gitAllDiff(file) {
     const { project } = data;
     const { diff, later } = await call('git.diff', { project });
     const read = (files) => call('git.diff', { project, files });
-    await showDiff(focus, { diff, later, read, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
+    await showDiff(file && { path: file.path, fresh: file.untracked }, { diff, later, read, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
   }
 
   /** One commit of the Git panel's list in the same window: the files it changed on the left, their diff on the right. */
@@ -3550,7 +3563,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff({ path: f.path }, undefined, changedTurn.id)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
         earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still ${placeOf()} from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null) : null),
@@ -3710,7 +3723,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
       h('input', { type: 'checkbox', checked: f.staged && !f.unstaged ? true : undefined, disabled: busy || f.conflict ? true : undefined, 'aria-label': `Stage ${f.path}`, onchange: (e) => gitAct(e.currentTarget, 'git.stage', { paths: [f.path], on: e.currentTarget.checked }) }),
       h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
-      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f.path)); } }, f.path),
+      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f)); } }, f.path),
       f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
     // what is typed is kept in G.creds: the card is drawn again under the person's hands (a look at the repository that
     // was on its way when the server asked) – an emptied password went out as none, and the server only asked again
@@ -3918,7 +3931,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
       if (!v) {
-        v = { el: h('div', { class: 'turn', 'data-turn': t.id }), part: partsOf(), wl: flowLog({ viewDiff: () => showDiff() }) };
+        v = { el: h('div', { class: 'turn', 'data-turn': t.id }), part: partsOf(), wl: flowLog({ viewDiff: () => showDiff(undefined, undefined, t.id) }) };
         views.set(t.id, v);
       }
       if (v.log !== t.log) v.wl.update((v.log = t.log));

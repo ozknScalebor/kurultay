@@ -294,7 +294,8 @@ export class FolderSnapshot {
   async preview(record: string): Promise<string> {
     const { before, after, changes } = await this.compared(record);
     if (!changes.length) return '';
-    const args = ['diff', '--no-renames', '--submodule=short', before, after];
+    // (written as the window reads it, whatever the person's own git settings say)
+    const args = ['diff', '--no-renames', '--submodule=short', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', before, after];
     const plain = await this.git(args);
     if (!plain.includes('\r\n')) return plain;
     // files with lines that only end in another way: without those where git makes the ends the same (as in `since`)

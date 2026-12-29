@@ -499,7 +499,10 @@ export function parseDiff(diff) {
   // what is left of the hunk read now: its lines are the file's, whatever they start with
   let leftOld = 0;
   let leftNew = 0;
-  const strip = (p) => p.replace(/^"|"$/g, '').replace(/^[ab]\//, '');
+  // (git writes a name with a quote, a backslash or a tab in quotes, those as escapes)
+  const ESC = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+  const plain = (p) => (/^".*"$/.test(p) ? p.slice(1, -1).replace(/\\(?:([0-7]{3})|(.))/g, (_, n, c) => (n || ESC[c] ? String.fromCharCode(n ? parseInt(n, 8) : ESC[c]) : c)) : p);
+  const strip = (p) => plain(p).replace(/^[ab]\//, '');
   // (a CR alone is inside its line, as for git: counted as a line of its own, the last ones of the hunk were lost)
   const all = String(diff ?? '').replace(/\r\n/g, '\n').split('\n');
   for (let i = 0; i < all.length; i++) {
@@ -525,9 +528,9 @@ export function parseDiff(diff) {
       f.lines.push({ kind: 'note', text: raw });
       continue;
     }
-    const g = /^diff --git a\/(.+?) b\/(.+)$/.exec(raw);
+    const g = /^diff --git (.+) ("b\/(?:[^"\\]|\\.)*")$/.exec(raw) ?? /^diff --git ("a\/(?:[^"\\]|\\.)*"|a\/.+?) (b\/.+)$/.exec(raw);
     if (g) {
-      files.push((f = { path: g[2], oldPath: g[1], lines: [] }));
+      files.push((f = { path: strip(g[2]), oldPath: strip(g[1]), lines: [] }));
       continue;
     }
     // a file's header: --- then +++

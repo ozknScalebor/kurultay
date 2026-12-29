@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { gitChanges, gitCommitDiff, gitCommitFiles, gitDiscard, gitFilesDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type Changes, type GitStatus, type LaterFile } from '../../src/desktop/git-panel.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gitChanges, gitCheckout, gitCommitDiff, gitCommitFiles, gitDiscard, gitFilesDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type Changes, type GitStatus, type LaterFile } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -142,7 +143,8 @@ describe('the Changes window, every kind of file', () => {
       for (const [to, at] of [[outside, 'out.lnk'], ['gone', 'broken.lnk']]) assert.ok(part(at).includes(`new file mode 120000\n--- /dev/null\n+++ b/${at}\n@@ -0,0 +1 @@\n+${to}\n\\ No newline`), part(at));
       assert.ok(!d.includes('not of this project'));
     }
-    assert.ok(!d.includes('diff --git a/inner'), 'a folder is not read as a file');
+    assert.equal(part('inner/'), 'diff --git a/inner/ b/inner/\n\\ Not shown: it is a git repository of its own\n', 'a folder is not read as a file');
+    assert.equal((await gitFilesDiff(root, [{ path: 'inner/', fresh: true }]))[0].diff, part('inner/'));
   });
 
   it('what is staged, for the model that writes the commit message: cut at its limit, the rest counted; a repository with no commit', async () => {
@@ -161,10 +163,21 @@ describe('the Changes window, every kind of file', () => {
   });
 });
 
+// how the window reads a diff (plain JS): found from the source tree or from dist/
+let top = dirname(fileURLToPath(import.meta.url));
+while (!existsSync(join(top, 'desktop', 'renderer', 'markup.js')) && dirname(top) !== top) top = dirname(top);
+const { parseDiff } = (await import(pathToFileURL(join(top, 'desktop', 'renderer', 'markup.js')).href)) as { parseDiff: (diff: string) => Array<{ path: string }> };
+
 /** the text of every file in its place: what was read at once, and the later ones as they are asked for */
 async function together(all: Changes, read: (files: LaterFile[]) => Promise<Array<{ path: string; diff: string }>>): Promise<string> {
   const later = all.later ?? [];
-  const texts = await read(later);
+  // (as the window does: what did not come yet is asked for again)
+  const texts: Array<{ path: string; diff: string }> = [];
+  while (texts.length < later.length) {
+    const some = await read(later.slice(texts.length));
+    assert.ok(some.length, 'at least one');
+    texts.push(...some);
+  }
   assert.deepEqual(texts.map((t) => t.path), later.map((f) => f.path));
   let out = '';
   let from = 0;
@@ -225,6 +238,66 @@ describe('a change too large to be read at once', () => {
     return whole.diff;
   }
 
+  it('no commit yet: what stands in the folder, also of a file edited or deleted after it was staged, and of one only announced (git add -N)', async () => {
+    const root = tmpProject({ 'edited.txt': 'first\n', 'gone.txt': 'gone\n', 'said.txt': 'said\n', 'new.txt': 'new\n' }, { prefix: 'k-app-git-unborn-' });
+    run(root, 'init', '-q', '-b', 'main');
+    ident(root);
+    run(root, 'add', 'edited.txt', 'gone.txt');
+    run(root, 'add', '-N', 'said.txt');
+    writeFileSync(join(root, 'edited.txt'), 'second\n');
+    rmSync(join(root, 'gone.txt'));
+    assert.deepEqual([...(await same(root)).matchAll(/^[+-](?![+-])(.*)$/gm)].map((m) => m[0]), ['+second', '+said', '+new']);
+  });
+
+  it('a file called HEAD is no reason not to open the window, nor not to switch the branch', async () => {
+    const root = repo({ 'a.txt': 'a\n', HEAD: 'h\n' });
+    run(root, 'branch', 'other');
+    writeFileSync(join(root, 'a.txt'), 'b\n');
+    assert.match(await same(root), /^\+b$/m);
+    run(root, 'checkout', '-q', '--detach');
+    await gitCheckout(root, 'other');
+    assert.equal(run(root, 'symbolic-ref', '--short', 'HEAD').trim(), 'other');
+  });
+
+  it('files that are much together do not come in one answer: the first ones, the others when they are asked for again', async () => {
+    const root = repo(Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`t${i}.txt`, 't\n'])));
+    for (let i = 0; i < 6; i++) for (const f of ['t', 'n']) writeFileSync(join(root, `${f}${i}.txt`), `${f}${i}\n`.repeat(700_000));
+    const { diff, later } = await gitChanges(root, 0);
+    assert.deepEqual([diff, later!.length], ['', 12]);
+    const names = async (files: LaterFile[]) => (await gitFilesDiff(root, files)).map((f) => f.path);
+    assert.deepEqual(await names(later!), ['t0.txt', 't1.txt', 't2.txt', 't3.txt']);
+    assert.deepEqual(await names(later!.slice(4)), ['t4.txt', 't5.txt']);
+    assert.deepEqual(await names(later!.slice(6)), ['n0.txt', 'n1.txt']);
+    assert.deepEqual(await names(later!.slice(5)), ['t5.txt', 'n0.txt']);
+    run(root, 'add', '-A');
+    run(root, 'commit', '-qm', 'all');
+    const sha = run(root, 'rev-parse', 'HEAD').trim();
+    const all = await gitCommitDiff(root, sha, 0);
+    assert.equal((await gitCommitFiles(root, sha, all.later!)).length, 4);
+  });
+
+  it('a file staged, or taken back from git, after it was named: what it changes is there all the same', async () => {
+    const root = repo({ 'a.txt': 'a\n' });
+    for (const f of ['one.txt', 'two.txt']) writeFileSync(join(root, f), `${f}\n`);
+    run(root, 'add', 'two.txt');
+    const { later } = await gitChanges(root, 0);
+    assert.deepEqual(later!.map((f) => [f.path, !!f.fresh]), [['two.txt', false], ['one.txt', true]]);
+    run(root, 'add', 'one.txt');
+    run(root, 'reset', '-q', 'two.txt');
+    assert.deepEqual((await gitFilesDiff(root, later!)).map((f) => /^\+(?!\+)(.*)$/m.exec(f.diff)?.[1]), ['two.txt', 'one.txt']);
+  });
+
+  it('names with a quote, a backslash, a tab or a line break: each file under the name it has in the panel', { skip: process.platform === 'win32' }, async () => {
+    const root = repo({ 'a.dat': 'a\0', 'q"b.dat': 'q\0', 'back\\slash.txt': 's\n', 'm"ode.sh': 'm\n', 'z.txt': 'z\n' });
+    for (const f of ['a.dat', 'q"b.dat']) writeFileSync(join(root, f), 'changed\0');
+    for (const f of ['back\\slash.txt', 'z.txt', 'tab\tname.txt', 'line\nbreak "x".txt', 'new\\one.txt']) writeFileSync(join(root, f), 'changed\n');
+    chmodSync(join(root, 'm"ode.sh'), 0o755);
+    const names = (t: string) => parseDiff(t).map((f) => f.path);
+    assert.deepEqual(names(await same(root)).sort(), ok(await gitStatus(root)).files.map((f) => f.path).sort());
+    const { later } = await gitChanges(root, 0);
+    for (const f of later!) assert.deepEqual(names((await gitFilesDiff(root, [f]))[0].diff), [f.path]);
+  });
+
   it('git diff and git status do not say the same of a file: a rename only one of them sees, a staged one that was renamed again, one taken out of git that is still there', async () => {
     const text = (w: string) => Array.from({ length: 30 }, (_, i) => `${w} ${i}\n`).join('');
     const root = repo({ 'a.txt': 'a\n', 'seen.txt': text('seen'), 'twice.txt': text('twice'), 'out.txt': text('out') });
@@ -259,6 +332,14 @@ describe('a change too large to be read at once', () => {
     assert.equal(await together(await gitCommitDiff(join(root, 'app'), sha, 0), (later) => gitCommitFiles(join(root, 'app'), sha, later)), whole.diff);
   });
 
+  it('a project that is a link to a folder of the repository: its new files are read, and nothing beside the link', { skip: process.platform === 'win32' }, async () => {
+    const root = repo({ 'app/a.txt': 'a\n' });
+    for (const f of ['app/new.txt', 'new.txt']) writeFileSync(join(root, f), `${f}\n`);
+    const home = tmpProject({ 'app/new.txt': 'not of this project\n', 'new.txt': 'nor this\n' }, { prefix: 'k-app-git-link-' });
+    symlinkSync(join(root, 'app'), join(home, 'link'));
+    assert.deepEqual([...(await same(root, join(home, 'link'))).matchAll(/^\+(?!\+)(.*)$/gm)].map((m) => m[1]), ['app/new.txt', 'new.txt']);
+  });
+
   it('whatever the person set in git: every file with its name as the window reads it, a merge with what came in', async () => {
     const root = repo({ 'a.txt': 'a\n', 'app/m.sh': 'm\n', 'r.txt': 'renamed\n' });
     run(root, 'checkout', '-qb', 'work');
@@ -275,14 +356,17 @@ describe('a change too large to be read at once', () => {
     const plain = await gitCommitDiff(root, sha);
     const heads = ['a/a.txt b/a.txt', 'a/app/m.sh b/app/m.sh', 'a/p.png b/p.png', 'a/r.txt b/s.txt'];
     assert.deepEqual([...plain.diff.matchAll(/^diff --git (.*)$/gm)].map((m) => m[1]), heads);
-    for (const [k, v] of [['diff.noprefix', 'true'], ['diff.mnemonicPrefix', 'true'], ['diff.relative', 'true'], ['log.diffMerges', 'cc'], ['log.diffMerges', 'off'], ['color.ui', 'always'], ['diff.renames', 'false']]) {
+    for (const [k, v] of [['diff.noprefix', 'true'], ['diff.mnemonicPrefix', 'true'], ['diff.relative', 'true'], ['log.diffMerges', 'cc'], ['log.diffMerges', 'off'], ['color.ui', 'always'], ['diff.renames', 'false'], ['log.showSignature', 'true']]) {
       run(root, 'config', k, v);
       for (const cwd of [root, join(root, 'app')]) {
         assert.equal((await gitCommitDiff(cwd, sha)).diff, plain.diff, `${k}=${v}`);
         assert.equal(await together(await gitCommitDiff(cwd, sha, 0), (later) => gitCommitFiles(cwd, sha, later)), plain.diff, `${k}=${v}, by themselves`);
       }
+      assert.equal(ok(await gitStatus(root)).commits[0]?.sha, plain.sha, `${k}=${v}, the list`);
       run(root, 'config', '--unset', k);
     }
+    run(root, 'config', 'log.showRoot', 'false');
+    assert.match((await gitCommitDiff(root, run(root, 'rev-list', '--max-parents=0', 'HEAD').trim())).diff, /^\+renamed$/m, 'the first commit');
     run(root, 'config', 'diff.mnemonicPrefix', 'true');
     writeFileSync(join(root, 'p.png'), Buffer.from([0, 1, 2, 3]));
     assert.match(await same(root), /^diff --git a\/p\.png b\/p\.png$/m);
@@ -307,6 +391,9 @@ describe('a change too large to be read at once', () => {
     const got = (await gitCommitFiles(root, sha, later!)).map((f) => f.diff).join('');
     assert.match(got, /^\+with an s$/m);
     assert.match(got, /^\+with a g$/m);
+    // a new one cannot be found by such a name: it is there, and says so
+    writeFileSync(Buffer.concat([Buffer.from(`${root}/yeni-`), Buffer.from([0xfe])]), 'x\n');
+    assert.match((await gitChanges(root)).diff, /^diff --git a\/yeni-\ufffd .*\n\\ Not shown: its name is not UTF-8$/m);
   });
 
   it('only the file that is asked for, and only what git knows or lists as new: not one its name matches as a pattern, not one as it was, not one outside', async () => {

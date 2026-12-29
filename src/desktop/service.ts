@@ -1106,7 +1106,7 @@ export class DesktopService extends EventEmitter {
       case 'sessions.credentials':
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
-        return this.diff(s('id'));
+        return this.diff(s('id'), s('turn'));
       case 'sessions.diffComment':
         return this.diffComment(s('id'), { path: s('path'), line: Number(p.line), side: p.side === 'old' ? 'old' : 'new', code: typeof p.code === 'string' ? p.code : '', text: typeof p.text === 'string' ? p.text : '' });
       case 'sessions.diffComments.send':
@@ -3394,14 +3394,15 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  private async diff(id: string): Promise<{ diff: string; live?: true }> {
+  /** What a session's turn changed (`turn` empty: the one that works now – what it changed so far – or the last one whose changes were recorded). */
+  private async diff(id: string, turn?: string): Promise<{ diff: string; live?: true; turn?: string }> {
     const s = this.get(id);
-    // while a turn works: what it changed so far
     const sofar = this.running.get(id)?.sofar;
-    if (sofar) return { diff: await sofar().catch(() => ''), live: true };
-    const t = [...s.turns].reverse().find((x) => x.result?.diffPath);
+    const asked = turn ? s.turns.find((x) => x.id === turn) : undefined;
+    if (sofar && (!turn || (asked && asked === s.turns.at(-1)))) return { diff: await sofar().catch(() => ''), live: true };
+    const t = turn ? asked : this.diffTurn(s);
     const file = t?.result?.diffPath;
-    return { diff: file && existsSync(file) ? readFileSync(file, 'utf8') : '' };
+    return { diff: file && existsSync(file) ? readFileSync(file, 'utf8') : '', ...(t ? { turn: t.id } : {}) };
   }
 
   private async removeSession(id: string) {

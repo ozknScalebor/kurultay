@@ -292,6 +292,28 @@ describe('folder snapshot', () => {
       assert.equal(readFileSync(join(root, 'a.ino'), 'utf8'), crlf);
     });
 
+    it('the look while it works is written as the window reads it, whatever the person set in git: colours, a diff program of their own, no a/ and b/', async () => {
+      const root = tmpProject({ 'a.txt': 'one\n', 'b.dat': 'b\0' }, { prefix: 'k-snap-plain-' });
+      const store = storeOf(root);
+      const snap = new FolderSnapshot(root, store);
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.txt'), 'two\n');
+      writeFileSync(join(root, 'b.dat'), 'c\0');
+      const plain = await snap.preview(before);
+      assert.deepEqual([...plain.matchAll(/^diff --git (.*)$/gm)].map((m) => m[1]), ['a/a.txt b/a.txt', 'a/b.dat b/b.dat']);
+      const was = process.env.GIT_CONFIG_GLOBAL;
+      try {
+        for (const [k, v] of [['color.ui', 'always'], ['diff.external', 'echo'], ['diff.noprefix', 'true'], ['diff.mnemonicPrefix', 'true']]) {
+          process.env.GIT_CONFIG_GLOBAL = join(store, `${k}.config`);
+          execFileSync('git', ['config', '--file', process.env.GIT_CONFIG_GLOBAL, k!, v!]);
+          assert.equal(await snap.preview(before), plain, `${k}=${v}`);
+        }
+      } finally {
+        if (was === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+        else process.env.GIT_CONFIG_GLOBAL = was;
+      }
+    });
+
     it('a file written anew with the other line ends (an agent\'s tool writes LF), where git makes them the same: only the lines whose text changed are shown; Discard has the bytes', async () => {
       const lf = crlf.replaceAll('\r\n', '\n');
       const count = (diff: string) => Object.fromEntries(diff.split(/^(?=--- )/m).filter((x) => x.startsWith('--- ')).map((x) => [/^\+\+\+ b\/(\S+)/m.exec(x)![1], ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/')]));
