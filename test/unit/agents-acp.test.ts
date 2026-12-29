@@ -521,6 +521,11 @@ describe('agent runtime', () => {
       await rt.prompt(s.sessionId, 'question');
       assert.equal(said, 'chose:cancel answers:null');
     }
+    // … and one whose words did not come with it: "allow" would be an answer nobody gave
+    reply = 'allow';
+    said = '';
+    await rt.prompt(s.sessionId, 'question without words');
+    assert.equal(said, 'chose:cancel answers:null');
     await rt.close();
     // nobody watches, a review, no one to ask: declined without asking
     for (const over of [{ unattendedRoot: '/w', askPermission: async () => { throw new Error('must not ask'); } }, { permissions: 'read-only' as const, askPermission: async () => { throw new Error('must not ask'); } }, {}]) {

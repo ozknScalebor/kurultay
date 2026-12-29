@@ -109,8 +109,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         return reply({ stopReason: 'end_turn' });
       }
       // Qwen Code's ask_user_question: a request to allow "Ask user 1 question" (Submit/Cancel), the questions in its meta
-      if (t === 'question') {
-        const qs = [{ question: 'Which one?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }, { question: 'And why?', options: [] }];
+      if (t === 'question' || t === 'question without words') {
+        const qs = t !== 'question' ? [] : [{ question: 'Which one?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }, { question: 'And why?', options: [] }];
         const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'q1', title: 'Ask user 2 questions', kind: 'think', status: 'pending', _meta: { toolName: 'ask_user_question', qwenInteractionKind: 'user_question', qwenQuestions: qs } }, options: [{ optionId: 'proceed_once', name: 'Submit', kind: 'allow_once' }, { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' }] });
         const res = r.result as { outcome: { outcome: string; optionId?: string }; answers?: Record<string, string> };
         text(sid, `chose:${res.outcome.optionId ?? res.outcome.outcome} answers:${JSON.stringify(res.answers ?? null)}`);

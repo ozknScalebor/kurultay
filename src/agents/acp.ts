@@ -226,7 +226,8 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   async initialize(clientVersion: string): Promise<AcpInitResult> {
     this.init = await this.request<AcpInitResult>('initialize', {
       protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      // (Qwen Code sends its questions to the person as they are only to a client that says so: else one answer at a time, as options)
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { 'qwen.structuredQuestions': true } },
       clientInfo: { name: 'kurultay', title: 'Kurultay', version: clientVersion },
     }, 60_000);
     return this.init;

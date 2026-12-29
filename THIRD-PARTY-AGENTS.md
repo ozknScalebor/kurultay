@@ -12,7 +12,7 @@ with its build, it stays next to the program, unchanged.
 | Agent | Version | License | Copyright | Source | Notes shipped with the build |
 |---|---|---|---|---|---|
 | OpenCode | 1.19.6 | MIT | Copyright (c) 2025 opencode | https://github.com/anomalyco/opencode | – |
-| Qwen Code | 0.29.10 | Apache License 2.0 | Copyright 2025 Google LLC, Copyright 2025 Qwen | https://github.com/QwenLM/qwen-code | the licenses of its npm dependencies, in their packages |
+| Qwen Code | 0.34.0 | Apache License 2.0 | Copyright 2025 Google LLC, Copyright 2025 Qwen | https://github.com/QwenLM/qwen-code | the licenses of its npm dependencies, in their packages |
 
 Helper programs bundled for an agent:
 

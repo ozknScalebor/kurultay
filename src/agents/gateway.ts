@@ -159,6 +159,12 @@ export interface GatewayOptions {
 
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
 
+/** the last request of a turn Qwen Code ends because nothing new was found in it any more */
+const REPEATED = /<system-reminder>Tool use has ended for this turn\. /;
+
+/** what an agent is told of a command it starts in the background */
+const NOT_WOKEN = '[Kurultay] No notification about this command reaches you after your turn has ended, and what you do then is not seen. When you need its result (a build, the tests), start it in the foreground with a `timeout` that is long enough (up to 600000) instead, or wait for it in this turn until its status file says that it is over. A server may go on running.';
+
 /**
  * Does the project give this sub-agent a program to start: it is one itself (executor), runs in one, or brings MCP servers
  * of its own? Qwen Code starts them with the sub-agent and asks nobody. The file may name one of its own sub-agents
@@ -187,11 +193,17 @@ function bringsProgram(cwd: string, name: string): boolean {
  * So is one that is another program on this computer: Kurultay would neither hear it nor keep it off the network.
  * Also asked before an edit or a command: what no rule of Kurultay would see is asked.
  */
-export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }): Record<string, unknown> {
+export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }, /** in its own terminal interface: there it is woken */ ownScreen = false): Record<string, unknown> {
   const t = input.tool_input ?? {};
   const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
   // an edit or a command: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
-  if (input.tool_name && input.tool_name !== 'agent') return /^(yolo|auto)$/.test(input.permission_mode ?? '') ? say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' }) : {};
+  if (input.tool_name && input.tool_name !== 'agent') {
+    const asked = /^(yolo|auto)$/.test(input.permission_mode ?? '') ? { permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' } : undefined;
+    // (Qwen Code tells the agent to end its turn while a command runs in the background, it would be woken: nobody
+    // follows it then, and the work of a Jira issue is over)
+    const behind = input.tool_name === 'run_shell_command' && t.is_background === true && !ownScreen ? { additionalContext: NOT_WOKEN } : undefined;
+    return asked || behind ? say({ ...asked, ...behind }) : {};
+  }
   if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });
   if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
   if (input.cwd && bringsProgram(input.cwd, String(t.subagent_type || 'general-purpose'))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'The project gives this sub-agent a program of its own to start (executor, mcpServers), which nobody was asked about. Use another subagent_type, or do the work yourself.' });
@@ -781,7 +793,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (url === SUB_AGENT_HOOK && req.method === 'POST') {
       let raw = '';
       for await (const c of req) raw += c;
-      try { return json(200, subAgentHook(JSON.parse(raw) as Parameters<typeof subAgentHook>[0])); } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
+      try { return json(200, subAgentHook(JSON.parse(raw) as Parameters<typeof subAgentHook>[0], key.ownScreen)); } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
     }
     if (req.method === 'GET' && /\/models\/?$/.test(url)) {
       return json(200, { object: 'list', data: this.models().map((m) => ({ id: m.id, object: 'model', owned_by: 'kurultay', name: m.name, context_length: m.context, max_model_len: m.context, max_output_tokens: m.output })) });
@@ -807,6 +819,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.talks.set(key, talks);
     const { messages: shown, session } = talk ? { messages: [] } : talks.see(body.messages ?? [], turns);
     const ending = talk ? undefined : summaryEnding(shown, turns, orderRoom, session);
+    // (Qwen Code itself takes the tools from an agent that looked up the same things again and again: its turn ends as any other)
+    if (!talk && !tools && REPEATED.test(JSON.stringify(body.messages?.at(-1) ?? ''))) this.bus?.emitEvent('llm.repeated', { data: { label: key.label } });
     const pictures = imagesOf(body.messages).map(pictureId);
     const parent = req.headers['x-opencode-parent-session-id'] as string | undefined;
     const reading = talk ? (tools ? this.readingOf(key, talk, parent) : undefined)
@@ -824,7 +838,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const first = (tokens: number): ModelHandle | undefined => this.candidates(asked, key, tokens, true, pictures)[0];
       const goes = key.switched ? this.router.get(key.switched) : first(messageTokens(body.messages) + toolTokens) ?? first(0);
       const window = Math.min(known, goes?.caps.contextWindow ?? known);
-      body.messages = reading.take(body.messages ?? [], partOf(window), (besides) => window - answerRoom(window) - toolTokens - messageTokens(besides));
+      body.messages = reading.take(body.messages ?? [], partOf(window), (besides) => window - answerRoom(window) - toolTokens - messageTokens(besides), !!ending);
     }
     if (looks?.most && look!.state !== 'free') {
       body.messages = withWord(body.messages ?? [], enough(looks.n, closed));

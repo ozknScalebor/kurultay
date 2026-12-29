@@ -21,6 +21,8 @@ import { fakeHost, type FakeHost } from '../fake-git-host.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const FILES = 5;
+/** the lines of each file: so long that some work fills the window before the agent shortens the conversation by itself, and some after */
+const LINES = [80, 120];
 const TASK = `Read part0.txt to part${FILES - 1}.txt one after another, then write MARKER-7788 into result.txt. Change nothing else.`;
 const STATS = 'def mean(values):\n    return sum(values) / len(values)\n\n\ndef largest(values):\n    return sorted(values)[-1]\n';
 
@@ -88,7 +90,7 @@ export function agentSmallWindow(id: AgentId): void {
       process.env.KURULTAY_AGENTS_DIR = agentsDir;
       delete process.env.KURULTAY_TEST_AGENT;
       process.env.HOME = process.env.USERPROFILE = join(base, 'user-home');
-      for (let i = 0; i < FILES; i++) writeFileSync(join(work, `part${i}.txt`), Array.from({ length: 80 }, (_, k) => `part ${i} line ${k}: lorem ipsum dolor sit amet consectetur`).join('\n'));
+      files(LINES[0]);
       const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: work, stdio: 'ignore' });
       git('init', '-q');
       git('add', '-A');
@@ -107,6 +109,7 @@ export function agentSmallWindow(id: AgentId): void {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     });
 
+    const files = (lines: number): void => { for (let i = 0; i < FILES; i++) writeFileSync(join(work, `part${i}.txt`), Array.from({ length: lines }, (_, k) => `part ${i} line ${k}: lorem ipsum dolor sit amet consectetur`).join('\n')); };
     const session = async (): Promise<Session['turns'][number]> => {
       seen = [];
       read = summaries = 0;
@@ -132,7 +135,8 @@ export function agentSmallWindow(id: AgentId): void {
       assert.match(r.summary ?? '', /The mean is right/);
     });
 
-    it('a session that reads a few files does what it was asked, and knows it to the end', async () => {
+    for (const lines of LINES) it(`a session that reads a few files (${lines} lines each) does what it was asked, and knows it to the end`, async () => {
+      files(lines);
       const t = await session();
       assert.equal(existsSync(join(work, 'result.txt')) && readFileSync(join(work, 'result.txt'), 'utf8'), 'MARKER-7788\n', JSON.stringify([t.answer, t.result]));
       assert.deepEqual([t.result?.status, t.result?.files.map((f) => f.path)], ['done', ['result.txt']]);

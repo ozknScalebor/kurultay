@@ -180,7 +180,7 @@ async function qwen() {
     for (const [k, v] of Object.entries(o)) {
       const key = prefix ? `${prefix}.${k}` : k;
       if (v.type === 'object' && v.properties && Object.keys(v.properties).length) { walk(v.properties, key); continue; }
-      const type = v.type === 'enum' ? 'enum' : v.type === 'boolean' ? 'boolean' : v.type === 'number' ? 'number' : v.type === 'string' ? 'text' : v.type === 'array' ? (v.items?.type === 'string' || !v.items ? 'list' : 'json') : 'json';
+      const type = v.type === 'enum' ? 'enum' : v.type === 'boolean' ? 'boolean' : v.type === 'number' || v.type === 'integer' ? 'number' : v.type === 'string' ? 'text' : v.type === 'array' ? (v.items?.type === 'string' || !v.items ? 'list' : 'json') : 'json';
       settings.push({
         key,
         group: v.category ?? 'General',

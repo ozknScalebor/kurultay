@@ -110,16 +110,20 @@ describe('bundled agents', () => {
     const search = (o: Partial<LaunchContext>): unknown => json(join(AGENTS.qwen.prepare(ctx(o)).env.QWEN_HOME, 'settings.json')).tools.toolSearch;
     for (const o of [{}, { permissions: 'ask-all' }, { permissions: 'auto' }, { permissions: 'auto', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: true }, JSON.stringify(o));
     for (const o of [{ permissions: 'read-only' }, { permissions: 'read-only', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: false }, JSON.stringify(o));
-    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
+    const programs = ['Agent(claude-code)', 'Agent(codex)'];
+    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: programs }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);
     const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
-    assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{}, false, false, 1]);
+    assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{ deny: [...programs, 'enter_plan_mode'] }, false, false, 1], 'never ask: no plan that waits for the person');
     assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);
     assert.equal(hooked.hooks.PreToolUse[1].hooks[0].url, 'http://127.0.0.1:4100/kurultay/sub-agent');
     assert.equal(hooked.hooks.PreToolUse[1].hooks[0].onFailure, 'block', 'no answer: the sub-agent, the command is not started');
+    const off = json(join(AGENTS.qwen.prepare(ctx({ settings: { hooks: { disabled: ['mine', 'kurultay', 'v1:PreToolUse:^(agent|edit)$:http:abc', 'v1:PreToolUse:x:command:abc'] } } })).env.QWEN_HOME, 'settings.json'));
+    assert.deepEqual(off.hooks.disabled, ['mine', 'v1:PreToolUse:x:command:abc'], 'hooks of the person\'s own are switched off by name, Kurultay\'s is not');
+    assert.equal(off.hooks.PreToolUse[0].hooks[0].name, 'kurultay');
     const jira = AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env;
-    const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] };
+    const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: [...programs, 'AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event', 'enter_plan_mode'] };
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
     const [fixed, watched] = [jira, l.env].map((e) => json(e.QWEN_CODE_SYSTEM_SETTINGS_PATH));
     assert.deepEqual([fixed.tools, fixed.permissions], [{ approvalMode: 'default' }, rules], 'the project\'s own settings do not change that');
@@ -135,6 +139,19 @@ describe('bundled agents', () => {
     }
     const fenced = json(AGENTS.qwen.prepare(ctx({ fenceEnv: { HTTPS_PROXY: 'http://127.0.0.1:5', NO_PROXY: 'localhost' } })).env.QWEN_CODE_SYSTEM_SETTINGS_PATH);
     assert.deepEqual([fenced.proxy, fenced.env.HTTPS_PROXY, fenced.env.NO_PROXY], ['http://127.0.0.1:5', 'http://127.0.0.1:5', 'localhost']);
+    // it takes its steps as long as the work needs, and keeps the conversation in hand between two messages
+    assert.equal(s.model.maxToolCallsPerTurn, 0);
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ settings: { 'model.maxToolCallsPerTurn': 50 } })).env.QWEN_HOME, 'settings.json')).model.maxToolCallsPerTurn, 50, 'unless the person sets a limit');
+    assert.equal(l.env.QWEN_ACP_HIBERNATE_IDLE_MS, '0');
+    // a small window: its skills by their names only
+    const listing = (context: number): unknown => json(join(AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }] })).env.QWEN_HOME, 'settings.json')).skills;
+    assert.deepEqual([16_384, 32_768, 65_536].map(listing), [{ listing: 'names' }, { listing: 'names' }, undefined]);
+    // … as much of a file at once as it holds several of, unless the person says how much
+    const atOnce = (context: number, settings = {}): unknown => json(join(AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }], settings })).env.QWEN_HOME, 'settings.json')).tools.truncateToolOutputThreshold;
+    assert.deepEqual([atOnce(16_384), atOnce(32_768), atOnce(131_072), atOnce(16_384, { 'tools.truncateToolOutputThreshold': 9000 })], [12_288, 24_576, 25_000, 9000]);
+    // … and no files put back into a conversation it has just shortened
+    const files = (context: number): unknown => AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }] })).env.QWEN_COMPACT_MAX_RECENT_FILES;
+    assert.deepEqual([16_384, 65_536, 131_072].map(files), ['0', '0', undefined]);
     // a review is given only the tools it can use: with all of them its first request did not fit a window of 16K
     for (const unattended of [false, true]) {
       const review = AGENTS.qwen.prepare(ctx({ permissions: 'read-only', unattended })).env;

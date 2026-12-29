@@ -565,6 +565,12 @@ function textCallStep(e: KEvent, warn: (what: string) => void): void {
   if (e.type === 'llm.textcall' && e.source) warn(`the model wrote its tool call as text (${String(e.data?.tool)}, ${short(e.source)}): nothing was run – it is asked once more`);
 }
 
+/** The agent ended a turn whose model looked up the same things again and again: its answer looks like any other, so it is said. */
+const REPEATED = 'the model looked up the same things again and again: it has to answer with what it has';
+function repeatedStep(e: KEvent, warn: (what: string) => void): void {
+  if (e.type === 'llm.repeated') warn(REPEATED);
+}
+
 /**
  * What became of the pictures of the requests of a work: the ones its model did not get are said in the log, and the turn
  * keeps it of the pictures of its own message – those no model got in it. (The agent adds the pictures it opens itself
@@ -3631,6 +3637,7 @@ export class DesktopService extends EventEmitter {
       pictures(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
       textCallStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
+      repeatedStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
@@ -5522,6 +5529,7 @@ export class DesktopService extends EventEmitter {
         cur.log.step('model', what, [], { stage: 'agent' });
       });
       textCallStep(e, warn);
+      repeatedStep(e, warn);
       if (e.type === 'llm.request' && e.source) {
         const m = short(e.source);
         cur.turn.model = m;
@@ -5873,6 +5881,7 @@ export class DesktopService extends EventEmitter {
       if (waits.is(talk) && e.type === 'llm.wait') waits.set(talk, e.data?.why === 'paused' ? WAITS.paused : WAITS.busy);
       if (waits.is(talk) && e.type === 'llm.request') waits.set(talk, WAITS.model, true);
       if (e.type === 'llm.enough') r.onStep?.(`looked things up ${String(e.data?.n)} times – it answers with what it has`);
+      repeatedStep(e, (what) => r.onStep?.(what));
       if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
       const what = unseenText(e, unseen);
       if (what) r.onStep?.(what);

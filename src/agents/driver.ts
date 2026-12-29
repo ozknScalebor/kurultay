@@ -590,6 +590,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // stopped by the person: how the agent ended it (an error, its process ended) does not matter
       if (this.stops.has(sessionId)) return 'cancelled';
       // what the agent and the model server tell each other about a request that is too long is not for the person
+      const limit = stepLimit(e);
+      if (limit !== undefined) throw new AcpError(`${this.spec.title} stopped at the limit of ${limit} steps for a message that is set for it (Settings › Agents › Agent Core, model.maxToolCallsPerTurn). Say that it should go on: the conversation is still there.`, (e as AcpError).code, (e as AcpError).data);
+      if (isLoop(e)) throw new AcpError(`${this.spec.title} did the same step again and again without anything new, and stopped its turn. Say how it should go on: the conversation is still there.`, (e as AcpError).code, (e as AcpError).data);
       if (e instanceof AcpError && isTooLong(e.message)) throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', e.message, this.opts.window?.()), e.code, e.data);
       throw e;
     } finally {
@@ -810,6 +813,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
       return { ...pick('allow_once'), answers: Object.fromEntries(this.answersFor(answer.answers).map((a, i) => [String(i), a])) };
     }
+    // (a question whose words did not come with it: "allow" would be its first answer)
+    if ((req.toolCall._meta as { qwenInteractionKind?: unknown } | undefined)?.qwenInteractionKind === 'user_question') return pick('reject_once');
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
@@ -875,6 +880,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, known?: ToolStep): boolean {
   const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
   return [known, req.toolCall].some((s) => !!s?.title && toolKind(s) !== 'execute' && tool.test(s.title.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
+}
+
+/** the agent stopped its turn because it went round in circles (Qwen Code); the conversation can go on */
+export const isLoop = (e: unknown): boolean => e instanceof AcpError && (e.data as { code?: unknown } | undefined)?.code === 'LOOP_DETECTED' && stepLimit(e) === undefined;
+/** … or at the number of steps the person allows it for a message: told the same way */
+function stepLimit(e: unknown): number | undefined {
+  const d = (e instanceof AcpError ? e.data : undefined) as { loopType?: unknown; toolCallLimit?: unknown } | undefined;
+  return d?.loopType === 'turn_tool_call_cap' ? Number(d.toolCallLimit) || 0 : undefined;
 }
 
 /** Did a sub-agent say this (Qwen Code names the step it works for)? */

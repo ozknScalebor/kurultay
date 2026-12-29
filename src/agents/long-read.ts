@@ -159,6 +159,7 @@ export class Reading {
   /** how often in a row it was shortened with nothing new done */
   private circles = 0;
   private last = nothing();
+  private summary = false;
   private told = '';
   /** something is gone with the last request that was there before */
   shortened = false;
@@ -172,9 +173,11 @@ export class Reading {
 
   /**
    * The messages of a request as they go to the model. `max`: the longest answer of a tool, in characters; `left`: what
-   * the window has room for beside these messages, in tokens.
+   * the window has room for beside these messages, in tokens; `summary`: it asks for the summary the conversation is
+   * shortened to – what is not in it is gone with the next request at the latest, which is the one that counts.
    */
-  take(messages: unknown[], max: number, left: (besides: unknown[]) => number): unknown[] {
+  take(messages: unknown[], max: number, left: (besides: unknown[]) => number, summary = false): unknown[] {
+    this.summary = summary;
     const asked = new Map<string, Call>();
     const last = nothing();
     /** the files whose writing stands in it */
@@ -293,7 +296,7 @@ export class Reading {
   private get round(): number {
     const news = ({ path, from, to }: Part): boolean => !this.files.get(path)?.same.some((r) => r.from <= from && to <= r.to);
     if (this.last.calls.size || [...this.last.parts.values()].some(news)) return 0;
-    return this.circles + Number(this.shortened);
+    return this.circles + Number(this.shortened && !this.summary);
   }
 
   /**

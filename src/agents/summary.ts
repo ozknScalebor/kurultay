@@ -25,6 +25,10 @@ const WANTED = /\s*First, reason in your <analysis> block\. Then, produce the <s
 const PLACE = /<compaction-transcript-hint>[\s\S]*?<\/compaction-transcript-hint>\s*/;
 /** … and to go on */
 const GO_ON = '\n\nResume the prior task using the summary above.';
+/** how a summary begins in the request for the next one: there it has no words to go on */
+const PREVIOUS = /(?:^|<\/system-reminder>)Previous assistant summary \(not a user request\):\n/m;
+/** (words the person may say, too, stand alone there: a summary has Qwen Code's own beside them) */
+const isSummary = (text: string): boolean => text.includes(BEGINS) && (text.includes(GO_ON) || PREVIOUS.test(text.slice(0, text.indexOf(BEGINS))));
 /** how the messages begin that it writes itself: what it adds to a summary, and to go on after an answer that broke off */
 const OWN = /^(?:The following files were recently accessed|Recently accessed file \(|Recent visual snapshots|The summary above covers only|Output token limit hit\. |The connection dropped mid-response\. |Please continue\.$)/;
 /** where it cut a long message for the summary */
@@ -85,7 +89,7 @@ export class Talks {
     const known = all.some(cut) ? this.longOnes(calls) : [];
     const shown = all.map((m) => {
       if (!cut(m)) return m;
-      const text = plain(textOf(m));
+      const text = plain(textOf(m)).replace(PREVIOUS, '');
       const was = new Set(known.flatMap((texts) => texts.find((t) => is(text, t)) ?? []));
       return was.size === 1 ? { ...m, content: [...was][0] } : m;
     });
@@ -132,8 +136,7 @@ export function conversationOf(messages: unknown[], turns: RunningTurn[], sessio
   const all = messages as Msg[];
   const users = [...all.keys()].filter((i) => all[i]!.role === 'user');
   const said = users.map((i) => textOf(all[i]!).replace(WANTED, ''));
-  // (these words alone may be the person's: a summary has Qwen Code's own behind them)
-  const last = said.findLastIndex((t) => t.includes(BEGINS) && t.includes(GO_ON));
+  const last = said.findLastIndex(isSummary);
   const before = last < 0 ? undefined : endingOf(said[last]!);
   const sent = said.map((t, i) => ({ words: plain(t), at: users[i]! })).slice(last + 1).filter((m) => m.words && !OWN.test(m.words));
   const since = sent.map((m) => m.words);

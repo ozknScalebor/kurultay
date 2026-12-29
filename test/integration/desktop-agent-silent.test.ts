@@ -85,6 +85,24 @@ describe('a model that answers with nothing', () => {
         return step ? { content: 'It is done. I push it.', toolCall: { name: 'run_command', args: { command: 'git push', stopOnReject: true } } } : write('new.txt', 'x\n');
       };
       assert.deepEqual(await run(), ['completed', undefined]);
+      // an agent that goes round in circles stops its turn: it is told to go on another way – twice, not without end
+      let circles = 0;
+      const loop = { content: '', toolCall: { name: 'loop', args: {} } };
+      kit.script = ({ user, step }) => {
+        if (user.startsWith('[Kurultay] You did the same step again')) return ++circles % 3 ? say('It is there now.') : loop;
+        return step ? loop : write('new.txt', 'x\n');
+      };
+      assert.deepEqual([await run(), circles], [['completed', undefined], 1]);
+      circles = -10;
+      kit.script = ({ user }) => { if (user.startsWith('[Kurultay] You did the same step again')) circles++; return loop; };
+      await assert.rejects(run(), /did the same step again and again without anything new, and stopped its turn/);
+      assert.equal(circles, -8);
+      // the number of steps the person allows for a message is no circle: said as what it is, and not gone past
+      circles = 0;
+      const limited = { content: '', toolCall: { name: 'loop', args: { limit: 50 } } };
+      kit.script = () => { circles++; return limited; };
+      await assert.rejects(run(), /stopped at the limit of 50 steps for a message that is set for it/);
+      assert.equal(circles, 1);
       kit.script = () => say('');
     } finally {
       await host.close().catch(() => undefined);

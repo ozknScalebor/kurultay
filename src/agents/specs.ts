@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { partOf } from './long-read.js';
 import { opencodeOutputs, opencodeRewrite, qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 import type { SideChannel } from './sub-agents.js';
 
@@ -304,8 +305,14 @@ const NOT_IN_A_REVIEW = [
   'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'enter_worktree', 'exit_worktree',
   'agent', 'list_agents', 'send_message', 'task_stop', 'workflow', 'skill', 'exit_plan_mode',
   'cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'get_goal', 'update_goal',
-  'web_fetch', 'report_findings', 'record_artifact',
+  'web_fetch', 'report_findings', 'record_artifact', 'get_context_remaining', 'prune_tool_result',
+  // (off unless a setting of the person's turns them on)
+  'mcp_events', 'subscribe_mcp_event', 'video_gen', 'list_sub_sessions', 'wait_sub_sessions',
 ];
+/** … and never the sub-agents that are other programs on this computer: the agent names them to the model first of all (since 0.31) */
+const OTHER_PROGRAMS = ['Agent(claude-code)', 'Agent(codex)'];
+/** … and the ones that wait for the person or for something that comes later: not where nobody watches */
+const NOBODY_THERE = ['AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event'];
 
 /**
  * The window Qwen Code is told for a model's. It shortens its conversation at 85% of a window – but from 33,000 tokens on
@@ -333,11 +340,11 @@ export const qwen: AgentSpec = {
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
     { key: 'general.enableAutoUpdate', why: WHY.update },
-    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls'].map((key) => ({ key, why: WHY.offline })),
+    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls', 'videoModel', 'managed', 'autofixPr'].map((key) => ({ key, why: WHY.offline })),
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
-    ...['agents.defaultBackground', 'disableAllHooks'].map((key) => ({ key, why: WHY.turn })),
+    ...['agents.defaultBackground', 'disableAllHooks', 'experimental.mcpEvents'].map((key) => ({ key, why: WHY.turn })),
     ...(process.platform === 'win32' ? [{ key: 'tools.shell.enableInteractiveShell', why: WHY.terminal }] : []),
   ],
   prepare(ctx) {
@@ -350,7 +357,9 @@ export const qwen: AgentSpec = {
     // refuses what reaches outside the work folder – in yolo that guard never saw a command
     const approval = 'default';
     const allows = ctx.permissions === 'auto' && !ctx.unattended;
-    const denied = [...(ctx.unattended ? ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
+    // plan mode ends when the person approves the plan: not where nobody watches, nor where the agent is never to ask
+    // (it is told to plan by itself before a larger change, since 0.31)
+    const denied = [...OTHER_PROGRAMS, ...(ctx.unattended ? NOBODY_THERE : []), ...(ctx.unattended || allows ? ['enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
@@ -369,7 +378,7 @@ export const qwen: AgentSpec = {
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
         ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
-        ...(denied.length ? { deny: denied } : {}),
+        deny: denied,
       },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
@@ -384,10 +393,23 @@ export const qwen: AgentSpec = {
       agents: { defaultBackground: false },
       disableAllHooks: false,
     };
-    const cfg = merge(userSettings(qwen, ctx.settings), locked);
+    const defaults = {
+      // it ends a turn after 1000 steps when nothing is said: a long work of a Jira issue would stop in the middle
+      model: { maxToolCallsPerTurn: 0 },
+      // as much of a file at once as a small window holds several of, by whole lines. When nothing is said it gives 25,000
+      // characters and cuts from them what the window has no room for, out of the middle: at 16K a file was read 25 lines
+      // at a time, each time with the conversation shortened in between
+      tools: { truncateToolOutputThreshold: Math.min(25_000, partOf(autoOf(ctx).context)) },
+      // a small window: only the names of its skills, no words about each. They stand in the conversation again after each
+      // time it is shortened, and with them a window of 16K had no room for the work
+      ...(autoOf(ctx).context <= 33_000 ? { skills: { listing: 'names' } } : {}),
+    };
+    const cfg = merge(merge(defaults, userSettings(qwen, ctx.settings)), locked);
     // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
     // has the edits and commands asked of a sub-agent whose own file says it asks nothing
-    const hooks = (cfg.hooks ?? {}) as Record<string, unknown>;
+    const hooks = { ...(cfg.hooks as Record<string, unknown> | undefined) };
+    // (the person may switch off hooks of their own by name – not this one)
+    if (Array.isArray(hooks.disabled)) hooks.disabled = hooks.disabled.filter((x) => !/^(kurultay$|v1:PreToolUse:\^\(agent\|)/.test(String(x)));
     const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
     cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
@@ -406,6 +428,12 @@ export const qwen: AgentSpec = {
       // (four minutes between two pieces of an answer, thirty for all of it)
       QWEN_STREAM_IDLE_TIMEOUT_MS: '0',
       QWEN_STREAM_MAX_LIFETIME_MS: '0',
+      // five minutes after a turn it put the conversation away and forgot which files it had read: the next edit was
+      // refused until it had read the file again
+      QWEN_ACP_HIBERNATE_IDLE_MS: '0',
+      // after it shortened a conversation it puts the last files it read into it again, up to five of 5,000 tokens each,
+      // whatever the window: in one up to 40K the conversation was no shorter than before, and the work ended there
+      ...(autoOf(ctx).context <= 66_000 ? { QWEN_COMPACT_MAX_RECENT_FILES: '0' } : {}),
     };
     // each MCP server a client of its own instead of its shared pool: closing the pool ended "the programs the server had
     // started", found by the parent's process id alone. Windows gives an id out again at once and a program keeps its
@@ -413,7 +441,7 @@ export const qwen: AgentSpec = {
     // was gone (the tests' machines were, 1 in 10)
     if (process.platform === 'win32') env.QWEN_SERVE_NO_MCP_POOL = '1';
     // the project's own .qwen/settings.json wins over the agent's settings, and its .env over the variables of the agent –
-    // but not over the settings of the computer, which this file stands for: which server the model is on, the network
+    // but not over the settings of the computer (all of them are read again whenever they change, also in a turn), which this file stands for: which server the model is on, the network
     // fence and Kurultay's hook are not the project's to change, and where nobody watches what is asked is not either
     // (a file for each way it runs: a session and a Jira work may go on in the same folder)
     const { QWEN_HOME: _home, [RUN_KEY]: _key, OPENAI_API_KEY: _same, ...kept } = { ...env, ...ctx.node?.env };
@@ -435,7 +463,8 @@ export const qwen: AgentSpec = {
   losesPictures: true,
   async forget({ home, id }) {
     await removeFiles([...qwenOutputs(join(home, 'qwen'), id), ...qwenPrograms(join(home, 'qwen'), id)]);
-    await removeNamed(join(home, 'qwen', 'projects'), id, 3);
+    // (what a file was before an edit, a plan, what a command in the background said)
+    for (const [dir, depth] of [['projects', 3], ['file-history', 1], ['plans', 1], ['tmp', 3]] as const) await removeNamed(join(home, 'qwen', dir), id, depth);
   },
 };
 

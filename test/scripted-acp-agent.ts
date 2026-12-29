@@ -11,6 +11,7 @@
  *   ask_user_question {questions} – asks the person as Qwen Code 0.29 does: a request to allow "Ask user N question(s)" (Submit/Cancel) with
  *                                  the questions in _meta.qwenQuestions; says what came back as Qwen does ("User has provided the following answers" …)
  *   read_file {path}             – asks permission (kind read), then reads it (a .png or .jpg: as a picture)
+ *   loop {limit?}                – the turn ends with the error of an agent that goes round in circles, or was allowed only so many steps
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
@@ -113,7 +114,7 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
   // (an error of the agent's own is "Internal error" with the reason beside it: the ACP library of OpenCode and Qwen Code makes that of it)
-  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: { details: String((e as Error)?.message ?? e) } } }); });
+  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: (e as { data?: object }).data ?? { details: String((e as Error)?.message ?? e) } } }); });
 });
 
 /** nothing runs in this process any more: no message is heard, not even the end of its input */
@@ -363,6 +364,8 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     process.stderr.write('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
     process.exit(134);
   }
+  // … and one that stops its turn because it goes round in circles, as Qwen Code 0.31 and later
+  if (c.name === 'loop') throw Object.assign(new Error('Tool-call loop protection stopped this turn.'), { data: { code: 'LOOP_DETECTED', ...(a.limit ? { loopType: 'turn_tool_call_cap', toolCallLimit: a.limit } : {}) } });
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });

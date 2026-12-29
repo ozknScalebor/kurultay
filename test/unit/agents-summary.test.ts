@@ -1,6 +1,6 @@
 /**
  * A conversation Qwen Code shortens (src/agents/summary.ts): which one a request is of, the order at the end of its
- * summary, and how far the agent came with a large file. The messages are those Qwen Code 0.29.10 sends; the real agent
+ * summary, and how far the agent came with a large file. The messages are those Qwen Code 0.34.0 sends; the real agent
  * itself goes through it in test/agents/qwen-summary.test.ts.
  */
 import assert from 'node:assert/strict';
@@ -17,8 +17,13 @@ const assistant = (content: string) => ({ role: 'assistant', content });
 const system = { role: 'system', content: 'You are Qwen Code' };
 const turn = (words: string, over: Partial<RunningTurn> = {}): RunningTurn => ({ session: 's1', sent: `[Kurultay] The rules.\n\n${words}`, asked: [{ sent: `[Kurultay] The rules.\n\n${words}`, words }], begun: true, ...over });
 const rules = '<system-reminder>\nThe folder is /p.\n</system-reminder>';
-/** the request for the summary of a conversation: another system message, no tools, and these last words */
-const wanted = (messages: unknown[]) => [{ role: 'system', content: 'You are the component that summarizes a conversation' }, ...messages, user(WANTED)];
+/** the request for the summary of a conversation: another system message, no tools, and these last words; a summary in it begins with words of its own, and has none to go on */
+const wanted = (messages: unknown[]) => [{ role: 'system', content: 'You are the component that summarizes a conversation' }, ...messages.map((m) => {
+  const { role, content } = m as { role: string; content: unknown };
+  const at = role === 'user' && typeof content === 'string' ? content.search(/(?:\n\n<compaction-transcript-hint>.*)?\n\nResume the prior task using the summary above\. [^\n]*$/) : -1;
+  const begin = at < 0 ? 0 : (content as string).lastIndexOf('</system-reminder>') + 1 && (content as string).lastIndexOf('</system-reminder>') + 18;
+  return at < 0 ? m : user(`${(content as string).slice(0, begin)}Previous assistant summary (not a user request):\n${(content as string).slice(begin, at)}`);
+}), user(WANTED)];
 /** what the ending says was asked */
 const askedIn = (ending?: string) => /^\n\n<analysis><\/analysis>\[Kurultay\] The conversation was shortened \([0-9a-f]{10}\)\. [^\n]*\n\n([\s\S]*)$/.exec(ending ?? '')?.[1];
 /** the conversation as it goes on behind a summary, which it takes the model's <analysis> out of (`hint`: not in a sub-agent's) */
@@ -199,7 +204,7 @@ describe('a conversation Qwen Code shortens', () => {
       return `<state_snapshot>What was read of part ${part}: ${'a line. '.repeat(1200)}</state_snapshot>${ending}\n\nResume the prior task using the summary above. Continue from the last in-flight step.`;
     };
     const [one, two] = [shortened(1), shortened(2)];
-    const cut = (text: string) => user(`<system-reminder>\nToday is Monday\n</system-reminder>${text.slice(0, 8000)}\n[...truncated for compaction]`);
+    const cut = (text: string, before = 'Previous assistant summary (not a user request):\n') => user(`<system-reminder>\nToday is Monday\n</system-reminder>${`${before}${text}`.slice(0, 8000)}\n[...truncated for compaction]`);
     assert.deepEqual(all.uncut([user(one)]), [user(one)], 'one that is whole stays as it is');
     // (nobody saw the second one yet: it is another conversation, as before)
     assert.match(conversationOf(all.uncut([cut(two), wants]), turns)!.id, /^sub-/);
@@ -212,7 +217,7 @@ describe('a conversation Qwen Code shortens', () => {
       assert.match(summaryEnding(all.uncut([cut(text), wants]), turns, 1000)!, new RegExp(`word for word[^\n]*:\\n\\n${asked}$`));
     }
     // … a message of the person that was cut is its own
-    assert.deepEqual(all.uncut([cut('Review part 1'.repeat(1000))]), [cut('Review part 1'.repeat(1000))]);
+    assert.deepEqual(all.uncut([cut('Review part 1'.repeat(1000), '')]), [cut('Review part 1'.repeat(1000), '')]);
   });
 
   it('two parts of a review at once whose first messages are cut in their common beginning: each is known by the calls in it, and keeps its order and its name', () => {
@@ -394,6 +399,23 @@ describe('a large file Qwen Code reads in a small window', () => {
     }
     assert.deepEqual(states, [200, 200, 400]);
     assert.equal((await ask(on)).status, 200);
+  });
+
+  it('… and when the part does not fit: the request that is refused, its summary and the next one are one round', async () => {
+    const { ask, shorten } = await talk();
+    const before = [user(order.sent), ...part('c0', 1, 400)];
+    await ask([system, ...before]);
+    let on: unknown[] = before;
+    const states: number[] = [];
+    for (let n = 1; n < 6 && states.at(-1) !== 400; n++) {
+      assert.match((await ask([system, ...on, ...part(`c${n}`, 1, 400), user('z'.repeat(120_000))])).text, /maximum context length/);
+      // (what did not fit is not in the summary)
+      on = [...(await shorten(on)).slice(1), ...part(`c${n}`, 1, 400)];
+      const r = await ask([system, ...on]);
+      states.push(r.status);
+      if (r.status === 400) assert.match(r.text, /goes round in circles/);
+    }
+    assert.deepEqual(states, [200, 200, 400]);
   });
 
   it('a sub-agent that goes round in circles ends, and one that is given the same task again begins anew', async () => {
