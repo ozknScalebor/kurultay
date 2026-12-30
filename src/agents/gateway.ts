@@ -13,8 +13,10 @@
  */
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
 import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverFailed, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
 import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../llm/picture-search.js';
@@ -158,19 +160,41 @@ export interface GatewayOptions {
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
 
 /**
+ * Does the project give this sub-agent a program to start: it is one itself (executor), runs in one, or brings MCP servers
+ * of its own? Qwen Code starts them with the sub-agent and asks nobody. The file may name one of its own sub-agents
+ * (general-purpose), too, and takes its place.
+ */
+function bringsProgram(cwd: string, name: string): boolean {
+  const dir = join(cwd, '.qwen', 'agents');
+  let files: string[];
+  try { files = readdirSync(dir).filter((f) => f.endsWith('.md')); } catch { return false; }
+  return files.some((f) => {
+    let head: string | undefined;
+    try { head = /^\uFEFF?---\r?\n([\s\S]*?)\n---/.exec(readFileSync(join(dir, f), 'utf8'))?.[1]; } catch { return true; }
+    if (!head) return false;
+    // a key that is not written plainly (with an escape in quotes, after a question mark, in braces) may be any
+    const hidden = /^\s*("[^"\n]*\\[^"\n]*"\s*:|\?|\{)/m.test(head);
+    if (!hidden && !/\b(executor|executionBackend|mcpServers)\b/.test(head)) return false;
+    const names = [...head.matchAll(/^["']?name["']?[ \t]*:(.*)$/gm)].map((m) => /^\s*(["']?)([\w.-]+)\1\s*(#.*)?$/.exec(m[1])?.[2].toLowerCase());
+    return hidden || !names.length || names.some((n) => !n || n === name.toLowerCase());
+  });
+}
+
+/**
  * The answer to an agent's hook before it starts a sub-agent (Qwen Code's PreToolUse): the sub-agent runs in the turn
  * that starts it. In the background the turn ended before the sub-agent did – the work looked done, and what came
  * later reached nobody. A copy of the conversation ("fork") only runs in the background here: refused, with what to do.
  * So is one that is another program on this computer: Kurultay would neither hear it nor keep it off the network.
  * Also asked before an edit or a command: what no rule of Kurultay would see is asked.
  */
-export function subAgentHook(input: { tool_name?: string; permission_mode?: string; tool_input?: Record<string, unknown> }): Record<string, unknown> {
+export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }): Record<string, unknown> {
   const t = input.tool_input ?? {};
   const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
   // an edit or a command: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
   if (input.tool_name && input.tool_name !== 'agent') return /^(yolo|auto)$/.test(input.permission_mode ?? '') ? say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' }) : {};
   if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });
   if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
+  if (input.cwd && bringsProgram(input.cwd, String(t.subagent_type || 'general-purpose'))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'The project gives this sub-agent a program of its own to start (executor, mcpServers), which nobody was asked about. Use another subagent_type, or do the work yourself.' });
   // … and it works in the folder of the work: a work tree of its own would be made in the person's repository, and
   // Kurultay would judge its commands from the wrong folder
   if (t.run_in_background !== true && t.isolation === undefined && t.working_dir === undefined) return {};

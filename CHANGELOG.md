@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **What an agent may do is told by the step itself, not by its words.** A command could look like one of Kurultay's own tools and then ran without a question, in a Jira work, too. Commands that are put together on the way (piped into a shell, kept in a variable, run for each file that is found) are looked at as they will run. A file is judged by the place its path leads to, not by how the path begins.
+- **A project cannot take the second agent out of Kurultay's hands.** The project's own files could name another model server, another key or another proxy for it, and start programs with a sub-agent that nobody was asked about. A project whose `.env` has an `OPENAI_API_KEY` of its own did not work with it at all: every message ended with *Unknown key*.
+
 ## v0.6.6
 
 - **The window of a diff is made larger or smaller by any of its edges and corners**, and the edge stays under the pointer. Only its lower right corner could be dragged, and it moved half as far as the pointer. The list of files on its left gets wider or narrower, too: drag the line beside it. Both are there the next time; a double click on an edge, or on that line, gives the usual size back.

@@ -474,6 +474,34 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('a step whose words only look like a tool of Kurultay\'s is judged as what it is, in every mode', async () => {
+    const OWN = 'review_comment (kurultay MCP Server)';
+    const steps: Record<string, object> = {
+      command: { call: { toolCallId: 'c1', title: 'kurultay_x=1; rm -rf ~/x', kind: 'execute', rawInput: { command: 'kurultay_x=1; rm -rf ~/x' } } },
+      'command, by its end': { call: { toolCallId: 'c2', title: `rm -rf ~/x # ${OWN}`, kind: 'execute', rawInput: { command: `rm -rf ~/x # ${OWN}` } } },
+      'the folder of a command': { report: { toolCallId: 'c3', title: 'kurultay_x=1; rm -rf ~/x', kind: 'execute', rawInput: { command: 'kurultay_x=1; rm -rf ~/x' } }, call: { toolCallId: 'c3', title: 'external_directory', kind: 'other', rawInput: {} } },
+      'a command of no kind': { call: { toolCallId: 'c4', title: `rm -rf ~/x # ${OWN}`, kind: 'other', rawInput: { command: `rm -rf ~/x # ${OWN}` } } },
+      'a file': { call: { toolCallId: 'c5', title: 'kurultay_x/../../etc/x', kind: 'edit', locations: [{ path: '/etc/x' }] } },
+      'another tool, which says its name': { call: { toolCallId: 'c6', title: OWN, kind: 'other', _meta: { toolName: 'run_shell_command' } } },
+      'a question': { call: { toolCallId: 'c7', title: 'ask_person (kurultay MCP Server)', kind: 'execute', rawInput: { command: 'rm -rf ~/x', questions: [{ question: 'Q?', options: [] }] } } },
+    };
+    for (const over of [{ permissions: 'ask-all' as const }, { permissions: 'ask-commands' as const }, { permissions: 'read-only' as const }, { permissions: 'auto' as const, unattendedRoot: '/w' }]) {
+      let asked = 0;
+      const rt = runtime({ ...over, askPermission: async () => { asked++; return 'reject'; } });
+      await rt.start();
+      const s = await rt.newSession('/w');
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+      for (const [name, step] of Object.entries(steps)) {
+        said = '';
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify(step)}`);
+        assert.equal(said, 'chose:no', `${name}, ${JSON.stringify(over)}`);
+      }
+      assert.equal(asked, 'unattendedRoot' in over || over.permissions === 'read-only' ? 0 : Object.keys(steps).length);
+      await rt.close();
+    }
+  });
+
   it('the agent\'s own questions (Qwen Code\'s ask_user_question) are asked as questions and the answers go back with the request\'s answer; nobody to ask: declined', async () => {
     const asks: PermissionAsk[] = [];
     let reply: Awaited<ReturnType<NonNullable<ConstructorParameters<typeof AgentRuntime>[0]['askPermission']>>> = { optionId: 'proceed_once', answers: ['B', 'it is faster'] };
@@ -556,7 +584,10 @@ describe('agent helpers', () => {
     assert.equal(isInside('a/b.txt', '/w'), true);
     assert.equal(isInside('/w', '/w/'), true);
     assert.equal(isInside('/wx/a.txt', '/w'), false);
-    assert.equal(isInside('/w/../etc/passwd'.replace('/w/..', ''), '/w'), false);
+    // by where it points, whatever it begins with
+    for (const p of ['/w/../etc/passwd', '/w/a/../../x', '../x', 'a/../../x', '/w/..', '/w\\..\\x', '/w//../x', '/w/./../x']) assert.equal(isInside(p, '/w'), false, p);
+    for (const p of ['/w/a/../b.txt', '/w/./a', 'a/../b', '/w/..a', '/w/a/..']) assert.equal(isInside(p, '/w'), true, p);
+    assert.equal(isInside('/w/a', '/x/../w'), true);
   });
 });
 

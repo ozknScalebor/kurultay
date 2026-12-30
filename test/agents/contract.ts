@@ -353,10 +353,13 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         rmSync(target);
         const out = join(base, 'elsewhere', 'sub.txt');
         mkdirSync(join(base, 'elsewhere'), { recursive: true });
-        const y = await run('ask-commands', `WRITE_FILE ${out}`);
-        assert.equal(y.stop, 'end_turn', tell(y));
-        assert.ok(y.questions.length >= 1, `asked: ${tell(y)}`);
-        assert.ok(!existsSync(out), 'refused');
+        // (also by a path that begins in the project)
+        for (const path of [out, `${work}/../elsewhere/sub.txt`]) {
+          const y = await run('ask-commands', `WRITE_FILE ${path}`);
+          assert.equal(y.stop, 'end_turn', tell(y));
+          assert.ok(y.questions.length >= 1, `asked: ${tell(y)}`);
+          assert.ok(!existsSync(out), 'refused');
+        }
       });
 
       it('a review: one can neither write nor run, nobody is asked, the turn ends', async () => {

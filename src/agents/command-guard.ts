@@ -34,7 +34,7 @@ const SHELL = /^(powershell|pwsh|cmd|bash|sh|zsh|dash|eval)$/i;
 const NO_FILE = /^(nul|\$null|\/dev\/(null|stdout|stderr|tty))$/i;
 
 /** one command of a line; `(` and `)` around commands come as parts of their own */
-interface Part { group?: '(' | ')'; words: string[]; /** files it is redirected into */ into: string[]; /** command lines run for it: `$(…)`, backticks */ inner: string[]; /** the text given to it with << */ doc: string }
+interface Part { group?: '(' | ')'; words: string[]; /** files it is redirected into */ into: string[]; /** command lines run for it: `$(…)`, `<(…)`, backticks */ inner: string[]; /** the text given to it with << or <<< */ doc: string; /** what it reads: the command piped into it, or the one in its `<(…)` */ from?: Part; /** the commands of a `{ … }` or `( … )` that ends here */ of?: Part[] }
 
 /** where the `$(` whose text starts at i ends (the place of its `)`), or -1 */
 function closing(s: string, i: number): number {
@@ -56,12 +56,13 @@ function partsOf(cmd: string, win: boolean): Part[] {
   let part = fresh();
   let word: string | undefined;
   /** what the next word is: a file written into, one read, or the word that ends a << text */
-  let next: 'into' | 'from' | 'doc' | undefined;
+  let next: 'into' | 'from' | 'doc' | 'text' | undefined;
   const docs: Array<{ end: string; part: Part }> = [];
   const endWord = (): void => {
     if (word === undefined) return;
     if (next === 'into') part.into.push(word);
     else if (next === 'doc') docs.push({ end: word, part });
+    else if (next === 'text') part.doc = word;
     else if (next !== 'from') part.words.push(word);
     word = next = undefined;
   };
@@ -126,19 +127,58 @@ function partsOf(cmd: string, win: boolean): Part[] {
         if (cmd[i + 1] === '&') i++;
         next = 'into';
       }
+    } else if (c === '<' && cmd[i + 1] === '(' && closing(cmd, i + 2) > 0) {
+      endWord();
+      const e = closing(cmd, i + 2);
+      part.inner.push(cmd.slice(i + 2, e));
+      part.from = partsOf(cmd.slice(i + 2, e), win).at(-1);
+      i = e;
     } else if (c === '<') {
       endWord();
       const op = /^<(<<|<-?)?/.exec(cmd.slice(i))![0];
       i += op.length - 1;
-      next = op === '<<<' ? undefined : op === '<' ? 'from' : 'doc';
+      next = op === '<<<' ? 'text' : op === '<' ? 'from' : 'doc';
     } else if (c === '(' || c === ')') {
       endPart();
-      parts.push({ ...fresh(), group: c });
-    } else if (c === ';' || c === '|' || c === '&') endPart();
+      const open = c === ')' ? parts.findLastIndex((p) => p.group === '(' ) : -1;
+      parts.push({ ...fresh(), group: c, ...(open < 0 ? {} : { of: parts.slice(open + 1) }) });
+    } else if (c === ';' || c === '|' || c === '&') {
+      endPart();
+      if (c === '|' && cmd[i + 1] !== '|' && cmd[i - 1] !== '|') {
+        const last = parts.at(-1);
+        const open = last?.words[0] === '}' ? parts.findLastIndex((p) => p.words[0] === '{') : -1;
+        part.from = open < 0 ? last : { ...fresh(), of: parts.slice(open, -1) };
+        // (`|&` gives it the errors, too)
+        if (cmd[i + 1] === '&') i++;
+      }
+    }
     else word = (word ?? '') + c;
   }
   endPart();
   return parts;
+}
+
+/** what a command writes, where the line says it: the words of an echo, the text a cat was given */
+function textOf(part: Part | undefined): string {
+  if (part?.of) return part.of.map(textOf).filter(Boolean).join('\n');
+  if (part?.words[0] === '{') return textOf({ ...part, words: part.words.slice(1) });
+  const verb = part?.words[0] ?? '';
+  if (part && /^(cat|tee|type|get-content)$/i.test(verb)) return part.doc || textOf(part.from);
+  if (!part || !/^(echo|printf|write-output|write-host)$/i.test(verb)) return '';
+  const words = part.words.slice(1).filter((w, i) => i || !/^-[neE]+$/.test(w));
+  // (a printf writes its words by the first: in one line, or each in its own)
+  return [words.join(' '), ...(verb === 'printf' ? words.slice(1) : [])].join('\n').replace(/\\n/g, '\n');
+}
+
+/** a command line as it is once the shell put in what it says itself: a variable it set before, the words of a `$(echo …)` */
+function spelledOut(line: string, vars: Map<string, string>, win: boolean): string {
+  let out = line.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a?: string, b?: string) => vars.get(a ?? b ?? '') ?? all);
+  for (let i = out.indexOf('$('); i >= 0; i = out.indexOf('$(', i + 1)) {
+    const e = closing(out, i + 2);
+    const said = e < 0 ? '' : textOf(partsOf(out.slice(i + 2, e), win).at(-1));
+    if (said) out = out.slice(0, i) + said + out.slice(e + 1);
+  }
+  return win ? out : out.replace(/`([^`]*)`/g, (all, c: string) => textOf(partsOf(c, win).at(-1)) || all);
 }
 
 const HOME = /^(~|\$\{?HOME\b|\$env:(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|SystemRoot|windir)|%(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|SystemRoot|windir)%)/i;
@@ -219,6 +259,12 @@ export function unattendedCommandRisk(command: string, root: string, cwd = root)
   const win = /^[a-zA-Z]:/.test(root);
   const left: string[] = [];
   let at = slash(cwd);
+  const vars = new Map<string, string>();
+  /** the risk of a command line that a command makes or is given */
+  const made = (line: string): string | undefined => {
+    const all = spelledOut(line, vars, win);
+    return all.trim() && all !== command ? unattendedCommandRisk(all, root, at) : undefined;
+  };
   // each command of a chain on its own: `make && rm -rf ~/x`
   for (const part of partsOf(command, win)) {
     if (part.group === '(') left.push(at);
@@ -228,9 +274,21 @@ export function unattendedCommandRisk(command: string, root: string, cwd = root)
       if (why) return why;
     }
     // a redirection that writes a file outside: `echo x > C:\Windows\x`, `> ~/.bashrc`
-    if (part.into.some((f) => outside(f, root, at))) return 'writes a file outside the work folder';
-    const w = part.words.slice(part.words.findIndex((x) => !BEFORE.test(x)));
-    if (!w.length || BEFORE.test(w[0])) continue;
+    if (part.into.some((f) => outside(spelledOut(f, vars, win), root, at))) return 'writes a file outside the work folder';
+    const words = part.words.slice(part.words.findIndex((x) => !BEFORE.test(x)));
+    if (!words.length || BEFORE.test(words[0])) {
+      for (const x of part.words) { const [, name, value] = /^(\w+)=(.*)$/s.exec(x) ?? []; if (name) vars.set(name, spelledOut(value, vars, win)); }
+      continue;
+    }
+    // a command whose name the shell puts in: `$(echo rm) -rf ~`, X=rm; $X -rf ~
+    if (/^(\$|`)/.test(words[0]) && spelledOut(words[0], vars, win) !== words[0]) {
+      const why = made(words.join(' '));
+      if (why) return why;
+      continue;
+    }
+    const w = words.map((x) => spelledOut(x, vars, win));
+    // (of what a loop goes through, the one that reaches outside)
+    if (w[0] === 'for' && w[2] === 'in' && w.length > 3) vars.set(w[1], w.slice(3).find((x) => outside(x, root, at)) ?? w[3]);
     const verb = (w[0].split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|ps1)$/i, '');
     // a script of the project (./format) is not the system's command of that name
     if (!/^\.{1,2}[\\/]/.test(w[0])) for (const [re, why] of NEVER) if (re.test([verb, ...w.slice(1)].join(' '))) return why;
@@ -255,11 +313,26 @@ export function unattendedCommandRisk(command: string, root: string, cwd = root)
     if (/^robocopy$/i.test(verb) && args.length > 1 && outside(args[1], root, at)) return 'robocopy into a place outside the work folder';
     // a build, a script or the like in a folder outside: it changes that folder
     if (outside('.', root, at) && !SHELL.test(verb) && !LOOKS.test([verb, ...w.slice(1)].join(' '))) return 'runs in a folder outside the work folder';
+    // a command run for each file that is found, or for each line it reads
+    if (/^(find|xargs)$/.test(verb)) {
+      const exec = verb === 'find' ? w.findIndex((a) => /^-(exec|ok)(dir)?$/.test(a)) : w.findIndex((a, i) => i > 0 && !a.startsWith('-') && !/^-[nIPdLsaE]$/.test(w[i - 1])) - 1;
+      const run = exec < 0 ? '' : w.slice(exec + 1).join(' ');
+      const places = verb === 'find' ? args : (part.from?.words ?? []).slice(1).map((x) => spelledOut(x, vars, win));
+      if ((run ? !LOOKS.test(run) : w.includes('-delete')) && places.some((a) => !a.startsWith('-') && outside(a, root, at))) return `${verb} changes files outside the work folder`;
+      const why = made(run);
+      if (why) return why;
+    }
     // a command line given to another shell
+    if (/^(source|\.)$/.test(w[0]) && !args.length) {
+      const why = made(textOf(part.from));
+      if (why) return why;
+    }
     if (SHELL.test(verb)) {
       const flag = w.findIndex((a, i) => i > 0 && /^(-\w*c|-command|\/[ck])$/i.test(a));
-      const inner = flag > 0 ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval)$/i.test(verb) ? args.join(' ') : part.doc;
-      const why = inner && unattendedCommandRisk(inner, root, at);
+      // … or one it reads: a text, what another command writes into it (one that runs a file reads none)
+      const reads = part.doc || (args.length && !w.includes('-s') ? '' : textOf(part.from));
+      const inner = flag > 0 && w[flag + 1] !== '-' ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval)$/i.test(verb) && args.length && flag < 0 ? args.join(' ') : reads;
+      const why = made(inner);
       if (why) return why;
     }
   }
