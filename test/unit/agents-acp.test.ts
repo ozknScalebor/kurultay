@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -485,10 +485,17 @@ describe('agent runtime', () => {
       rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
       await rt.prompt(s.sessionId, `ask-step ${JSON.stringify(step)}`);
       assert.deepEqual([said, asks.length], [want, times], JSON.stringify(over));
-      // (one the agent names a folder for is judged by that folder)
-      said = '';
-      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { ...step.call, rawInput: { pattern: '**/*.ts', path: '/w/src' } } })}`);
-      assert.deepEqual([said, asks.length], ['chose:yes', times]);
+      // (one that names a folder looks from there on; those that stay in the project are never a question)
+      for (const rawInput of [{ pattern: '**/*.ts', path: '/w/src' }, { pattern: '../lib/*.ts', path: '/w/src' }, { pattern: '**/*.ts' }, { pattern: '**/*.ts', path: 'src' }]) {
+        said = '';
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { ...step.call, rawInput } })}`);
+        assert.deepEqual([said, asks.length], ['chose:yes', times], JSON.stringify(rawInput));
+      }
+      for (const [i, rawInput] of [{ pattern: '../*.ts', path: '/w' }, { pattern: '/etc/*.conf', path: '/w/src' }, { pattern: '*.ts', path: '/w/src/../../x' }].entries()) {
+        said = '';
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { ...step.call, toolCallId: `o${i}`, rawInput } })}`);
+        assert.deepEqual([said, asks.length], [want, times ? i + 2 : 0], JSON.stringify(rawInput));
+      }
       await rt.close();
     }
   });
@@ -511,7 +518,7 @@ describe('agent runtime', () => {
     }
     for (const stays of ['{a,b}/*.md', 'one/../*.md', '{1..3}/*.md', '[ab]/...x', '{a}/..b/*']) assert.equal(await look('read-only', `/state/skills/${stays}`), 'chose:yes', stays);
     assert.equal(await look('read-only', '/state/other/*.md'), 'chose:no');
-    for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['/w/app/link/**', []], ['{a,../b}/*', []]] as const) {
+    for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['{a,../b}/*', []]] as const) {
       asks.length = 0;
       assert.equal(await look('ask-commands', pattern), 'chose:no', pattern);
       assert.deepEqual(asks.map((a) => a.step.paths), [paths], pattern);
@@ -523,8 +530,10 @@ describe('agent runtime', () => {
     for (const d of ['app/src', 'app/lib', 'beside']) mkdirSync(join(root, d), { recursive: true });
     symlinkSync(join(root, 'beside'), join(root, 'app', 'link'), 'junction');
     const app = join(root, 'app');
-    for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'auto' as const, unattendedRoot: app }]) {
-      const rt = runtime({ ...over, cwd: app, askPermission: async () => 'reject' });
+    const real = realpathSync(join(root, 'beside')).replace(/\\/g, '/');
+    for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'ask-all' as const }, { permissions: 'auto' as const, unattendedRoot: app }]) {
+      let place: string[] | undefined;
+      const rt = runtime({ ...over, cwd: app, askPermission: async (a) => { place = a.step.paths; return 'reject'; } });
       await rt.start();
       const s = await rt.newSession(app);
       let said = '';
@@ -532,6 +541,7 @@ describe('agent runtime', () => {
       for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], ['../app/src/*.ts', 'chose:yes'], ['../beside/*.ts', 'chose:no'], ['link/*.ts', 'chose:no'], [`${app}/./link/*.ts`, 'chose:no'], ['src/../link/*.ts', 'chose:no']] as const) {
         await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: pattern, title: `'${pattern}'`, kind: 'search', locations: [], rawInput: { pattern }, _meta: { toolName: 'glob' } } })}`);
         assert.equal(said, want, `${JSON.stringify(over)} ${pattern}`);
+        if (place && pattern.includes('link')) assert.deepEqual(place.map((p) => p.replace(/\\/g, '/')), [real], 'the person sees where the link leads');
       }
       await rt.close();
     }

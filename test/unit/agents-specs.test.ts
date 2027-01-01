@@ -170,7 +170,7 @@ describe('bundled agents', () => {
     for (const o of [{}, { permissions: 'ask-all' }, { permissions: 'auto' }, { permissions: 'auto', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: true }, JSON.stringify(o));
     for (const o of [{ permissions: 'read-only' }, { permissions: 'read-only', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: false }, JSON.stringify(o));
     const programs = ['Agent(claude-code)', 'Agent(codex)', 'enter_worktree', 'exit_worktree'];
-    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: programs }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
+    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'glob'], deny: programs }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);
     assert.deepEqual(s.experimental, { artifact: false, cron: false }, 'no list of artifacts (a step of the work for each file), nothing that wakes the agent after its turn');
@@ -192,7 +192,7 @@ describe('bundled agents', () => {
     assert.deepEqual(off.hooks.disabled, ['mine', 'v1:PreToolUse:x:command:abc'], 'hooks of the person\'s own are switched off by name, Kurultay\'s is not');
     assert.equal(off.hooks.PreToolUse[0].hooks[0].name, 'kurultay');
     const jira = AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env;
-    const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: [...programs, 'AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event', 'enter_plan_mode'] };
+    const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'glob'], deny: [...programs, 'AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event', 'enter_plan_mode'] };
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
     const [fixed, watched] = [jira, l.env].map((e) => json(e.QWEN_CODE_SYSTEM_SETTINGS_PATH));
     assert.deepEqual([fixed.tools, fixed.permissions], [{ approvalMode: 'default' }, rules], 'the project\'s own settings do not change that');

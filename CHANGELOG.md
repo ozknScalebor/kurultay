@@ -15,7 +15,7 @@
   - After every command it was told to enter the files it had written in a list of its own, one step for each, which nobody sees. That list is off: fewer steps and shorter requests.
   - It set itself a clock to go on later, or made a work tree of its own inside your project (`.qwen/worktrees`): nobody follows what it does after its turn, and what it wrote there was in no list of changes, no commit and no merge request. Both are taken away from it, with its skill `loop`.
   - What you set on the computer for your own copy of it (`QWEN_…` variables) does not change the one in Kurultay.
-- **A search by file name stays in the project, too.** With a pattern like `/etc/**` the second agent names no folder, and nobody was asked. It is asked about now, and refused in a Jira work and in a review.
+- **A search by file name stays in the project, too.** With a pattern like `/etc/**`, or `../**` in a folder of the project, the second agent looked outside, and nobody was asked. It is asked about now, and refused in a Jira work and in a review.
 - **While the agent weighs a comment of a review, it may look around with a command** (`git log`, `ls`). Every command was refused without a word, and some models ended there without an answer. What it is not allowed to do, its plan and a question to you among it, stands in the log, and it goes on without it.
 - **A sub-agent can ask you from the first message on.** In the first seconds of a conversation Kurultay's own tools were not there yet, and one that was started then had no way to ask. The first message waits for them, two seconds at most.
 - Two answers of the agent in one turn stand in two paragraphs; the second one began in the last line of the first.

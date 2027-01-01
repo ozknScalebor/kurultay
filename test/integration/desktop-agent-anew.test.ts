@@ -137,13 +137,13 @@ describe('a message that begins the agent\'s conversation anew', () => {
       await kit.ended(svc, id);
       await send(id, 'build it');
       await svc.call('sessions.discard', { id, mode: 'all' });
-      writeFileSync(join(project, 'AGENTS.md'), 'Write tests first.\n');
+      await svc.call('skills.save', { target: project, name: 'kod-stili', body: '---\nname: kod-stili\ndescription: style\n---\nSTYLE\n', enabled: true, always: false, keywords: [] });
       const refused = (await send(id, '/clear')).turns[2];
       assert.deepEqual([refused.result?.status, !!refused.anew], ['failed', false]);
       assert.match(refused.result?.error ?? '', /background tasks/);
       await send(id, 'Go on');
       assert.ok(heard.length > 1 && heard[0].includes('ANANAS'), 'the conversation goes on');
-      assert.match(heard.at(-1)!, /DISCARDED the changes of message 1/);
+      assert.match(heard.at(-1)!, /The instructions changed since the start of this conversation[\s\S]*kod-stili[\s\S]*DISCARDED the changes of message 1/);
       // ended: what was to be told of the conversation before is nothing the new one knows of
       await send(id, 'change a.txt');
       await svc.call('sessions.discard', { id, mode: 'all' });

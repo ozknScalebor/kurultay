@@ -361,10 +361,12 @@ export const qwen: AgentSpec = {
         // (9 programs that had nothing to do with it in 1865 commands; none in 36,000 without the terminal)
         ...(process.platform === 'win32' ? { shell: { enableInteractiveShell: false } } : {}) },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
-      // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
+      // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too.
+      // A search by file name, too: by itself it is asked about only when the folder it names is outside, not for "../**" in
+      // one inside (Kurultay allows those that stay in the project, see `decide`)
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
-        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
+        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'glob'] }),
         deny: denied,
       },
       privacy: { usageStatisticsEnabled: false },

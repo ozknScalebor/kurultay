@@ -127,21 +127,34 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
 
   it('a search by name that leaves the folder: refused where nobody watches, asked with its place in a session; one inside is free', async () => {
     const LOOKS = '../beside/*.txt';
-    const look = (pattern: string) => (step: number, req: MockRequest, last: string): MockReply => (step || !req.tools?.length || last.startsWith('[Kurultay]') ? { content: `end ${last.slice(0, 2000)}` } : call('glob', { pattern }));
-    script = look(LOOKS);
-    const refused: string[] = [];
-    await jira(project(), (e) => { if (e.type === 'refused') refused.push(e.why); });
-    assert.equal(refused.length, 1);
-    assert.match(refused[0]!, /nobody watches this work/);
+    const look = (pattern: string, more: object = {}) => (step: number, req: MockRequest, last: string): MockReply => (step || !req.tools?.length || last.startsWith('[Kurultay]') ? { content: `end ${last.slice(0, 2000)}` } : call('glob', { pattern, ...more }));
     const review = await session({ permissions: 'read-only' });
-    assert.doesNotMatch((await review.say('look')).said, /secret-name/);
+    // (also from a folder it names, and written so that it does not look like it)
+    for (const [pattern, more] of [[LOOKS, {}], [LOOKS, { path: '.' }], ['../../beside/*.txt', { path: 'sub' }], [join(dirname(review.work), 'beside', '*.txt').replace(/\\/g, '/'), { path: 'sub' }], ['[.][.]/beside/*.txt', {}], ['.{.,x}/beside/*.txt', { path: '.' }]] as const) {
+      script = look(pattern, more);
+      const work = project();
+      mkdirSync(join(work, 'sub'));
+      const refused: string[] = [];
+      const r = await jira(work, (e) => { if (e.type === 'refused') refused.push(e.why); });
+      assert.equal(refused.length, 1, pattern);
+      assert.match(refused[0]!, /nobody watches this work/);
+      assert.doesNotMatch(String(r.answer), /secret-name/);
+      mkdirSync(join(review.work, 'sub'), { recursive: true });
+      assert.doesNotMatch((await review.say('look')).said, /secret-name/, pattern);
+    }
+    script = look(LOOKS);
     const asked: PermissionAsk[] = [];
     const mine = await session({ permissions: 'ask-commands', ask: (a) => { asked.push(a); return 'allow'; } });
     assert.match((await mine.say('look')).said, /secret-name/);
     assert.deepEqual(asked.map((a) => a.step.paths), [[join(dirname(mine.work), 'beside').replace(/\\/g, '/')]]);
-    script = look('**/*.txt');
-    assert.match((await mine.say('look')).said, /a\.txt/);
-    assert.match((await review.say('look')).said, /a\.txt/);
+    for (const more of [{}, { path: '.' }, { path: review.work }]) {
+      script = look('**/*.txt', more);
+      if (more.path !== review.work) assert.match((await mine.say('look')).said, /a\.txt/);
+      assert.match((await review.say('look')).said, /a\.txt/);
+    }
+    // … also while it plans
+    script = (step, _req, last) => [call('enter_plan_mode', {}), call('glob', { pattern: '**/*.txt' })][step] ?? { content: `end ${last}` };
+    assert.match((await mine.say('plan it')).said, /a\.txt/);
     assert.equal(asked.length, 1);
   });
 
