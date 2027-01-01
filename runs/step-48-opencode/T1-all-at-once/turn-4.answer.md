@@ -1,0 +1,6 @@
+## Kapanış
+
+Değişiklik, `Siparis.toplam()` içinde kuruşa yuvarlama yapan tek satırı sadeleştiriyor (`/ 100.0` → `/ 100`). Amacı yalnızca sadeleştirmek olsa da, `100` yazınca `Math.round`'ın döndürdüğü `long` ile integer division yapılıyor ve kuruş hanesi tamamen kayboluyor; çağıranları (müşteriye gösterilen `ozet()` çıktısı ve `SiparisTest`) de bu yüzden yanlış değer alıyor. Tek satırlık düzeltme `/ 100.0`'e geri dönmek.
+
+Kontrol edemediklerim: projeyi derleyip çalıştıramadığım için `Kalem.tutar()` hesabının gerçek değerlerini yalnızca `SiparisTest`'teki örneklerden doğrulayabildim; ayrıca bu depoda kuruşlu toplam üreten başka bir test yok, dolayısıyla hatayı yakalayacak bir test eksikliğini koddan çıkarabildiğim kadarıyla söylüyorum.
+- src/siparis/Siparis.java:28 [blocker] `Math.round(double)` bir `long` döner; `/ 100` yazınca Java bunu integer division olarak yapar ve kuruş kısmı tamamen atılır, sonra sonuç `double`'a genişletilir. Örneğin toplam 12.50 iken `Math.round(1250.0) / 100 == 12` olur ve metot 12.0 döner; satıcı sınıfın sözleşmesi ("rounded to kuruş", line 24'teki javadoc) bozulur. Division'ın double yapması için 100.0 gerekli. Mevcut testlerin tamamı tam liralık toplamlar kullandığı için (25.00, 55.00, 0.00) bu hatayı yakalamıyorlar; kuruşlu bir toplam da eklenmeli.

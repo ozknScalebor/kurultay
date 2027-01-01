@@ -1,0 +1,19 @@
+## Work – 8 steps (0:42) [failed]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting OpenCode
+0:01 MODEL OpenCode 2.7.0 works on it
+0:25 INFO sleep komutunu çalıştır
+    Tool execution interrupted (sessionID: ses_d2c53f359ffe92UjdTZltWuD6P)
+    ! failed
+0:31 RUN running `sleep 170 && echo bitti > bitti.txt`
+    [no output; output file: /home/runner/work/kurultay/kurultay/.scenario-home/projects/java-siparis-f5cfe6f053/agents/opencode/data/opencode/shell/c279ec4d0a9a78e68f2b37863346dd1a5bcf530d/sh_2d3ac265c001NschVbE1PsXYgp.out]
+    
+    Command interrupted by the user (shell ID: sh_2d3ac265c001NschVbE1PsXYgp).
+    ! failed
+0:31 WAIT the agent asks: The agent wants to run: sleep 170 && echo bitti > bitti.txt
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: sleep 170 && echo bitti > bitti.txt
+0:42 WARN stopped by you

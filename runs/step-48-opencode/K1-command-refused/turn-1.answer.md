@@ -1,0 +1,1 @@
+Test komutunu çalıştırmayı reddettiğiniz için projenin testlerini derleyip çalıştıramadım ve sonucunu raporlayamadım. İsterseniz komutu kendiniz çalıştırabilirsiniz: `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` — çıktıyı paylaşırsanız sonucu yorumlayabilirim.

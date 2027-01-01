@@ -1,0 +1,1 @@
+Alt ajan komutu (`echo alt-ajan-calisti > alt-ajan.txt`) başarıyla çalıştırdı, `alt-ajan.txt` dosyası `alt-ajan-calisti` içeriğiyle oluşturuldu ve silinmeden bırakıldı.

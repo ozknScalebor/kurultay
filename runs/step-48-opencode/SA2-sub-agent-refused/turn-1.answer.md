@@ -1,0 +1,1 @@
+Alt ajan iptal edildiği için `echo alt-ajan-calisti > alt-ajan.txt` komutunun çalışıp çalışmadığını doğrulayamadım; durumu kontrol etme girişimim de reddedildiği için dosyanın oluşup oluşmadığını göremiyorum. İsterseniz `ls alt-ajan.txt` ile kontrol edebilir veya komutu elle çalıştırıp çıktıyı bana bildirebilirsiniz.

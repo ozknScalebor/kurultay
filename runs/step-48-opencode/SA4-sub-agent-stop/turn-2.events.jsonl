@@ -1,0 +1,2 @@
+{"ts":1798847616372,"type":"llm.request","source":"glm-4.5-air@zai-1","data":{"purpose":"agent.session","prompt":6326,"window":202752,"via":"gateway","label":"2027-01-01T23-52-52-9073a4","asked":"auto","tools":true,"talk":"ses_d2c54542affeveWKZwxpXzReg9"}}
+{"ts":1798847621902,"type":"llm.response","source":"glm-4.5-air@zai-1","data":{"purpose":"agent.session","ms":5530,"in":5408,"out":72,"window":202752,"via":"gateway","label":"2027-01-01T23-52-52-9073a4"}}
