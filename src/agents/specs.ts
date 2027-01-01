@@ -103,6 +103,8 @@ export interface AgentSpec {
   behind?(o: { home: string; id: string }): Promise<boolean>;
   /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one */
   anew?: RegExp;
+  /** the folder in its home where it keeps the long outputs of its steps, and tells the model so: a search there is asked of nobody */
+  outputs?: string;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -319,6 +321,7 @@ export const qwen: AgentSpec = {
   askPersonTool: true,
   // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
   anew: /^\/(clear|reset|new)(\s|$)/,
+  outputs: join('qwen', 'tmp'),
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [

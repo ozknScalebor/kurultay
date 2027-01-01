@@ -812,10 +812,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // ("../**" in the project was free), so it asks about every one of them (specs.ts); where it cannot be told, it is outside
     let away = false;
     if (step.kind === 'search' && (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'glob') {
-      const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
-      const at = searchPlace(step.input as { pattern?: unknown; path?: unknown } | undefined, root);
-      if (at !== undefined && isInside(at, root)) return pick('allow_once');
-      [step.paths, away] = [at === undefined ? [] : [at], at === undefined];
+      const { at, inside } = searchPlace(step.input as { pattern?: unknown; path?: unknown } | undefined, this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd);
+      if (inside || (at && this.spec.outputs && isInside(at, join(this.opts.home, this.spec.outputs)))) return pick('allow_once');
+      [step.paths, away] = [at === undefined ? [] : [at], true];
     }
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
@@ -1001,24 +1000,29 @@ function inFull(p: string, root: string): string {
   return /^([a-zA-Z]:)?[\\/]/.test(at) || (/^[a-zA-Z]:/.test(at) && /^[a-zA-Z]:/.test(root)) ? at : join(root, at);
 }
 
-/** The folder a search by file name looks in – through a link, the one that leads to. None: it may go up again further on. */
-function searchPlace(input: { pattern?: unknown; path?: unknown } | undefined, root: string): string | undefined {
+/**
+ * The folder a search by file name looks in, and whether that is in `root` (by where links lead, too: a folder opened through
+ * one has two names). No folder: the pattern may go up again further on.
+ */
+function searchPlace(input: { pattern?: unknown; path?: unknown } | undefined, root: string): { at?: string; inside: boolean } {
   const { pattern, path } = input ?? {};
-  if (typeof pattern !== 'string') return undefined;
-  // (a "\" is part of a name's writing, not of a path, except on Windows)
-  const [plain] = (process.platform === 'win32' ? /^[^*?[\]{}()!]*/ : /^[^*?[\]{}()!\\]*/).exec(pattern)!;
+  if (typeof pattern !== 'string') return { inside: false };
+  // as far as it is plain: a folder may be called "project (1)". (A "\" is part of a name's writing, not of a path, except on Windows)
+  const [plain] = (process.platform === 'win32' ? /^(?:(?![@+!]\()[^*?[{])*/ : /^(?:(?![@+!]\()[^*?[{\\])*/).exec(pattern)!;
   const dir = plain === pattern ? plain : plain.replace(/[^\\/]*$/, '');
-  // (from its first part that is not plain on: ".{.,x}" begins with a plain ".")
-  if (goesUp(pattern.slice(dir.length))) return undefined;
+  // (from the first part that is not plain on: ".{.,x}" begins with a plain ".")
+  if (goesUp(pattern.slice(dir.length))) return { inside: false };
   const base = typeof path === 'string' && path ? inFull(path, root) : root;
   const at = posix.normalize((dir ? inFull(dir, base) : base).replace(/\\/g, '/')).replace(/(.)\/$/, '$1');
-  const real = placeOf(at);
-  return isInside(at, root) && !isInside(real, placeOf(root)) ? real : at;
+  const [real, top] = [placeOf(at), placeOf(root) ?? root];
+  // (one that is not there is where it says)
+  const inside = real ? isInside(real, top) : isInside(at, root) || isInside(at, top);
+  return { at: real && !inside && isInside(at, root) ? real : at, inside };
 }
 
-/** where a path leads to when links are followed (one that is not there: as it is written) */
-function placeOf(p: string): string {
-  try { return realpathSync(p); } catch { return p; }
+/** where a path leads to when links are followed; none: there is nothing */
+function placeOf(p: string): string | undefined {
+  try { return realpathSync.native(p); } catch { return undefined; }
 }
 
 /** may a part of a search pattern be ".."? Also one written with what a pattern may have: [.][.], .{.,x}, \.\. */

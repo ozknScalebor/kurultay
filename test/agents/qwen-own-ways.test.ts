@@ -66,7 +66,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
   const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
   const shell = (command: string, more: Record<string, unknown> = {}): MockReply => call('run_shell_command', { command, description: 'x', is_background: false, ...more });
   const project = (): string => {
-    const work = join(base, `place-${++n}`, 'project');
+    const work = join(base, `place-${++n}`, 'project (1)');
     mkdirSync(join(dirname(work), 'beside'), { recursive: true });
     mkdirSync(work);
     writeFileSync(join(work, 'a.txt'), 'a\n');
@@ -152,6 +152,14 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
       if (more.path !== review.work) assert.match((await mine.say('look')).said, /a\.txt/);
       assert.match((await review.say('look')).said, /a\.txt/);
     }
+    script = look(join(mine.work, '*.txt').replace(/\\/g, '/'));
+    assert.match((await mine.say('look')).said, /a\.txt/, 'by its whole name');
+    // … and the folder it says a long output is kept in
+    script = (step, _req, last) => (step === 0 ? shell('node -e "for (let i = 0; i < 9000; i++) console.log(i, 1234567890)"') : step === 1 ? call('glob', { pattern: '*.output', path: dirname(/has been saved to: (.+)/.exec(last)![1]!) }) : { content: `end ${last}` });
+    const answers = asked.length;
+    assert.match((await mine.say('run it')).said, /run_shell_command_\w+\.output/);
+    assert.deepEqual(asked.slice(answers).map((a) => a.step.kind), ['execute'], 'the command alone');
+    asked.length = answers;
     // … also while it plans
     script = (step, _req, last) => [call('enter_plan_mode', {}), call('glob', { pattern: '**/*.txt' })][step] ?? { content: `end ${last}` };
     assert.match((await mine.say('plan it')).said, /a\.txt/);

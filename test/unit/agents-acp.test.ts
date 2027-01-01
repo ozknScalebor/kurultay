@@ -527,18 +527,22 @@ describe('agent runtime', () => {
 
   it('… and one that stays in the folder, only written so that the agent asks, is done without a question; a link out of it is not', async () => {
     const root = mkdtempSync(join(tmpdir(), 'k-acp-glob-'));
-    for (const d of ['app/src', 'app/lib', 'beside']) mkdirSync(join(root, d), { recursive: true });
-    symlinkSync(join(root, 'beside'), join(root, 'app', 'link'), 'junction');
-    const app = join(root, 'app');
-    const real = realpathSync(join(root, 'beside')).replace(/\\/g, '/');
-    for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'ask-all' as const }, { permissions: 'auto' as const, unattendedRoot: app }]) {
+    const [name, second] = ['app (1)!', 'second'];
+    for (const d of [`${name}/src`, `${name}/lib`, 'beside']) mkdirSync(join(root, d), { recursive: true });
+    const app = join(root, name);
+    symlinkSync(join(root, 'beside'), join(app, 'link'), 'junction');
+    // (the project's folder has another name, too)
+    symlinkSync(app, join(root, second), 'junction');
+    const real = realpathSync.native(join(root, 'beside')).replace(/\\/g, '/');
+    for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'ask-all' as const }, { permissions: 'auto' as const, unattendedRoot: app }, { permissions: 'read-only' as const, cwd: join(root, second) }]) {
+      const app = over.cwd ?? join(root, name);
       let place: string[] | undefined;
-      const rt = runtime({ ...over, cwd: app, askPermission: async (a) => { place = a.step.paths; return 'reject'; } });
+      const rt = runtime({ cwd: app, ...over, askPermission: async (a) => { place = a.step.paths; return 'reject'; } });
       await rt.start();
       const s = await rt.newSession(app);
       let said = '';
       rt.on('event', (_sid, e) => { if (e.type === 'text') said = e.text; });
-      for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], ['../app/src/*.ts', 'chose:yes'], ['../beside/*.ts', 'chose:no'], ['link/*.ts', 'chose:no'], [`${app}/./link/*.ts`, 'chose:no'], ['src/../link/*.ts', 'chose:no']] as const) {
+      for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], [`${app}/src/@(a|b).ts`, 'chose:yes'], [`../${name}/src/*.ts`, 'chose:yes'], [`${root}/${name}/lib/*.ts`, 'chose:yes'], [`${root}/${second}/src/*.ts`, 'chose:yes'], [`${app}/none/*.ts`, 'chose:yes'], ['../beside/*.ts', 'chose:no'], [`${root}/*/src/*.ts`, 'chose:no'], ['link/*.ts', 'chose:no'], [`${app}/./link/*.ts`, 'chose:no'], ['src/../link/*.ts', 'chose:no']] as const) {
         await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: pattern, title: `'${pattern}'`, kind: 'search', locations: [], rawInput: { pattern }, _meta: { toolName: 'glob' } } })}`);
         assert.equal(said, want, `${JSON.stringify(over)} ${pattern}`);
         if (place && pattern.includes('link')) assert.deepEqual(place.map((p) => p.replace(/\\/g, '/')), [real], 'the person sees where the link leads');

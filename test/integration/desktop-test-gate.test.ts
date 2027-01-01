@@ -444,7 +444,7 @@ describe('desktop service: no new work while the models are tested', () => {
     holdTest();
     const test = svc.call('test.models', { kind: 'quick' });
     // a message nothing read before the turn ended: the next turn, which waits for the test
-    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task' };
+    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string; parts: string[] } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task', parts: ['And where is it tested?'] };
     await until(async () => JSON.stringify(((await svc.call('sessions.get', { id })) as SessionView).turns[1]?.log ?? '').includes('waiting for the test'), 20_000, 'the queued turn');
     await svc.call('sessions.stop', { id });
     const s = await until(async () => {
@@ -473,7 +473,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const { id } = (await svc.call('sessions.start', { project: proj, text: 'Where is clamp used?' })) as { id: string };
     holdTest();
     const test = svc.call('test.models', { kind: 'quick' });
-    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task' };
+    (svc as unknown as { running: Map<string, { next?: { text: string; mode: string; parts: string[] } }> }).running.get(id)!.next = { text: 'And where is it tested?', mode: 'task', parts: ['And where is it tested?'] };
     await until(async () => JSON.stringify(((await svc.call('sessions.get', { id })) as SessionView).turns[1]?.log ?? '').includes('waiting for the test'), 20_000, 'the queued turn');
     // the turn has not started its agent yet: what is written now is the turn after it
     const sent = (await svc.call('sessions.send', { id, text: 'And who calls it?' })) as { queued: boolean; next?: boolean };
