@@ -13,6 +13,7 @@
   - A command it starts in the background does not outlast its turn unseen: it is told to wait for the result. That the command has ended is a line of the log; it stood in the middle of the answer, twice.
   - `/clear` (`/new`, `/reset`) as a message starts its conversation anew. The log says so, the *Context* meter begins at nothing, and the next message, a restart or the other agent do not bring back what was said before.
   - After every command it was told to enter the files it had written in a list of its own, one step for each, which nobody sees. That list is off: fewer steps and shorter requests.
+  - It set itself a clock to go on later, or made a work tree of its own inside your project (`.qwen/worktrees`): nobody follows what it does after its turn, and what it wrote there was in no list of changes, no commit and no merge request. Both are taken away from it, with its skill `loop`.
   - What you set on the computer for your own copy of it (`QWEN_…` variables) does not change the one in Kurultay.
 - **A search by file name stays in the project, too.** With a pattern like `/etc/**` the second agent names no folder, and nobody was asked. It is asked about now, and refused in a Jira work and in a review.
 - **While the agent weighs a comment of a review, it may look around with a command** (`git log`, `ls`). Every command was refused without a word, and some models ended there without an answer. What it is not allowed to do stands in the log.

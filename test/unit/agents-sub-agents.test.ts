@@ -28,8 +28,9 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     assert.equal(decides({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'x' } }), undefined, 'asked by rule already');
     // … and one in the background goes there, but the agent is told that nothing wakes it
     const behind = (permission_mode: string) => subAgentHook({ tool_name: 'run_shell_command', permission_mode, tool_input: { command: 'npm test', is_background: true } }).hookSpecificOutput as Record<string, unknown>;
-    assert.match(String(behind('default').additionalContext), /start it in the foreground with a `timeout`.*wait for it with one single command/);
+    assert.match(String(behind('default').additionalContext), /start it with run_shell_command in the foreground with a `timeout`.*wait for it with one single command/);
     assert.deepEqual([behind('default').permissionDecision, behind('yolo').permissionDecision], [undefined, 'ask']);
+    assert.deepEqual(subAgentHook({ tool_name: 'monitor', permission_mode: 'default', tool_input: { command: 'npm test' } }).hookSpecificOutput, behind('default'), 'one it watches runs on, too');
     assert.deepEqual(subAgentHook({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'npm test', is_background: true } }, true), {}, 'in its own terminal it is woken');
   });
 

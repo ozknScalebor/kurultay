@@ -244,8 +244,10 @@ describe('agent host', () => {
     assert.equal(await host.interactive('opencode', root), 7);
     assert.deepEqual(keys.map((k) => k.ownScreen), [true]);
     assert.equal((await get(host.launches[0].apiKey)).status, 401);
-    host.over = { interactive: (a) => a, prepare: () => ({ command: join(root, 'gone'), args: [], env: {} }) };
+    let told: unknown;
+    host.over = { interactive: (a) => a, prepare: (ctx) => { told = ctx.ownScreen; return { command: join(root, 'gone'), args: [], env: {} }; } };
     await assert.rejects(host.interactive('opencode', root), /Fake is not installed/);
+    assert.equal(told, true, 'what comes after a turn is seen there');
     host.over = {};
     await assert.rejects(host.interactive('opencode', root), /Fake has no terminal interface/);
   });

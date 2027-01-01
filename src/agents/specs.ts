@@ -49,6 +49,8 @@ export interface LaunchContext {
   gitBash?: string;
   /** nobody watches the run (the Jira work, a review): the agent's own tools that ask the user are taken away */
   unattended?: boolean;
+  /** it runs in its own terminal interface (kurultay tui), where the person sees what it does after a turn */
+  ownScreen?: boolean;
   /** the folder it works in */
   cwd?: string;
   /** the file in which Kurultay's part in the agent says that it is there, with the id of its process (AgentSpec.part) */
@@ -122,6 +124,7 @@ export const WHY = {
   side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
   terminal: 'On Windows the agent runs its commands without a terminal of its own: with one, it ended other programs now and then once a command was done.',
   turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
+  later: 'A turn is over when it ends: nobody follows what the agent would do later by itself, and a question it asks then is never answered.',
   artifacts: 'Kurultay shows what a turn changed itself: the agent would enter every file it writes in a list nobody sees, a step of the work for each.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
@@ -233,7 +236,7 @@ export const opencode: AgentSpec = {
     ...lockedIn(WHY.acp, ['server']),
     ...lockedIn(WHY.changes, ['snapshots', 'snapshot', 'worktree']),
     ...lockedIn(WHY.side, ['warming', 'compaction.background']),
-    ...lockedIn(WHY.turn, ['automations']),
+    ...lockedIn(WHY.later, ['automations']),
   ],
   prepare(ctx) {
     ensure(ctx.home);
@@ -274,7 +277,7 @@ const NO_LIMITS = { timeout: 0, streamIdleTimeoutMs: 0, streamMaxLifetimeMs: 0 }
  * `skill`: Kurultay gives a review its rules in full.) A new version of the agent may bring others: test/agents says so.
  */
 const NOT_IN_A_REVIEW = [
-  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'enter_worktree', 'exit_worktree',
+  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor',
   'agent', 'list_agents', 'send_message', 'task_stop', 'workflow', 'skill', 'exit_plan_mode',
   'cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'get_goal', 'update_goal',
   'web_fetch', 'report_findings', 'record_artifact', 'get_context_remaining', 'prune_tool_result',
@@ -283,6 +286,12 @@ const NOT_IN_A_REVIEW = [
 ];
 /** … and never the sub-agents that are other programs on this computer: the agent names them to the model first of all (since 0.31) */
 const OTHER_PROGRAMS = ['Agent(claude-code)', 'Agent(codex)'];
+/**
+ * … and none that makes a work tree: in the project's own folder (.qwen/worktrees), with a branch of its own and nobody
+ * asked. What is written there Kurultay does not see – no change shown, nothing to commit, and a Jira work was done
+ * beside its merge request. (A sub-agent asks for one with a word of its call: the gateway takes it out, subAgentHook)
+ */
+const WORK_TREES = ['enter_worktree', 'exit_worktree'];
 /** … and the ones that wait for the person or for something that comes later: not where nobody watches */
 const NOBODY_THERE = ['AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event'];
 
@@ -320,7 +329,8 @@ export const qwen: AgentSpec = {
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
-    ...['agents.defaultBackground', 'disableAllHooks', 'experimental.mcpEvents'].map((key) => ({ key, why: WHY.turn })),
+    ...['agents.defaultBackground', 'disableAllHooks'].map((key) => ({ key, why: WHY.turn })),
+    ...['experimental.mcpEvents', 'experimental.cron'].map((key) => ({ key, why: WHY.later })),
     { key: 'experimental.artifact', why: WHY.artifacts },
     ...(process.platform === 'win32' ? [{ key: 'tools.shell.enableInteractiveShell', why: WHY.terminal }] : []),
   ],
@@ -336,7 +346,7 @@ export const qwen: AgentSpec = {
     const allows = ctx.permissions === 'auto' && !ctx.unattended;
     // plan mode ends when the person approves the plan: not where nobody watches, nor where the agent is never to ask
     // (it is told to plan by itself before a larger change, since 0.31)
-    const denied = [...OTHER_PROGRAMS, ...(ctx.unattended ? NOBODY_THERE : []), ...(ctx.unattended || allows ? ['enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
+    const denied = [...OTHER_PROGRAMS, ...(ctx.ownScreen ? [] : WORK_TREES), ...(ctx.unattended ? NOBODY_THERE : []), ...(ctx.unattended || allows ? ['enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
@@ -370,7 +380,9 @@ export const qwen: AgentSpec = {
       agents: { defaultBackground: false },
       // no list of "artifacts" (nobody sees it here): after every command it told the model to enter the files it wrote
       // in that list, one call for each – steps of the work, and words in each request, for nothing
-      experimental: { artifact: false },
+      // … and nothing that wakes the agent later (cron_create, loop_wakeup): a turn is over when it ends. Nobody follows
+      // what comes after it, and an edit it asked for then was never answered
+      ...(ctx.ownScreen ? {} : { experimental: { artifact: false, cron: false } }),
       disableAllHooks: false,
     };
     const defaults = {
@@ -385,6 +397,9 @@ export const qwen: AgentSpec = {
       ...(autoOf(ctx).context <= 33_000 ? { skills: { listing: 'names' } } : {}),
     };
     const cfg = merge(merge(defaults, userSettings(qwen, ctx.settings)), locked);
+    // (its skill "loop" is made of what `experimental.cron` turns off; the person's own list of skills to hide stays)
+    const skills = (cfg.skills ?? {}) as { disabled?: unknown };
+    if (!ctx.ownScreen) cfg.skills = { ...skills, disabled: [...(Array.isArray(skills.disabled) ? skills.disabled.filter((x) => x !== 'loop') : []), 'loop'] };
     // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
     // has the edits and commands asked of a sub-agent whose own file says it asks nothing
     const hooks = { ...(cfg.hooks as Record<string, unknown> | undefined) };
@@ -411,8 +426,8 @@ export const qwen: AgentSpec = {
       // five minutes after a turn it put the conversation away and forgot which files it had read: the next edit was
       // refused until it had read the file again
       QWEN_ACP_HIBERNATE_IDLE_MS: '0',
-      // (said here, too: the project's own settings could turn it on again, see `experimental` above)
-      QWEN_CODE_DISABLE_ARTIFACT: '1',
+      // (said here, too: the project's own settings could turn them on again, see `experimental` above)
+      ...(ctx.ownScreen ? {} : { QWEN_CODE_DISABLE_ARTIFACT: '1', QWEN_CODE_DISABLE_CRON: '1' }),
       // after it shortened a conversation it puts the last files it read into it again, up to five of 5,000 tokens each,
       // whatever the window: in one up to 40K the conversation was no shorter than before, and the work ended there
       ...(autoOf(ctx).context <= 66_000 ? { QWEN_COMPACT_MAX_RECENT_FILES: '0' } : {}),

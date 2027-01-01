@@ -370,7 +370,7 @@ export class AgentHost {
       if (agentInstalled(agent)) await spec.ready?.({ home, installDir, say: (text) => this.opts.bus.info?.('agents', text) });
       const l = spec.prepare({
         installDir, home, cwd, baseUrl: g.baseUrl, apiKey: key, models: g.models().filter((m) => !windowOf(m.id)), fenceEnv: this.fence.env(),
-        permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
+        permissions: this.opts.permissions?.() ?? 'ask-commands', ownScreen: true, settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
       });
       if (!existsSync(l.command)) throw new Error(missingAgentText(spec.title, l.command));
       const env: NodeJS.ProcessEnv = { ...agentEnv(process.env), npm_config_cache: join(home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(home, 'bun-cache'), ...l.env };

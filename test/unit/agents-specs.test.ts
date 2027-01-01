@@ -169,11 +169,17 @@ describe('bundled agents', () => {
     const search = (o: Partial<LaunchContext>): unknown => json(join(AGENTS.qwen.prepare(ctx(o)).env.QWEN_HOME, 'settings.json')).tools.toolSearch;
     for (const o of [{}, { permissions: 'ask-all' }, { permissions: 'auto' }, { permissions: 'auto', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: true }, JSON.stringify(o));
     for (const o of [{ permissions: 'read-only' }, { permissions: 'read-only', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: false }, JSON.stringify(o));
-    const programs = ['Agent(claude-code)', 'Agent(codex)'];
+    const programs = ['Agent(claude-code)', 'Agent(codex)', 'enter_worktree', 'exit_worktree'];
     assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: programs }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);
-    assert.equal(s.experimental.artifact, false, 'no list of artifacts: a step of the work for each file');
+    assert.deepEqual(s.experimental, { artifact: false, cron: false }, 'no list of artifacts (a step of the work for each file), nothing that wakes the agent after its turn');
+    assert.deepEqual([l.env.QWEN_CODE_DISABLE_ARTIFACT, l.env.QWEN_CODE_DISABLE_CRON, s.skills.disabled], ['1', '1', ['loop']]);
+    assert.deepEqual(json(join(AGENTS.qwen.prepare(ctx({ settings: { 'skills.disabled': ['mine', 'loop'], 'experimental.cron': true } })).env.QWEN_HOME, 'settings.json')).skills.disabled, ['mine', 'loop'], 'beside the ones the person hides');
+    // in its own terminal interface the person sees what comes later
+    const own = AGENTS.qwen.prepare(ctx({ ownScreen: true, settings: { 'skills.disabled': ['mine'] } }));
+    const [screen, over] = [join(own.env.QWEN_HOME, 'settings.json'), own.env.QWEN_CODE_SYSTEM_SETTINGS_PATH].map(json);
+    assert.deepEqual([screen.experimental, screen.permissions.deny, screen.skills.disabled, over.env.QWEN_CODE_DISABLE_CRON, own.env.QWEN_CODE_DISABLE_CRON], [undefined, programs.slice(0, 2), ['mine'], undefined, undefined]);
     const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{ deny: [...programs, 'enter_plan_mode'] }, false, false, 1], 'never ask: no plan that waits for the person');
     assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);
@@ -204,8 +210,8 @@ describe('bundled agents', () => {
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ settings: { 'model.maxToolCallsPerTurn': 50 } })).env.QWEN_HOME, 'settings.json')).model.maxToolCallsPerTurn, 50, 'unless the person sets a limit');
     assert.equal(l.env.QWEN_ACP_HIBERNATE_IDLE_MS, '0');
     // a small window: its skills by their names only
-    const listing = (context: number): unknown => json(join(AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }] })).env.QWEN_HOME, 'settings.json')).skills;
-    assert.deepEqual([16_384, 32_768, 65_536].map(listing), [{ listing: 'names' }, { listing: 'names' }, undefined]);
+    const listing = (context: number): unknown => json(join(AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }] })).env.QWEN_HOME, 'settings.json')).skills.listing;
+    assert.deepEqual([16_384, 32_768, 65_536].map(listing), ['names', 'names', undefined]);
     // … as much of a file at once as it holds several of, unless the person says how much
     const atOnce = (context: number, settings = {}): unknown => json(join(AGENTS.qwen.prepare(ctx({ models: [{ id: 'auto', context, output: 2048, tools: true }], settings })).env.QWEN_HOME, 'settings.json')).tools.truncateToolOutputThreshold;
     assert.deepEqual([atOnce(16_384), atOnce(32_768), atOnce(131_072), atOnce(16_384, { 'tools.truncateToolOutputThreshold': 9000 })], [12_288, 24_576, 25_000, 9000]);

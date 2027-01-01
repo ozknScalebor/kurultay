@@ -188,7 +188,7 @@ function withoutParallel(messages: unknown[]): unknown[] {
 }
 
 /** what an agent is told of a command it starts in the background */
-const NOT_WOKEN = '[Kurultay] No notification about this command reaches you after your turn has ended, and what you do then is not seen. When you need its result (a build, the tests), start it in the foreground with a `timeout` that is long enough (up to 600000) instead. Do not look at its status file again and again: after some looks with nothing new your tools are taken away. One that already runs: wait for it with one single command that ends when it has ended. A server may go on running.';
+const NOT_WOKEN = '[Kurultay] No notification about this command reaches you after your turn has ended, and what you do then is not seen. When you need its result (a build, the tests), start it with run_shell_command in the foreground with a `timeout` that is long enough (up to 600000) instead. Do not look at its status file again and again: after some looks with nothing new your tools are taken away. One that already runs: wait for it with one single command that ends when it has ended. A server may go on running.';
 
 /**
  * Does the project give this sub-agent a program to start: it is one itself (executor), runs in one, or brings MCP servers
@@ -226,7 +226,7 @@ export function subAgentHook(input: { tool_name?: string; permission_mode?: stri
     const asked = /^(yolo|auto)$/.test(input.permission_mode ?? '') ? { permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' } : undefined;
     // (Qwen Code tells the agent to end its turn while a command runs in the background, it would be woken: nobody
     // follows it then, and the work of a Jira issue is over)
-    const behind = input.tool_name === 'run_shell_command' && t.is_background === true && !ownScreen ? { additionalContext: NOT_WOKEN } : undefined;
+    const behind = (input.tool_name === 'monitor' || (input.tool_name === 'run_shell_command' && t.is_background === true)) && !ownScreen ? { additionalContext: NOT_WOKEN } : undefined;
     return asked || behind ? say({ ...asked, ...behind }) : {};
   }
   if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });

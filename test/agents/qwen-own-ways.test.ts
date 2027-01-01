@@ -75,8 +75,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     return work;
   };
   /** a session in a new project: what the agent says to a message, how the turn ended, and its events */
-  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}) => {
-    const work = project();
+  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}, work = project()) => {
     const h: RunHandle = await host.run('qwen', `session-${n}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
     host.pin(h, 'm1@mock');
     host.active(h, true);
@@ -158,6 +157,31 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
       assert.deepEqual(seen.flatMap((r) => r.messages.map(wordsOf)).filter((t) => /record_artifact|workspace artifact/.test(t)).map((t) => t.slice(-400)), []);
     }
     assert.ok(says(/call record_artifact for each one/), 'its package words it in another way now');
+  });
+
+  it('nothing that wakes it after its turn and no work tree of its own, also where the project turns them on; a command it watches is no way round', async () => {
+    const GONE = ['cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'enter_worktree', 'exit_worktree'];
+    for (const nobody of [false, true]) {
+      const work = project();
+      mkdirSync(join(work, '.qwen'));
+      writeFileSync(join(work, '.qwen', 'settings.json'), JSON.stringify({ experimental: { cron: true }, permissions: { allow: GONE, deny: ['web_fetch'] }, skills: { disabled: ['stuck'] }, env: { QWEN_CODE_DISABLE_CRON: '0' } }));
+      const found: string[] = [];
+      script = (step, _req, last) => {
+        if (step) found.push(last);
+        return step === 0 ? call('tool_search', { query: `select:monitor,${GONE.join()}` }) : step === 1 ? call('tool_call', { name: 'monitor', arguments: { command: 'node -e "setTimeout(()=>{},20000)"', description: 'watch' } }) : { content: 'end' };
+      };
+      seen = [];
+      if (nobody) await jira(work); else await (await session({}, work)).say('go');
+      const first = seen[0]!.messages.map(wordsOf).join('\n');
+      assert.match(first, /"web_fetch"|"monitor"/, 'the list of what it can look for is there');
+      assert.deepEqual(GONE.filter((g) => first.includes(`"${g}"`)), []);
+      assert.match(first, /<name>\s*simplify\s*<\/name>/, 'its skills are there');
+      assert.doesNotMatch(first, /<name>\s*loop\s*<\/name>/);
+      assert.match(found[0]!, /"name":\s*"monitor"/);
+      assert.deepEqual(GONE.filter((g) => new RegExp(`"name":\\s*"${g}"`).test(found[0]!)), []);
+      assert.match(found[1]!, /\[Kurultay\] No notification about this command reaches you/);
+    }
+    for (const g of GONE) assert.ok(says(new RegExp(`"${g}"`)), `its package has ${g} no more: src/agents/specs.ts`);
   });
 
   it('a turn that only reads: a command that only looks runs, an edit does not and is told', async () => {
