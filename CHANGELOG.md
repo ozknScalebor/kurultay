@@ -1,8 +1,7 @@
 # Changelog
 
-## v0.6.7
+## Unreleased
 
-- **What an agent may do is told by the step itself, not by its words.** A command could look like one of Kurultay's own tools and then ran without a question, in a Jira work, too. Commands that are put together on the way (piped into a shell, kept in a variable, run for each file that is found) are looked at as they will run. A file is judged by the place its path leads to, not by how the path begins.
 - **OpenCode is version 2.7, a program written anew.** Your conversations go on: they are taken over once, when the agent first starts in a project; that can take minutes in a large one, and the log says so. What it does differently now and would not fit Kurultay is set right:
   - Its sub-agents, and a command that takes longer than its time, worked on in the background after the answer. They belong to the turn: it ends when they have, *Stop* ends them, too, and a Jira work is not committed without them.
   - It counts a file it has read as too much for a small window before the model saw a line of it, and began it again. A file comes in parts the window has room for, and several files read at once share it.
@@ -11,6 +10,10 @@
   - In a Jira work and in a review it does not read the project's own OpenCode settings: they start programs and can undo what is asked. The project's `AGENTS.md` counts as before, and in a session so do its settings. There a change of them by the agent itself is asked about first: it takes effect at once.
   - *Settings › Agents › Agent Core* has the settings of the new version. One you had changed and it no longer has is shown under *earlier version*, to be taken out.
 - **The second agent is a newer version.** What it does differently now and would not fit Kurultay is set right: it plans only where somebody can approve the plan, starts no other program on this computer as a helper, keeps in hand what it had read between two messages, and does not end a long work after 1000 steps. When it stops because it does the same step again and again, a Jira work goes on another way, twice at most, and a session says so. A command it starts in the background does not outlast its turn unseen: it is told to wait for the result. With a small window it reads a large file by whole lines. Deleting a conversation also deletes the copies of files it had edited.
+
+## v0.6.7
+
+- **What an agent may do is told by the step itself, not by its words.** A command could look like one of Kurultay's own tools and then ran without a question, in a Jira work, too. Commands that are put together on the way (piped into a shell, kept in a variable, run for each file that is found) are looked at as they will run. A file is judged by the place its path leads to, not by how the path begins.
 - **A project cannot take the second agent out of Kurultay's hands.** The project's own files could name another model server, another key or another proxy for it, and start programs with a sub-agent that nobody was asked about. A project whose `.env` has an `OPENAI_API_KEY` of its own did not work with it at all: every message ended with *Unknown key*.
 
 ## v0.6.6

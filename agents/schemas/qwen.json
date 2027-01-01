@@ -1,7 +1,7 @@
 {
   "agent": "qwen",
-  "version": "0.34.0",
-  "source": "getSettingsSchema() of @qwen-code/qwen-code (chunk-3QJ3SU4B.js)",
+  "version": "0.36.0",
+  "source": "getSettingsSchema() of @qwen-code/qwen-code (chunk-Q26B4L3E.js)",
   "settings": [
     {
       "key": "mcpServers",
@@ -197,6 +197,77 @@
       "label": "Stale Agent Worktree Retention (Days)",
       "description": "Age in days before clean, merged ephemeral agent-<7hex> worktrees are eligible for automatic removal by the daemon. Dirty or unmerged worktrees and registered workspace roots are always preserved.",
       "default": 7
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.enabled",
+      "group": "Advanced",
+      "type": "boolean",
+      "label": "Enable GitHub PR Tasks",
+      "description": "Enable GitHub pull request tasks. Defaults to false and is honored from operator settings only.",
+      "default": false,
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.maxConcurrentTasks",
+      "group": "Advanced",
+      "type": "number",
+      "label": "Max Concurrent GitHub PR Tasks",
+      "description": "Maximum number of GitHub pull request tasks that may run concurrently (integer 1-16, default 1).",
+      "default": 1,
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.queuePolicy",
+      "group": "Advanced",
+      "type": "enum",
+      "label": "GitHub PR Task Queue Policy",
+      "description": "Queue policy for repeated pull request head events. Only latest-head-wins is currently supported.",
+      "default": "latest-head-wins",
+      "options": [
+        "latest-head-wins"
+      ],
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.actions.review.enabled",
+      "group": "Advanced",
+      "type": "boolean",
+      "label": "Enable Review Action",
+      "default": false,
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.actions.review.modelServiceId",
+      "group": "Advanced",
+      "type": "text",
+      "label": "Review Model Service ID",
+      "default": "",
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.actions.verify-pr.enabled",
+      "group": "Advanced",
+      "type": "boolean",
+      "label": "Enable Verify PR Action",
+      "default": false,
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.actions.verify-pr.modelServiceId",
+      "group": "Advanced",
+      "type": "text",
+      "label": "Verify PR Model Service ID",
+      "default": "",
+      "restart": true
+    },
+    {
+      "key": "serve.eventInbox.githubPrTasks.repositories",
+      "group": "Advanced",
+      "type": "json",
+      "label": "GitHub PR Task Repositories",
+      "description": "Maps each GitHub repository name (host/owner/repository, for example github.com/qwenlm/qwen-code) to its served workspaceId.",
+      "default": {},
+      "restart": true
     },
     {
       "key": "serve.oauth",
@@ -3140,6 +3211,54 @@
       "description": "Enable persistent session-scoped stage tracking (task_create/task_update/task_list) for long-running Goals and surface stage progress, summaries, deliverables, and continuation controls in the Web Shell Workflow panel. Disabled by default; coexists with experimental.sessionWorkflow. Applies to new Web Shell sessions immediately; running sessions and the CLI need a restart.",
       "default": false,
       "restart": true
+    },
+    {
+      "key": "experimental.swarm",
+      "group": "Experimental",
+      "type": "boolean",
+      "label": "Swarm",
+      "description": "Enable daemon-managed Swarm multi-session orchestration (/swarm) and the Swarm panel in Web Shell. Disabled by default; takes effect immediately without restarting.",
+      "default": false
+    },
+    {
+      "key": "experimental.swarmKvCacheWarming.enabled",
+      "group": "Experimental",
+      "type": "boolean",
+      "label": "Enable Swarm KV-Cache Warming",
+      "description": "Enable periodic KV-cache warming probes for parked Swarm coordinators while workers remain active.",
+      "default": false
+    },
+    {
+      "key": "experimental.swarmKvCacheWarming.intervalMs",
+      "group": "Experimental",
+      "type": "number",
+      "label": "Swarm KV-Cache Warming Interval (ms)",
+      "description": "Interval in milliseconds between KV-cache warming probes for a parked coordinator (default 240000 ms).",
+      "default": 240000
+    },
+    {
+      "key": "experimental.swarmKvCacheWarming.minContextTokens",
+      "group": "Experimental",
+      "type": "number",
+      "label": "Swarm KV-Cache Warming Min Context Tokens",
+      "description": "Minimum parked coordinator context tokens required before KV-cache warming runs (default 32000 tokens).",
+      "default": 32000
+    },
+    {
+      "key": "experimental.swarmDreamConsolidation.enabled",
+      "group": "Experimental",
+      "type": "boolean",
+      "label": "Enable Swarm Dream Consolidation",
+      "description": "Automatically run asynchronous post-Swarm Dream consolidation into team memory when a Swarm stops.",
+      "default": false
+    },
+    {
+      "key": "experimental.swarmDreamConsolidation.maxEntries",
+      "group": "Experimental",
+      "type": "number",
+      "label": "Swarm Dream Consolidation Max Entries",
+      "description": "Maximum number of distilled memory entries written per Swarm consolidation run. An integer from 1 through 50; an invalid bound disables consolidation.",
+      "default": 20
     },
     {
       "key": "experimental.mcpEvents",

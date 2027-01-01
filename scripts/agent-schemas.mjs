@@ -172,10 +172,12 @@ async function opencode() {
 async function qwen() {
   const dir = join(VENDOR, 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');
   const { readdirSync } = await import('node:fs');
-  const chunk = readdirSync(dir).find((f) => f.endsWith('.js') && /getSettingsSchema/.test(readFileSync(join(dir, f), 'utf8')) && /export\{[^}]*getSettingsSchema/.test(readFileSync(join(dir, f), 'utf8')));
-  if (!chunk) throw new Error('getSettingsSchema not found in the Qwen Code package');
-  const m = await import(pathToFileURL(join(dir, chunk)).href);
-  const schema = m.getSettingsSchema();
+  // the package is minified: what a chunk exports has other names there (since 0.36), the function keeps its own
+  const chunk = readdirSync(dir).find((f) => f.endsWith('.js') && /"getSettingsSchema"|export\{[^}]*getSettingsSchema/.test(readFileSync(join(dir, f), 'utf8')));
+  const m = chunk ? await import(pathToFileURL(join(dir, chunk)).href) : {};
+  const getSettingsSchema = m.getSettingsSchema ?? Object.values(m).find((f) => typeof f === 'function' && f.name === 'getSettingsSchema');
+  if (!getSettingsSchema) throw new Error('getSettingsSchema not found in the Qwen Code package');
+  const schema = getSettingsSchema();
   const settings = [];
   const walk = (o, prefix) => {
     for (const [k, v] of Object.entries(o)) {

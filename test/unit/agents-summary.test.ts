@@ -1,6 +1,6 @@
 /**
  * A conversation Qwen Code shortens (src/agents/summary.ts): which one a request is of, the order at the end of its
- * summary, and how far the agent came with a large file. The messages are those Qwen Code 0.34.0 sends; the real agent
+ * summary, and how far the agent came with a large file. The messages are those Qwen Code 0.36.0 sends; the real agent
  * itself goes through it in test/agents/qwen-summary.test.ts.
  */
 import assert from 'node:assert/strict';
