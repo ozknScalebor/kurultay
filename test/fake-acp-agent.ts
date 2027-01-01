@@ -61,6 +61,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
     case 'session/load': {
       update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `${process.env.FAKE_RULES ?? ''}earlier question` } });
       text(String(p.sessionId), 'earlier answer');
+      // (… and a line of Qwen Code's own, which it gives again as the person's)
+      update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Background shell "npm test" completed.' }, _meta: { source: 'background_notification' } });
       // (a message OpenCode wrote itself, when it shortened the conversation)
       update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Continue if you have next steps', annotations: { audience: ['assistant'] } } });
       return reply(null);

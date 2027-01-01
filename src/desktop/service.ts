@@ -1,5 +1,5 @@
 import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleState } from '../analyze/submodules.js';
-import { AnswerText } from '../agents/answer.js';
+import { AnswerText, REPEATED } from '../agents/answer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -142,7 +142,8 @@ export interface Turn {
 
 /** the mode a session turn asks for (an unknown one is a task) */
 /** told to the agent of an issue worked on In project when the folder comes back from the person's other work */
-const otherWorkNote = (key: string, from: string, to: string) => `[Kurultay] Meanwhile this folder was on the branch ${from}, for other work of the person. It is on ${to} again, where ${key} is worked on. Changes here that are not committed may belong to that other work: leave those as they are, and go on with ${key} only.`;
+const OTHER_WORK = '[Kurultay] Meanwhile this folder was on the branch ';
+const otherWorkNote = (key: string, from: string, to: string) => `${OTHER_WORK}${from}, for other work of the person. It is on ${to} again, where ${key} is worked on. Changes here that are not committed may belong to that other work: leave those as they are, and go on with ${key} only.`;
 
 /** a message the person stopped before the agent had it: the conversation shows it, so the agent hears it with the next one */
 const unreadNote = (text: string, how: string) => `[Kurultay] Before the message below the person had written this and ${how} before it reached you – you do not know it yet, and nothing of it is done:\n\n${text.trim()}`;
@@ -581,8 +582,6 @@ const READS_TOLD = 3;
 /** how long Kurultay's tools are waited for when the agent opens a conversation (an antivirus that reads each program at its start: 1 to 2 s) */
 const TOOLS_MS = 2000;
 
-/** The agent ended a turn whose model did the same again and again (looked up the same things, ran a command that fails the same way): its answer looks like any other, so it is said. */
-const REPEATED = 'the model did the same steps again and again without anything new: it has to answer with what it has';
 function repeatedStep(e: KEvent, warn: (what: string) => void): void {
   if (e.type === 'llm.repeated') warn(REPEATED);
 }
@@ -2030,7 +2029,21 @@ export class DesktopService extends EventEmitter {
     return [...(this.early.get(id)?.parts ?? []), ...(live?.next?.parts ?? []), ...(live?.after?.parts ?? [])];
   }
 
-  /** A message to wait for the turn that runs: the next turn has all that was written, in order */
+  /**
+   * What waits, as the turns it makes: all of it is one turn – but a command that ends the agent's conversation ("/clear")
+   * is one of its own. With a message beside it the agent took that for its words, and it was lost, or nothing ended.
+   */
+  private waiting(s: SessionData, w: NonNullable<LiveTurn['next']>): Array<NonNullable<LiveTurn['next']>> {
+    const ends = AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))].anew;
+    const turns: string[][] = [];
+    for (const [i, part] of w.parts.entries()) {
+      if (i && !ends?.test(part) && !ends?.test(w.parts[i - 1])) turns.at(-1)!.push(part);
+      else turns.push([part]);
+    }
+    return turns.map((parts) => ({ ...w, parts, text: parts.join('\n\n') }));
+  }
+
+  /** A message to wait for the turn that runs: the next turn has all that was written, in order (see `waiting`) */
   private static queue(live: LiveTurn, text: string, mode: Turn['mode'], weigh = false) {
     const at = live.ctl.signal.aborted ? 'after' : 'next';
     // (a turn only weighs when everything that waits for it is to be weighed)
@@ -2202,7 +2215,7 @@ export class DesktopService extends EventEmitter {
       if (busy) {
         for (const part of waiting.parts) DesktopService.queue(busy, part, mode, waiting.weigh);
         this.changed('session', id);
-      } else this.send(id, waiting.parts.join('\n\n'), mode, model, agent, waiting.weigh);
+      } else for (const w of this.waiting(this.get(id), { ...waiting, text: '', mode })) this.send(id, w.text, mode, model, agent, waiting.weigh);
     })().catch(() => {
       // (it could not be sent – the models are being tested, say: what was written is not lost)
       if (this.early.get(id) === waiting) this.early.delete(id);
@@ -3522,7 +3535,7 @@ export class DesktopService extends EventEmitter {
       this.changed('jira');
     }
     live.over = this.runTurn(s, t, live).finally(() => {
-      const next = live.next && !ctl.signal.aborted ? live.next : undefined;
+      const [next, ...later] = live.next && !ctl.signal.aborted ? this.waiting(s, live.next) : [];
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${titleOf(next.text).split('\n')[0].slice(0, 160)}`);
       // stopped: what waited is not sent – it goes back into the box, as it was written
       else if (live.next) this.intoBox(s.id, live.next.text);
@@ -3539,13 +3552,17 @@ export class DesktopService extends EventEmitter {
         this.changed('jira');
       }
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
-      if (next) return this.turn(s, next.text, next.mode, next.weigh ? { weigh: true } : {});
+      if (next) {
+        this.turn(s, next.text, next.mode, next.weigh ? { weigh: true } : {});
+        for (const w of later) for (const part of w.parts) DesktopService.queue(this.running.get(s.id)!, part, w.mode, w.weigh);
+        return;
+      }
       // written after Stop: a message like any other, now that the turn has ended
       const { after } = live;
       if (after && !this.closing) {
         try {
           if (after.weigh) this.weigh(s, after.text);
-          else this.sendWritten(s.id, after.text, after.mode);
+          else for (const w of this.waiting(s, after)) this.sendWritten(s.id, w.text, w.mode);
           return;
         } catch (e) {
           log.step('warn', `your message could not be sent: ${errorMessage(e)} – it is in the box again`);
@@ -3659,6 +3676,7 @@ export class DesktopService extends EventEmitter {
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
       if (e.type === 'llm.request' && sent) hear();
+      if (e.type === 'llm.request' && sent && e.data?.tools) worked = true;
       if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
         const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
@@ -3693,6 +3711,11 @@ export class DesktopService extends EventEmitter {
       heard = true;
       notesTold();
     };
+    /** the message is a command that ends the agent's conversation: nothing is told beside it – and it did end it */
+    let alone = false;
+    let ended = false;
+    /** the model worked in this turn (a request with tools: not the one for the conversation's name) */
+    let worked = false;
     /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
     const has = () => heard || (sent && !!sid && !!h?.rt.answered.has(sid));
     let agentWas: SessionData['agent'];
@@ -3945,15 +3968,16 @@ export class DesktopService extends EventEmitter {
       };
       h.rt.on('event', onEvent);
       // (sent once more as it was: told once)
-      const notes = (s.notes ?? []).filter((n) => !isUnread(n, t.text));
+      const had = [...(s.notes ?? [])];
+      const notes = had.filter((n) => !isUnread(n, t.text));
       const asked = withWords(t.text);
-      // (a command that ends the conversation is one only when it stands alone – and what is told with the next message is told to the new one)
-      const anew = !!h.rt.spec.anew?.test(asked);
-      const message = anew ? asked : [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
+      // (a command that ends the conversation is one only when it stands alone)
+      alone = h.rt.ends(asked);
+      const message = alone ? asked : [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
       try {
-        carried = s.notes?.length ?? 0;
+        carried = alone ? 0 : s.notes?.length ?? 0;
         // (a note holds as long as the message does: that the work of an earlier one was discarded)
         stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), [...notes, asked].join('\n\n'));
         // … also at one that is not done because it only reads in this turn: it goes on without it, a few times at most
@@ -3977,10 +4001,14 @@ export class DesktopService extends EventEmitter {
         stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
-      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error)
-      if (anew && stop === 'end_turn' && !ctl.signal.aborted) {
+      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error.
+      // Nor is a command of the project with that name, at which the model works)
+      ended = alone && !worked && stop === 'end_turn' && !ctl.signal.aborted;
+      if (ended) {
         this.forgetTalks(this.talkOf(s));
         s.agent = { id: agent };
+        // (what was to be told of the conversation until here – not what was done in the folder for other work, or came just now)
+        s.notes = s.notes?.filter((n) => n.startsWith(OTHER_WORK) || !had.includes(n));
         t.anew = true;
         log.step('info', 'the conversation starts anew: the agent is told nothing of what was said until here', [], { stage: 'agent' });
       }
@@ -4052,9 +4080,9 @@ export class DesktopService extends EventEmitter {
     } finally {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
-      if (!has() && agentWas) s.agent = agentWas;
+      if ((!has() || (alone && !ended)) && agentWas) s.agent = agentWas;
       if (has()) notesTold();
-      else s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      else if (!alone) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];

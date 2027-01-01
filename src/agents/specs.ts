@@ -396,7 +396,9 @@ export const qwen: AgentSpec = {
       // time it is shortened, and with them a window of 16K had no room for the work
       ...(autoOf(ctx).context <= 33_000 ? { skills: { listing: 'names' } } : {}),
     };
-    const cfg = merge(merge(defaults, userSettings(qwen, ctx.settings)), locked);
+    // (in its own terminal interface the two are as the person chose them before: Kurultay's settings do not offer them any more)
+    const mine = ctx.ownScreen ? { locked: qwen.locked!.filter((l) => l.key !== 'experimental.artifact' && l.key !== 'experimental.cron') } : qwen;
+    const cfg = merge(merge(defaults, userSettings(mine, ctx.settings)), locked);
     // (its skill "loop" is made of what `experimental.cron` turns off; the person's own list of skills to hide stays)
     const skills = (cfg.skills ?? {}) as { disabled?: unknown };
     if (!ctx.ownScreen) cfg.skills = { ...skills, disabled: [...(Array.isArray(skills.disabled) ? skills.disabled.filter((x) => x !== 'loop') : []), 'loop'] };

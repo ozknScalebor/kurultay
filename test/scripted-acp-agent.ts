@@ -19,16 +19,18 @@
  * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load, session/prompt) – as the "deaf" step
  * does in a turn; =model: it asked the model, and says nothing of the answer.
  * "/clear", "/reset" and "/new" begin its conversation anew, as in Qwen Code: what follows is kept under another id, which it does not tell.
+ *                                Not while something runs in the background (the "background" step, until it has said so), and not when the project
+ *                                has a command of that name (.qwen/commands/<name>.md): that one is a message to the model.
  * TEST_AGENT_STEPS=<n>: how many requests a turn may have (default 20).
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 interface Msg { role: string; content: string | null | Part[]; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
-interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean; stalled?: boolean; /** where it is kept since it began anew */ keptAs?: string }
+interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean; stalled?: boolean; busy?: boolean; /** where it is kept since it began anew */ keptAs?: string }
 interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
 
@@ -122,7 +124,12 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
 const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 
 /** (as OpenCode: a moment after the conversation is open) */
-const sayCommands = (id: string): void => void setTimeout(() => update(id, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'init' }] }), 20);
+const sayCommands = (s: Session): void => void setTimeout(() => update(s.id, { sessionUpdate: 'available_commands_update', availableCommands: ['init', ...commandsOf(s.cwd)].map((name) => ({ name })) }), 20);
+/** the project's own commands */
+function commandsOf(cwd: string): string[] {
+  const d = join(cwd, '.qwen', 'commands');
+  return existsSync(d) ? readdirSync(d).map((f) => f.replace(/\.md$/, '')) : [];
+}
 
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
@@ -144,7 +151,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       // (and the tools it read reach its list a moment after – their answer was still on its way when Kurultay saw them read)
       if (late > 0) setTimeout(() => void connectMcp(s.id, p.mcpServers, 120), late);
       else await connectMcp(s.id, p.mcpServers);
-      sayCommands(s.id);
+      sayCommands(s);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -157,7 +164,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: textOf(x) } });
         else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: textOf(x) } });
       }
-      sayCommands(s.id);
+      sayCommands(s);
       return reply(null);
     }
     case 'session/set_config_option': {
@@ -173,7 +180,12 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
       // (as OpenCode with Kurultay's part in it: a command it has comes as a message that names it)
       const text = parts.map((x) => x.text ?? '').join('').replace(/^\[Kurultay\] Run the command \/init\b/, 'Create AGENTS.md.');
-      if (/^\/(clear|reset|new)(\s|$)/.test(text)) {
+      const word = /^\/(clear|reset|new)(\s|$)/.exec(text)?.[1];
+      if (word && !commandsOf(s.cwd).includes(word)) {
+        if (s.busy) {
+          s.busy = false;
+          throw new Error("Stop the current session's running background tasks before starting a new session.");
+        }
         Object.assign(s, { keptAs: `tc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, messages: s.messages.slice(0, 1) });
         save(s);
         update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Context cleared. Previous messages are no longer in context.' } });
@@ -375,6 +387,7 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   // … and one that stops its turn because it goes round in circles, as Qwen Code 0.31 and later
   if (c.name === 'loop') throw Object.assign(new Error('Tool-call loop protection stopped this turn.'), { data: { code: 'LOOP_DETECTED', ...(a.limit ? { loopType: 'turn_tool_call_cap', toolCallLimit: a.limit } : {}) } });
   // … or takes its own tools away for that: the model has to answer with what it has (Qwen Code's guard of stalled steps)
+  if (c.name === 'background') { s.busy = true; return 'it runs'; }
   if (c.name === 'stall') { s.stalled = true; return 'exit 1'; }
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {

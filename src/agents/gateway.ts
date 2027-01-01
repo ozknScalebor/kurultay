@@ -804,9 +804,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (!key) { req.resume(); return json(401, { error: { message: 'Unknown key: this endpoint only serves agents started by Kurultay', type: 'invalid_api_key' } }); }
     if (url === '/kurultay/tools' && req.method === 'GET') {
       req.resume();
+      // (read when the answer has gone out: on a computer that has much to do that is later)
+      res.once('finish', () => {
+        key.listed = true;
+        for (const f of key.onListed?.splice(0) ?? []) f();
+      });
       json(200, { tools: (key.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
-      key.listed = true;
-      for (const f of key.onListed?.splice(0) ?? []) f();
       return;
     }
     if (url === '/kurultay/tools/call' && req.method === 'POST') {
@@ -1131,7 +1134,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       return Object.fromEntries(lengths.map(([k, n]) => [k, Math.min(room, few(k, n) ? h.caps.maxOutputTokens || 8192 : n)]));
     };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
-    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(talk ? { talk } : {}), ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
+    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(body.tools?.length ? { tools: true } : {}), ...(talk ? { talk } : {}), ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
     const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {

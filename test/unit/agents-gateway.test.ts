@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1435,6 +1435,22 @@ describe("Kurultay's MCP server", () => {
     }
     // read before: no wait at all
     assert.equal(await g.toolsListed(key, 1), true);
+    // an answer that is still on its way (a busy computer) is not read
+    const slow = g.issueKey({ purpose: 'session', tools: [tool] });
+    const { end } = ServerResponse.prototype;
+    let out = false;
+    ServerResponse.prototype.end = function (this: ServerResponse, ...a: unknown[]) {
+      setTimeout(() => { out = true; (end as (...x: unknown[]) => unknown).apply(this, a); }, 150);
+      return this;
+    } as typeof end;
+    try {
+      const before = g.toolsListed(slow, 10_000).then((ok) => [ok, out]);
+      const r = await fetch(g.toolsUrl, { headers: { authorization: `Bearer ${slow}` } });
+      assert.equal(((await r.json()) as { tools: unknown[] }).tools.length, 1);
+      assert.deepEqual(await before, [true, true]);
+    } finally {
+      ServerResponse.prototype.end = end;
+    }
     // never read: false after the time given
     const late = g.issueKey({ purpose: 'review', tools: [tool] });
     const t1 = Date.now();

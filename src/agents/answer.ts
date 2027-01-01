@@ -1,5 +1,8 @@
 import type { AgentEvent } from './driver.js';
 
+/** The agent ended a turn whose model did the same again and again (looked up the same things, ran a command that fails the same way): its answer looks like any other, so it is said. */
+export const REPEATED = 'the model did the same steps again and again without anything new: it has to answer with what it has';
+
 /**
  * What an agent wrote in a turn, as one text: its messages between the steps are paragraphs of their
  * own (the chunks of one message are joined as they came – "I'll look.Found it." was two messages).

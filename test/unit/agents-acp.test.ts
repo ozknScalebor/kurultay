@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -506,12 +506,34 @@ describe('agent runtime', () => {
       return said;
     };
     assert.equal(await look('read-only', '/state/skills/**/*.md'), 'chose:yes');
-    assert.equal(await look('read-only', '/state/skills/{a,../../secret}/*'), 'chose:no', 'a pattern that goes up again is not where it begins');
+    for (const up of ['{a,../../secret}/*', '../secret/*', '[.][.]/secret/*', '.{.,x}/secret/*', '{.,a}./secret/*', '{a,{b,..}}/secret/*', ...(process.platform === 'win32' ? [] : ['\\.\\./secret/*', '*/\\.\\./\\.\\./secret/*'])]) {
+      assert.equal(await look('read-only', `/state/skills/${up}`), 'chose:no', `${up}: a pattern that goes up again is not where it begins`);
+    }
+    for (const stays of ['{a,b}/*.md', 'one/../*.md', '{1..3}/*.md', '[ab]/...x', '{a}/..b/*']) assert.equal(await look('read-only', `/state/skills/${stays}`), 'chose:yes', stays);
     assert.equal(await look('read-only', '/state/other/*.md'), 'chose:no');
     for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['/w/app/link/**', []], ['{a,../b}/*', []]] as const) {
       asks.length = 0;
       assert.equal(await look('ask-commands', pattern), 'chose:no', pattern);
       assert.deepEqual(asks.map((a) => a.step.paths), [paths], pattern);
+    }
+  });
+
+  it('… and one that stays in the folder, only written so that the agent asks, is done without a question; a link out of it is not', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-glob-'));
+    for (const d of ['app/src', 'app/lib', 'beside']) mkdirSync(join(root, d), { recursive: true });
+    symlinkSync(join(root, 'beside'), join(root, 'app', 'link'), 'junction');
+    const app = join(root, 'app');
+    for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'auto' as const, unattendedRoot: app }]) {
+      const rt = runtime({ ...over, cwd: app, askPermission: async () => 'reject' });
+      await rt.start();
+      const s = await rt.newSession(app);
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said = e.text; });
+      for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], ['../app/src/*.ts', 'chose:yes'], ['../beside/*.ts', 'chose:no'], ['link/*.ts', 'chose:no'], [`${app}/./link/*.ts`, 'chose:no'], ['src/../link/*.ts', 'chose:no']] as const) {
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: pattern, title: `'${pattern}'`, kind: 'search', locations: [], rawInput: { pattern }, _meta: { toolName: 'glob' } } })}`);
+        assert.equal(said, want, `${JSON.stringify(over)} ${pattern}`);
+      }
+      await rt.close();
     }
   });
 
@@ -528,8 +550,25 @@ describe('agent runtime', () => {
       for (const step of [command('git status'), command('npm test'), edit]) await rt.prompt(s.sessionId, `ask-step ${step}`);
       const why = 'not done – in this turn the agent only reads';
       assert.deepEqual(got, permissions === 'read-only' ? ['chose:no', 'chose:no', 'chose:no'] : ['chose:yes', why, 'chose:no', why, 'chose:no'], permissions);
+      // … and its plan, its question to the person (also one whose words did not come with it): it ended its turn there, too, and nothing was said
+      got.length = 0;
+      for (const call of [{ toolCallId: 'p', title: 'ExitPlanMode: Plan:', kind: 'think', content: [{ type: 'content', content: { type: 'text', text: 'Comment 1: do' } }] }, ...[[{ question: 'Which one?' }], []].map((qwenQuestions, i) => ({ toolCallId: `q${i}`, title: 'Ask user 1 question', kind: 'think', _meta: { qwenInteractionKind: 'user_question', qwenQuestions } }))]) await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call })}`);
+      assert.deepEqual(got, permissions === 'read-only' ? ['chose:no', 'chose:no', 'chose:no'] : [why, 'chose:no', why, 'chose:no', why, 'chose:no'], permissions);
       await rt.close();
     }
+  });
+
+  it('a command that ends the conversation is none when the project has one of that name', async () => {
+    const rt = runtime({ spec: { ...fakeSpec, anew: /^\/(clear|reset|new)(\s|$)/ } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const ends = () => ['/clear', '/new', '/new component Button', '/reset', '/newsletter', 'say /new'].map((m) => rt.ends(m));
+    assert.deepEqual(ends(), [true, true, true, true, false, false]);
+    await rt.prompt(s.sessionId, `script ${JSON.stringify([{ update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'clear' }, { name: 'new' }] } }])}`);
+    assert.deepEqual(ends(), [true, false, false, true, false, false], '(its own list has "clear" and not the other names of it)');
+    await rt.close();
+    const other = runtime();
+    assert.equal(other.ends('/clear'), false, 'an agent without such a command');
   });
 
   it('lines of its own Qwen Code sends as the agent\'s – when a conversation is resumed, when a command in the background has ended – are not its answer', async () => {

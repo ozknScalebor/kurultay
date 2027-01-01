@@ -41,6 +41,8 @@ export const noteMessage = (texts: string[]): string => `[Kurultay] The person w
 const REFUSALS_TOLD = 10;
 /** … and one that goes round in circles, to go on another way */
 const LOOPS_TOLD = 2;
+/** how a turn ended whose agent took its tools away once more after that */
+const STALLED = 'stalled';
 
 /** how often a running agent's inbox is looked at */
 const NOTE_LOOK_MS = 250;
@@ -223,7 +225,9 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
             said.next();
             last.next();
             const end = await h!.rt.prompt(sid!, again ? note : text, o.signal, o.onSent, again ? undefined : words, true);
-            if (end !== 'end_turn' || again === LOOPS_TOLD || !o.host.repeated(h!)) return end;
+            if (end !== 'end_turn' || !o.host.repeated(h!)) return end;
+            // (told often enough: what it did is not handed on as a work that is done)
+            if (again === LOOPS_TOLD) return STALLED;
             note = STALLED_NOTE;
           } catch (e) {
             if (!isLoop(e) || again === LOOPS_TOLD) throw e;
@@ -261,7 +265,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         if (o.signal.aborted) break;
         // what came while it worked: in the same conversation, before the work is handed on
         const notes = o.inbox?.unread() ?? [];
-        if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
+        if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled' && stop !== STALLED)) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
         const other = o.modelFor?.(notes.join('\n\n'));
@@ -302,5 +306,6 @@ export function unfinished(stop: string, title: string): string {
   if (stop === 'max_turn_requests') return `${title} reached its limit of steps before it ended its work`;
   if (stop === 'max_tokens') return `the model's answer was cut at its length limit before ${title} ended its work`;
   if (stop === 'refusal') return `the model refused to go on`;
+  if (stop === STALLED) return `the model did the same steps again and again without anything new, and ${title} ended its work there`;
   return `${title} stopped before it ended its work (${stop})`;
 }

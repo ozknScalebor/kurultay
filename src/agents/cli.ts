@@ -4,7 +4,7 @@
  * gateway (model fallback, the models of the configuration), in the project folder; the agent's
  * steps are shown as it works, its questions are asked in the terminal.
  */
-import { AnswerText } from './answer.js';
+import { AnswerText, REPEATED } from './answer.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -122,13 +122,16 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
     // (a command that ends the conversation stands alone; --continue finds none after it)
-    const anew = !!h.rt.spec.anew?.test(message);
+    const anew = h.rt.ends(message);
     const stop = await h.rt.prompt(sid, (anew ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
     if (anew && stop === 'end_turn') rmSync(file, { force: true });
     write('\n');
     // (the text of a tool call is no end of a work: the command says so, and ends with an error)
     const written = stop === 'end_turn' ? host.textCall(h) : undefined;
-    return { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || stop, answer: answer.trim(), agent: title, sessionId: sid };
+    // (nor is an answer the model had to give because it did the same again and again: an answer to a question may be good)
+    const stalled = stop === 'end_turn' && host.repeated(h);
+    if (stalled) note(`\n  · ${REPEATED}`);
+    return { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || (stalled && !o.ask ? REPEATED : stop), answer: answer.trim(), agent: title, sessionId: sid };
   } finally {
     await host.close().catch(() => undefined);
   }

@@ -180,6 +180,9 @@ describe('bundled agents', () => {
     const own = AGENTS.qwen.prepare(ctx({ ownScreen: true, settings: { 'skills.disabled': ['mine'] } }));
     const [screen, over] = [join(own.env.QWEN_HOME, 'settings.json'), own.env.QWEN_CODE_SYSTEM_SETTINGS_PATH].map(json);
     assert.deepEqual([screen.experimental, screen.permissions.deny, screen.skills.disabled, over.env.QWEN_CODE_DISABLE_CRON, own.env.QWEN_CODE_DISABLE_CRON], [undefined, programs.slice(0, 2), ['mine'], undefined, undefined]);
+    // … and what was chosen there before counts, also the "off"
+    const chose = (ownScreen: boolean) => json(join(AGENTS.qwen.prepare(ctx({ ownScreen, settings: { 'experimental.cron': false, 'experimental.artifact': true, 'experimental.mcpEvents': true } })).env.QWEN_HOME, 'settings.json')).experimental;
+    assert.deepEqual([chose(true), chose(false)], [{ cron: false, artifact: true }, { artifact: false, cron: false }]);
     const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{ deny: [...programs, 'enter_plan_mode'] }, false, false, 1], 'never ask: no plan that waits for the person');
     assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);

@@ -5,7 +5,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, resolve } from 'node:path';
 import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
@@ -410,6 +410,12 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** the commands the agent says it has: a message may begin with one ("/init") */
   private readonly commands = new Set<string>();
 
+  /** does this message end the agent's conversation (AgentSpec.anew)? Not when the project has a command of that name: that one runs */
+  ends(message: string): boolean {
+    const [, word] = (this.spec.anew?.test(message) && /^\/(\S+)/.exec(message)) || [];
+    return !!word && (word === 'clear' || !this.commands.has(word));
+  }
+
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
   private readonly given = new Set<string>();
   /** the conversations that were told a file */
@@ -633,6 +639,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': {
         const t = contentText(u.content);
+        // (in a conversation that is resumed its own lines stand as the person's, too)
+        if (OWN_LINES.has((u._meta as { source?: unknown } | undefined)?.source)) return;
         // (a conversation that is resumed: what was asked before this process started – not what the agent told itself)
         if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: this.said.get(sid)?.find((x) => t === x || t.endsWith(`\n${x}`)) ?? t });
         if (t) emit({ type: 'user', text: t });
@@ -763,11 +771,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     };
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
     const policy = this.readOnly.has(req.sessionId) ? 'read-only' : this.opts.permissions;
+    // one turn of a session that only reads: what is not done is said – the agent ends its turn there, often without a word
+    const readsOnly = (): AcpPermissionOutcome => {
+      if (policy === 'read-only' && this.opts.permissions !== 'read-only') this.emit('event', req.sessionId, { type: 'refused', step, why: 'not done – in this turn the agent only reads' });
+      return pick('reject_once');
+    };
     // the agent's plan, to be approved before any change: always the person's decision – never a rule's,
     // whatever was allowed before (unattended, nobody approves it: the agent goes on planning)
     if (isPlanApproval(req, known)) {
       const ask = this.opts.askPermission;
-      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return readsOnly();
       const plan = contentText(req.toolCall.content).trim() || (req.toolCall.title ?? '').replace(/^plan:\s*/i, '').trim();
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), plan });
       if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
@@ -784,13 +797,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     if (questions) {
       const ask = this.opts.askPermission;
-      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return readsOnly();
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
       return { ...pick('allow_once'), answers: Object.fromEntries(this.answersFor(answer.answers).map((a, i) => [String(i), a])) };
     }
     // (a question whose words did not come with it: "allow" would be its first answer)
-    if ((req.toolCall._meta as { qwenInteractionKind?: unknown } | undefined)?.qwenInteractionKind === 'user_question') return pick('reject_once');
+    if ((req.toolCall._meta as { qwenInteractionKind?: unknown } | undefined)?.qwenInteractionKind === 'user_question') return readsOnly();
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
@@ -814,13 +827,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
       const inside = !away && step.paths.every((p) => isInside(p, cwd));
       if ((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside) return pick('allow_once');
-      // one turn of a session that only reads: a command that only looks is allowed as in any other turn, and what is not
-      // done is said – the agent ends its turn there, often without a word
-      if (this.opts.permissions !== 'read-only') {
-        if (step.kind === 'execute' && this.looksOnly(step, known, cwd)) return pick('allow_once');
-        this.emit('event', req.sessionId, { type: 'refused', step, why: 'not done – in this turn the agent only reads' });
-      }
-      return pick('reject_once');
+      // (one turn of a session: a command that only looks is allowed as in any other turn)
+      if (this.opts.permissions !== 'read-only' && step.kind === 'execute' && this.looksOnly(step, known, cwd)) return pick('allow_once');
+      return readsOnly();
     }
     // unattended runs (Jira): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
@@ -988,13 +997,39 @@ function inFull(p: string, root: string): string {
   return /^([a-zA-Z]:)?[\\/]/.test(at) || (/^[a-zA-Z]:/.test(at) && /^[a-zA-Z]:/.test(root)) ? at : join(root, at);
 }
 
-/** the folder outside `root` a search pattern begins in (none: it does not say one by itself) */
+/**
+ * The folder a search pattern begins in – outside `root`, or inside when its words alone made the agent ask ("src/../lib",
+ * "/the/project/./src"). None: it does not say one by itself, goes up again further on, or a link may lead out of the project.
+ */
 function patternPlace(pattern: unknown, root: string): string | undefined {
-  const [, start = '', rest = ''] = typeof pattern === 'string' ? /^([^*?[\]{}()!]*)([\s\S]*)$/.exec(pattern) ?? [] : [];
+  // (a "\" is part of a name's writing, not of a path, except on Windows)
+  const [, start = '', rest = ''] = typeof pattern === 'string' ? (process.platform === 'win32' ? /^([^*?[\]{}()!]*)([\s\S]*)$/ : /^([^*?[\]{}()!\\]*)([\s\S]*)$/).exec(pattern) ?? [] : [];
   const dir = rest ? start.replace(/[^\\/]*$/, '') : start;
-  if (!dir || rest.includes('..')) return undefined;
-  const at = posix.normalize(inFull(dir, root).replace(/\\/g, '/'));
-  return isInside(at, root) ? undefined : at.replace(/(.)\/$/, '$1');
+  // (from its first part that is not plain text on: ".{.,x}" begins with a plain ".")
+  if (!dir || goesUp((pattern as string).slice(dir.length))) return undefined;
+  const at = posix.normalize(inFull(dir, root).replace(/\\/g, '/')).replace(/(.)\/$/, '$1');
+  if (!isInside(at, root)) return at;
+  return /(^|[\\/])\.\.?([\\/]|$)/.test(dir) && isInside(placeOf(at), placeOf(root)) ? at : undefined;
+}
+
+/** where a path leads to when links are followed (one that is not there: as it is written) */
+function placeOf(p: string): string {
+  try { return realpathSync(p); } catch { return p; }
+}
+
+/** may a part of a search pattern be ".."? Also one written with what a pattern may have: [.][.], .{.,x}, \.\. */
+function goesUp(pattern: string): boolean {
+  let all = [pattern.replace(/\{-?\w+\.\.-?\w+(\.\.-?\w+)?\}/g, 'x')];
+  for (let i = 0; i < 20 && all.length < 1000 && all.some((p) => /\{[^{}]*\}/.test(p)); i++) {
+    all = all.flatMap((p) => {
+      const m = /\{([^{}]*)\}/.exec(p);
+      if (!m) return [p];
+      const parts = m[1].split(',');
+      return (parts.length > 1 ? parts : [`(${m[1]})`]).map((x) => p.slice(0, m.index) + x + p.slice(m.index + m[0].length));
+    });
+  }
+  const win = process.platform === 'win32';
+  return all.some((p) => /\{[^{}]*\}/.test(p) || p.split(win ? /[\\/]/ : '/').some((x) => (win ? x : x.replace(/\\(.)/g, '$1')).replace(/\[(.)\]/g, '$1') === '..'));
 }
 
 /** "45 s", "10 min" */

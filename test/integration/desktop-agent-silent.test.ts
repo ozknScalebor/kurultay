@@ -110,13 +110,29 @@ describe('a model that answers with nothing', () => {
       };
       const r = await jiraAgentRun({ host, agent: 'opencode', root, task: 'make new.txt', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never });
       assert.deepEqual([r.status, circles, r.answer], ['completed', 2, 'The tests fail, I cannot go on.\n\nIt is there now.'], asked.join('\n'));
-      // … twice, not without end
+      // … twice, not without end – and then it is no work that is done (its half was committed and handed on)
       circles = 0;
       kit.script = ({ user }) => {
         if (user.startsWith('[Kurultay] You did the same steps')) circles++;
         return user.startsWith('<system-reminder>') ? say('The tests fail, I cannot go on.') : stall;
       };
-      assert.deepEqual([await run(), circles], [['completed', undefined], 2]);
+      assert.deepEqual([await run(), circles], [['failed', 'the model did the same steps again and again without anything new, and Test agent (OpenCode) ended its work there'], 2]);
+      // (what the person wrote meanwhile is heard all the same, and may be what was missing)
+      const word = new Inbox();
+      kit.script = ({ user, step }) => {
+        if (user.includes('Use new.txt')) return step ? say('It is there now.') : write('new.txt', 'z\n');
+        if (user.startsWith('[Kurultay] You did the same steps') && !word.unread().length) word.post('Use new.txt');
+        return user.startsWith('<system-reminder>') ? say('The tests fail, I cannot go on.') : stall;
+      };
+      assert.deepEqual(await run(word), ['completed', undefined]);
+      // … and a command of the command line says so, and ends with an error; a question has its answer
+      kit.script = ({ user }) => (user.startsWith('<system-reminder>') ? say('I cannot go on.') : stall);
+      for (const ask of [false, true]) {
+        const notes: string[] = [];
+        const r = await cliRun(app, 'make new.txt', { agent: 'opencode', permissions: 'auto', ask, write: () => undefined, note: (t) => notes.push(t) });
+        const why = 'the model did the same steps again and again without anything new: it has to answer with what it has';
+        assert.deepEqual([r.stop, r.answer, notes.join('').includes(why)], [ask ? 'end_turn' : why, 'I cannot go on.', true]);
+      }
       // the number of steps the person allows for a message is no circle: said as what it is, and not gone past
       circles = 0;
       const limited = { content: '', toolCall: { name: 'loop', args: { limit: 50 } } };

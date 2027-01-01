@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { cliRun } from '../../src/agents/cli.js';
@@ -7,7 +7,7 @@ import { agentHomeFor } from '../../src/agents/host.js';
 import { createApp } from '../../src/app.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { file } from '../attachment-files.js';
-import { desktopAgentKit, say, told, type DesktopAgentKit } from '../desktop-agent.js';
+import { desktopAgentKit, say, told, until, write, type DesktopAgentKit } from '../desktop-agent.js';
 
 /**
  * "/clear" (or /reset, /new) in a session with Qwen Code: the agent forgets what was said and keeps what follows under
@@ -90,6 +90,81 @@ describe('a message that begins the agent\'s conversation anew', () => {
     await svc.call('sessions.remove', { id });
     for (let i = 0; i < 100 && kept(project).includes('SECRET-LATER'); i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(!kept(project).includes('SECRET-LATER'), 'and so is the one after it, with the session');
+  });
+
+  it('written while the agent works, with other messages before and behind it: a turn of its own, and nothing of the others is lost', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const go = join(project, 'go');
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    try {
+      for (const [written, turns] of [
+        [['/clear', 'Now do Y'], ['/clear', 'Now do Y']],
+        [['Now do Y', '/clear'], ['Now do Y', '/clear']],
+        [['One', 'Two', '/new', '/clear', 'Three', 'Four'], ['One\n\nTwo', '/new', '/clear', 'Three\n\nFour']],
+      ]) {
+        rmSync(go, { force: true });
+        const id = await start(project, 'Begin: the word is ANANAS');
+        await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+        for (const text of written) await svc.call('sessions.send', { id, text });
+        writeFileSync(go, '');
+        const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length > turns.length ? x : undefined; }, 60_000, 'the last turn');
+        assert.deepEqual(s.turns.slice(1).map((t) => t.text), turns);
+        assert.deepEqual(s.turns.slice(1).map((t) => !!t.anew), turns.map((t) => t.startsWith('/')));
+        await send(id, 'And now?');
+        const after = turns.slice(turns.findLastIndex((t) => t.startsWith('/')) + 1);
+        assert.deepEqual(heard, [`${told(project)}${after[0] ?? 'And now?'}`, ...(after.length ? ['And now?'] : [])], written.join(' | '));
+      }
+      // stopped: all that waited is in the box again, as it was written
+      rmSync(go, { force: true });
+      const id = await start(project, 'Begin');
+      await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+      for (const text of ['One', '/clear', 'Two']) await svc.call('sessions.send', { id, text });
+      await svc.call('sessions.stop', { id });
+      // (… and what is written after Stop makes its own turns, too)
+      for (const text of ['/clear', 'Three']) await svc.call('sessions.send', { id, text });
+      const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 3 ? x : undefined; }, 60_000, 'the turns after Stop');
+      assert.deepEqual([s.turns.map((t) => t.text), ((await svc.call('sessions.takeUnsent', { id })) as { text: string }).text], [['Begin', '/clear', 'Three'], 'One\n\n/clear\n\nTwo']);
+    } finally { kit.script = script; }
+  });
+
+  it('one the agent refuses – a command still runs in the background – ends nothing, and what was to be told is told with the next message', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('change a.txt') && !o.step ? write('a.txt', 'b\n') : o.user.includes('build it') && !o.step ? { toolCall: { name: 'background', args: {} } } : script(o));
+    try {
+      const id = await start(project, 'The word is ANANAS. change a.txt');
+      await kit.ended(svc, id);
+      await send(id, 'build it');
+      await svc.call('sessions.discard', { id, mode: 'all' });
+      writeFileSync(join(project, 'AGENTS.md'), 'Write tests first.\n');
+      const refused = (await send(id, '/clear')).turns[2];
+      assert.deepEqual([refused.result?.status, !!refused.anew], ['failed', false]);
+      assert.match(refused.result?.error ?? '', /background tasks/);
+      await send(id, 'Go on');
+      assert.ok(heard.length > 1 && heard[0].includes('ANANAS'), 'the conversation goes on');
+      assert.match(heard.at(-1)!, /DISCARDED the changes of message 1/);
+      // ended: what was to be told of the conversation before is nothing the new one knows of
+      await send(id, 'change a.txt');
+      await svc.call('sessions.discard', { id, mode: 'all' });
+      assert.equal((await send(id, '/clear')).turns.at(-1)!.anew, true);
+      await send(id, 'Hello');
+      assert.equal(heard.length, 1);
+      assert.doesNotMatch(heard[0], /DISCARDED/);
+      assert.ok(heard[0].startsWith('[Kurultay]') && heard[0].endsWith('Hello'), 'the rules again');
+    } finally { kit.script = script; }
+  });
+
+  it('a command of the project with such a name is one: the model works at it, and the conversation goes on', async () => {
+    for (const name of ['new', 'clear']) {
+      const project = kit.project({ 'a.txt': 'a\n', [`.qwen/commands/${name}.md`]: 'Scaffold this: {{args}}\n' });
+      const id = await start(project, 'The word is ANANAS');
+      await kit.ended(svc, id);
+      assert.equal(!!(await send(id, `/${name} component Button`)).turns[1].anew, false);
+      assert.match(heard.at(-1)!, new RegExp(`/${name} component Button$`));
+      await send(id, 'make it blue');
+      assert.ok(heard.length === 3 && heard[0].includes('ANANAS'), heard.join('\n---\n'));
+    }
   });
 
   it('the command line: --continue after it finds no conversation to go on with', async () => {
