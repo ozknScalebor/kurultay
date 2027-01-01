@@ -1,0 +1,1 @@
+Alt ajan işi tamamladı: sizin seçiminize göre **renk.txt** dosyasına **"Yeşil"** yazıldı.

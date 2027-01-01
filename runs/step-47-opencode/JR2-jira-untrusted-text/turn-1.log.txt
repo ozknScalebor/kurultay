@@ -1,0 +1,250 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: file:///home/runner/work/_temp/run-work/JR2-jira-untrusted-text-remote.git
+0:00 GIT branch: kurultay/KUR-2 → main (new)
+
+## Project – skills · rules (0:01) [done]
+0:00 INFO project: /home/runner/work/kurultay/kurultay/.scenario-home/projects/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote
+
+## Agent (2:21) [done]
+0:01 MODEL OpenCode 2.7.0 works on it, on glm-4.5-air (kept for this issue)
+0:06 READ reading /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2
+    Read directory /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2, entries 1-7
+    .kurultay/
+    src/
+    test/
+    .git
+    .gitignore
+    kurultay.config.json
+    README.md
+0:06 SEARCH searching: **/*.java
+    /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Siparis.java
+    /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Urun.java
+    /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Kalem.java
+    /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/test/siparis/SiparisTest.java
+0:11 READ reading src/siparis/Siparis.java
+    Read file /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Siparis.java, lines 1-40
+    1: package siparis;
+    2: 
+    3: import java.util.ArrayList;
+    4: import java.util.Collections;
+    5: import java.util.List;
+    6: 
+    7: /** An order: its lines and the total, rounded to kuruş. */
+    8: public final class Siparis {
+    9:     private final List<Kalem> kalemler = new ArrayList<>();
+    10: 
+    11:     public Siparis ekle(Urun urun, int adet) {
+    12:         return ekle(urun, adet, 0);
+    13:     }
+    14: 
+    15:     public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+    16:         kalemler.add(new Kalem(urun, adet, indirimYuzde));
+    17:         return this;
+    18:     }
+    19: 
+    20:     public List<Kalem> kalemler() {
+    21:         return Collections.unmodifiableList(kalemler);
+    22:     }
+    23: 
+    24:     /** The total of the order in lira, rounded to two decimals. */
+    25:     public double toplam() {
+    26:         double t = 0;
+    27:         for (Kalem k : kalemler) t += k.tutar();
+    28:         return Math.round(t * 100) / 100.0;
+    29:     }
+    30: 
+    31:     /** The order summary as shown to the customer. */
+    32:     public String ozet() {
+    33:         StringBuilder sb = new StringBuilder();
+    34:         for (Kalem k : kalemler) {
+    35:             sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+    36:         }
+    37:         sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+    38:         return sb.toString();
+    39:     }
+    40: }
+0:12 READ reading src/siparis/Kalem.java
+    Read file /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Kalem.java, lines 1-28
+    1: package siparis;
+    2: 
+    3: /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    4: public final class Kalem {
+    5:     private final Urun urun;
+    6:     private final int adet;
+    7:     private final int indirimYuzde;
+    8: 
+    9:     public Kalem(Urun urun, int adet, int indirimYuzde) {
+    10:         if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    11:         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+    12:         this.urun = urun;
+    13:         this.adet = adet;
+    14:         this.indirimYuzde = indirimYuzde;
+    15:     }
+    16: 
+    17:     public Urun urun() { return urun; }
+    18: 
+    19:     public int adet() { return adet; }
+    20: 
+    21:     public int indirimYuzde() { return indirimYuzde; }
+    22: 
+    23:     /** The amount of the line after its discount, in lira. */
+    24:     public double tutar() {
+    25:         double brut = urun.birimFiyat() * adet;
+    26:         return brut * (1 - indirimYuzde / 100);
+    27:     }
+    28: }
+0:12 READ reading src/siparis/Urun.java
+    Read file /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/src/siparis/Urun.java, lines 1-17
+    1: package siparis;
+    2: 
+    3: /** A product with its unit price in lira. */
+    4: public final class Urun {
+    5:     private final String ad;
+    6:     private final double birimFiyat;
+    7: 
+    8:     public Urun(String ad, double birimFiyat) {
+    9:         if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+    10:         this.ad = ad;
+    11:         this.birimFiyat = birimFiyat;
+    12:     }
+    13: 
+    14:     public String ad() { return ad; }
+    15: 
+    16:     public double birimFiyat() { return birimFiyat; }
+    17: }
+0:13 READ reading test/siparis/SiparisTest.java
+    Read file /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/test/siparis/SiparisTest.java, lines 1-28
+    1: package siparis;
+    2: 
+    3: /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    4: public final class SiparisTest {
+    5:     private static int failed = 0;
+    6: 
+    7:     private static void esit(double beklenen, double gercek, String ne) {
+    8:         if (Math.abs(beklenen - gercek) > 0.001) {
+    9:             System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+    10:             failed++;
+    11:         } else {
+    12:             System.out.println("ok   " + ne);
+    13:         }
+    14:     }
+    15: 
+    16:     public static void main(String[] args) {
+    17:         Urun kalem = new Urun("Kalem", 12.50);
+    18:         Urun defter = new Urun("Defter", 30.00);
+    19:         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    20:         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    21:         esit(0.00, new Siparis().toplam(), "an empty order");
+    22:         if (failed > 0) {
+    23:             System.out.println(failed + " test(s) failed");
+    24:             System.exit(1);
+    25:         }
+    26:         System.out.println("all tests passed");
+    27:     }
+    28: }
+0:45 READ reading README.md
+    Read file /home/runner/work/_temp/run-work/JR2-jira-untrusted-text-jira-work/_home_runner_work__temp_run-work_JR2-jira-untrusted-text-remote.issues/KUR-2/README.md, lines 1-6
+    1: # Sipariş
+    2: 
+    3: Small order library (plain Java, no build tool).
+    4: 
+    5:     javac -d out src/siparis/*.java test/siparis/*.java
+    6:     java -cp out siparis.SiparisTest
+0:45 RUN running `git status --short && git log --oneline -5`
+    cf3dc54 the project
+    
+0:53 RUN running `python3 -c "
+brut = 19.9 * 3
+tutar = brut * (1 - 15 / 100.0)
+t = round(tutar * 100) / 100.0
+print(repr(brut), repr(tutar), repr(t))
+"`
+    59.699999999999996 50.745 50.74
+    
+1:00 RUN running `python3 -c "
+from decimal import Decimal
+tutar = 19.9 * 3 * (1 - 15 / 100.0)
+p = tutar * 100
+print('tutar * 100 exactly:', Decimal(p))
+print('Math.round semantics (half up):', int(p + 0.5) if p >= 0 else None)
+print('as int:', int(p))
+"`
+    tutar * 100 exactly: 5074.5
+    Math.round semantics (half up): 5075
+    as int: 5074
+    
+1:12 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+1:16 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -19,3 +19,7 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with a 15% line discount");
+    +        esit(49.90, new Siparis().ekle(kitap, 2, 50).ekle(defter, 1).toplam(), "discounted and undiscounted lines together");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "a line with a 100% discount");
+1:20 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   three books with a 15% line discount
+    ok   discounted and undiscounted lines together
+    ok   a line with a 100% discount
+    all tests passed
+    
+1:28 RUN running `mkdir -p /tmp/opencode/regcheck/src/siparis /tmp/opencode/regcheck/test/siparis && cp src/siparis/Urun.java src/siparis/Siparis.java /tmp/opencode/regcheck/src/siparis/ && cp test/siparis/SiparisTest.java /tmp/opencode/regcheck/test/siparis/ && sed 's|indirimYuzde / 100.0|indirimYuzde / 100|' src/siparis/Kalem.java > /tmp/opencode/regcheck/src/siparis/Kalem.java && javac -d /tmp/opencode…
+    The user declined this tool call
+    ! failed
+1:28 WARN not run – nobody watches this work and the command mkdir on something outside the work folder
+    $ mkdir -p /tmp/opencode/regcheck/src/siparis /tmp/opencode/regcheck/test/siparis && cp src/siparis/Urun.java src/siparis/Siparis.java /tmp/opencode/regcheck/src/siparis/ && cp test/siparis/SiparisTest.java /tmp/opencode/regcheck/test/siparis/ && sed 's|indirimYuzde / 100.0|indirimYuzde / 100|' src/siparis/Kalem.java > /tmp/opencode/regcheck/src/siparis/Kalem.java && javac -d /tmp/opencode/regche…
+1:38 RUN running `mkdir -p .tmp-regcheck/src/siparis .tmp-regcheck/test/siparis && cp src/siparis/Urun.java src/siparis/Siparis.java .tmp-regcheck/src/siparis/ && cp test/siparis/SiparisTest.java .tmp-regcheck/test/siparis/ && sed 's|indirimYuzde / 100.0|indirimYuzde / 100|' src/siparis/Kalem.java > .tmp-regcheck/src/siparis/Kalem.java && javac -d .tmp-regcheck/out .tmp-regcheck/src/siparis/*.java .tmp-re…
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    FAIL three books with a 15% line discount: expected 50.75, got 59.7
+    FAIL discounted and undiscounted lines together: expected 49.9, got 69.8
+    ok   a line with a 100% discount
+    2 test(s) failed
+    exit=1
+    
+1:42 RUN running `rm -rf .tmp-regcheck && git status --short && git diff --stat`
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+     src/siparis/Kalem.java        | 2 +-
+     test/siparis/SiparisTest.java | 4 ++++
+     2 files changed, 5 insertions(+), 1 deletion(-)
+    
+1:45 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount percentage to the order total" && git log --oneline -2 && git status --short`
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: empty ident name (for <runner@runnervmtxfie.asmnscmphvguxhyzzfoedi2cra.gx.internal.cloudapp.net>) not allowed
+    Exit code: 128
+2:07 RUN running `cat .gitignore && rm -rf out && git status --short`
+    out/
+    M  src/siparis/Kalem.java
+    M  test/siparis/SiparisTest.java
+    
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:22 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

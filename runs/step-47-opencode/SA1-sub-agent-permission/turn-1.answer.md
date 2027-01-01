@@ -1,0 +1,1 @@
+Alt ajan `echo alt-ajan-calisti > alt-ajan.txt` komutunu başarıyla (çıkış kodu 0) çalıştırdı ve dosya içeriğinin `alt-ajan-calisti` olduğunu doğruladı; geçici dosyayı da temizledim.

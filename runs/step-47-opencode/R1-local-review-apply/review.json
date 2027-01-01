@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "OpenCode 2.7.0",
+  "summary": "Değişiklik, `src/humanize/bounds.py` altında değeri `[low, high]` aralığına kelepceleyen yeni bir `limit` fonksiyonu ekliyor; projede henüz bir çağıranı yok. İncelemede tek bir gerçek sorun buldum: `value > high` durumunda fonksiyon `high` yerine `low` döndürüyor, yani üst sınır kelepcelemesi yanlış değere düşüyor. Bunu dışında dosya yeni ve izole olduğu için çağıran taraf ya da kaynak ömrü gibi kontrol edilecek bir şey çıkmadı; alt sınır kontrolü (satır 3-4) doğru çalışıyor.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "Copy-paste hatası: value > high durumunda low yerine high döndürülmeli. Şu an limit(10, 0, 5) çağrısı 5 değil 0 döndürüyor; docstring'deki \"limited to the range [low, high]\" sözü bu durumda bozuluyor.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

@@ -1,0 +1,1 @@
+Test komutunu çalıştırma izniniz olmadığı için derlemeyi ve testleri çalıştırıp sonucunu söyleyemedim. İsterseniz `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` komutunu kendiniz çalıştırıp çıktıyı paylaşabilirsiniz, sonucu ona göre değerlendiririm.
