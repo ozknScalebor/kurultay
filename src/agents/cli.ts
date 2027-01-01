@@ -5,7 +5,7 @@
  * steps are shown as it works, its questions are asked in the terminal.
  */
 import { AnswerText } from './answer.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { App } from '../app.js';
@@ -121,7 +121,10 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     });
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
-    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal, undefined, message);
+    // (a command that ends the conversation stands alone; --continue finds none after it)
+    const anew = !!h.rt.spec.anew?.test(message);
+    const stop = await h.rt.prompt(sid, (anew ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
+    if (anew && stop === 'end_turn') rmSync(file, { force: true });
     write('\n');
     // (the text of a tool call is no end of a work: the command says so, and ends with an error)
     const written = stop === 'end_turn' ? host.textCall(h) : undefined;

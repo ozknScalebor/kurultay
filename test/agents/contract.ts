@@ -278,6 +278,11 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
           const k = kurultayMcpServer(gateway.toolsUrl, localKey);
           const own: AcpMcpServerStdio = { name: k.name, command: k.command, args: k.args, env: Object.entries(k.env).map(([name, value]) => ({ name, value })) };
           sid = (await r.newSession(work, o.askTool && spec.askPersonTool ? [own] : mcpServers)).sessionId;
+          // … and waits for its tools before the first message (AgentHost.toolsReady): a sub-agent has those that are there when it starts
+          if (o.askTool && spec.askPersonTool) {
+            assert.ok(await gateway.toolsListed(localKey, 15_000), 'its MCP server read the tools');
+            await new Promise((res) => setTimeout(res, 300));
+          }
           let timer: NodeJS.Timeout | undefined;
           const stop = await Promise.race([
             r.prompt(sid, `SUB_AGENT${o.how ?? ''} ${task}`),

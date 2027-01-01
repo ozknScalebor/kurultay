@@ -27,6 +27,13 @@ import { atHome, childUpdate, formQuestions, opencodeStep, shortening } from './
 /** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
 const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
 
+/**
+ * Lines of its own Qwen Code sends as if the agent had said them: that a command in the background has ended (twice: when
+ * it ends, and when the model is told), and – when a conversation is resumed (since 0.36) – what was changed in it.
+ */
+const ENDED = 'background_task_completed';
+const OWN_LINES = new Set<unknown>([ENDED, 'background_notification', 'chat_compression', 'model_change', 'reasoning_effort_change']);
+
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
 export interface ToolStep {
@@ -53,6 +60,8 @@ export type AgentEvent =
   | { type: 'user'; text: string }
   /** the agent shortens the conversation: it became too long for the window of the model (the summary it writes for that is not told) */
   | { type: 'shortened' }
+  /** the agent's program says something beside the work (a command in the background has ended) */
+  | { type: 'note'; text: string }
   /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
   | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
@@ -620,7 +629,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
       // (nor is the summary of a conversation it shortens)
-      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (SHORTENS.test(t)) { emit({ type: 'shortened' }); return; } if (t) emit({ type: 'text', text: t }); return; }
+      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (SHORTENS.test(t)) { emit({ type: 'shortened' }); return; } const from = (u._meta as { source?: unknown } | undefined)?.source; if (t && (from === ENDED || !OWN_LINES.has(from))) emit({ type: from === ENDED ? 'note' : 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': {
         const t = contentText(u.content);
@@ -737,6 +746,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return reply;
   }
 
+  /** a command that only looks at the project, in its folder */
+  private looksOnly(step: ToolStep, known: ToolStep | undefined, cwd: string): boolean {
+    const cmd = commandIn(step.input) ?? commandIn(known?.input);
+    const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
+    return !!cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd);
+  }
+
   private async decide(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
@@ -779,6 +795,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isMcpTool(req, 'kurultay') || (toolTitles(req, known).some(isKurultayTool))) return pick('allow_once');
+    // a search by name whose pattern leaves the folder – `../**`, or through a link in it – names no path: Qwen Code asks
+    // about no other one of its `glob`. Where it looks is in the pattern; where that does not tell, it is outside
+    let away = step.kind === 'search' && !step.paths.length && (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'glob';
+    const at = away ? patternPlace((step.input as { pattern?: unknown } | undefined)?.pattern, this.cwds.get(req.sessionId) ?? this.opts.cwd) : undefined;
+    if (at) [step.paths, away] = [[at], false];
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
@@ -790,14 +811,22 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
     if (policy === 'read-only') {
-      const inside = step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd));
-      return pick((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside ? 'allow_once' : 'reject_once');
+      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const inside = !away && step.paths.every((p) => isInside(p, cwd));
+      if ((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside) return pick('allow_once');
+      // one turn of a session that only reads: a command that only looks is allowed as in any other turn, and what is not
+      // done is said – the agent ends its turn there, often without a word
+      if (this.opts.permissions !== 'read-only') {
+        if (step.kind === 'execute' && this.looksOnly(step, known, cwd)) return pick('allow_once');
+        this.emit('event', req.sessionId, { type: 'refused', step, why: 'not done – in this turn the agent only reads' });
+      }
+      return pick('reject_once');
     }
     // unattended runs (Jira): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
       // the tools of the MCP servers the person set up (Settings › Agents) are there to be used (OpenCode does not ask about them)
       if (isMcpTool(req)) return pick('allow_once');
-      const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
+      const inside = !away && step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');
       // also OpenCode's question about a folder outside that a command names (external_directory): it takes every "cd .."
       // for one, also back from a folder of the project – the command itself is judged, once its step told where it runs
@@ -817,15 +846,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (policy === 'auto') return pick('allow_once');
     // (what the agent has its own settings from counts from the moment it is written: the person sees that one first)
     const sets = step.kind === 'edit' && step.paths.some((p) => this.spec.sets?.test(p));
-    if (policy === 'ask-commands' && !sets && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    if (policy === 'ask-commands' && !sets && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && !away && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
     // the agents ask about every command (Qwen Code by rule: a project's own settings must not switch that off, specs.ts),
     // also about the ones that only look: `git status` is not worth a question
-    if (policy === 'ask-commands' && step.kind === 'execute') {
-      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
-      const cmd = commandIn(step.input) ?? commandIn(known?.input);
-      const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
-      if (cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd)) return pick('allow_once');
-    }
+    if (policy === 'ask-commands' && step.kind === 'execute' && this.looksOnly(step, known, this.cwds.get(req.sessionId) ?? this.opts.cwd)) return pick('allow_once');
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
     // (the folder OpenCode asks about first is none the step names: a later step on the same file is the same one)
@@ -962,6 +986,15 @@ function commandDir(input: unknown, root: string): string {
 function inFull(p: string, root: string): string {
   const at = atHome(p);
   return /^([a-zA-Z]:)?[\\/]/.test(at) || (/^[a-zA-Z]:/.test(at) && /^[a-zA-Z]:/.test(root)) ? at : join(root, at);
+}
+
+/** the folder outside `root` a search pattern begins in (none: it does not say one by itself) */
+function patternPlace(pattern: unknown, root: string): string | undefined {
+  const [, start = '', rest = ''] = typeof pattern === 'string' ? /^([^*?[\]{}()!]*)([\s\S]*)$/.exec(pattern) ?? [] : [];
+  const dir = rest ? start.replace(/[^\\/]*$/, '') : start;
+  if (!dir || rest.includes('..')) return undefined;
+  const at = posix.normalize(inFull(dir, root).replace(/\\/g, '/'));
+  return isInside(at, root) ? undefined : at.replace(/(.)\/$/, '$1');
 }
 
 /** "45 s", "10 min" */

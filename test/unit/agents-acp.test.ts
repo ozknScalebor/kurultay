@@ -474,6 +474,76 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('a search by name that leaves the folder by its pattern names no path: refused where nobody is asked, asked where somebody is', async () => {
+    const step = { call: { toolCallId: 'g1', title: "'../../**'", kind: 'search', locations: [], rawInput: { pattern: '../../**' }, _meta: { toolName: 'glob' } } };
+    for (const [over, want, times] of [[{ permissions: 'read-only' as const }, 'chose:no', 0], [{ permissions: 'auto' as const, unattendedRoot: '/w' }, 'chose:no', 0], [{ permissions: 'ask-commands' as const }, 'chose:yes', 1], [{ permissions: 'auto' as const }, 'chose:yes', 0]] as const) {
+      const asks: PermissionAsk[] = [];
+      const rt = runtime({ ...over, askPermission: async (a) => { asks.push(a); return 'allow'; } });
+      await rt.start();
+      const s = await rt.newSession('/w');
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify(step)}`);
+      assert.deepEqual([said, asks.length], [want, times], JSON.stringify(over));
+      // (one the agent names a folder for is judged by that folder)
+      said = '';
+      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { ...step.call, rawInput: { pattern: '**/*.ts', path: '/w/src' } } })}`);
+      assert.deepEqual([said, asks.length], ['chose:yes', times]);
+      await rt.close();
+    }
+  });
+
+  it('… where it looks is taken from the pattern: Kurultay\'s skills are open to a review, and the person sees the folder', async () => {
+    const asks: PermissionAsk[] = [];
+    const look = async (permissions: 'read-only' | 'ask-commands', pattern: string) => {
+      const rt = runtime({ permissions, readRoots: ['/state/skills'], askPermission: async (a) => { asks.push(a); return 'reject'; } });
+      await rt.start();
+      const s = await rt.newSession('/w/app');
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: pattern, title: `'${pattern}'`, kind: 'search', locations: [], rawInput: { pattern }, _meta: { toolName: 'glob' } } })}`);
+      await rt.close();
+      return said;
+    };
+    assert.equal(await look('read-only', '/state/skills/**/*.md'), 'chose:yes');
+    assert.equal(await look('read-only', '/state/skills/{a,../../secret}/*'), 'chose:no', 'a pattern that goes up again is not where it begins');
+    assert.equal(await look('read-only', '/state/other/*.md'), 'chose:no');
+    for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['/w/app/link/**', []], ['{a,../b}/*', []]] as const) {
+      asks.length = 0;
+      assert.equal(await look('ask-commands', pattern), 'chose:no', pattern);
+      assert.deepEqual(asks.map((a) => a.step.paths), [paths], pattern);
+    }
+  });
+
+  it('a turn of a session that only reads: a command that only looks is allowed, any other step is refused and said; a review says nothing', async () => {
+    const command = (cmd: string) => JSON.stringify({ call: { toolCallId: cmd, title: cmd, kind: 'execute', rawInput: { command: cmd } } });
+    const edit = JSON.stringify({ call: { toolCallId: 'e', title: 'write a.txt', kind: 'edit', locations: [{ path: '/w/a.txt' }] } });
+    for (const permissions of ['auto', 'ask-commands', 'ask-all', 'read-only'] as const) {
+      const rt = runtime({ permissions, askPermission: async () => { throw new Error('must not ask'); } });
+      await rt.start();
+      const s = await rt.newSession('/w');
+      rt.readOnly.add(s.sessionId);
+      const got: string[] = [];
+      rt.on('event', (_sid, e) => { if (e.type === 'text') got.push(e.text); if (e.type === 'refused') got.push(e.why); });
+      for (const step of [command('git status'), command('npm test'), edit]) await rt.prompt(s.sessionId, `ask-step ${step}`);
+      const why = 'not done – in this turn the agent only reads';
+      assert.deepEqual(got, permissions === 'read-only' ? ['chose:no', 'chose:no', 'chose:no'] : ['chose:yes', why, 'chose:no', why, 'chose:no'], permissions);
+      await rt.close();
+    }
+  });
+
+  it('lines of its own Qwen Code sends as the agent\'s – when a conversation is resumed, when a command in the background has ended – are not its answer', async () => {
+    const rt = runtime({});
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const got: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => { if (e.type === 'text' || e.type === 'shortened' || e.type === 'note') got.push(e); });
+    const line = (text: string, source?: string) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text }, ...(source ? { _meta: { source } } : {}) } });
+    await rt.prompt(s.sessionId, `script ${JSON.stringify([line('Context compressed (30000 -> 9000).', 'chat_compression'), line('Model switched: auto-32768', 'model_change'), line('Thinking Effort: low -> high', 'reasoning_effort_change'), line('Background shell "npm test" completed.', 'background_task_completed'), line('Background shell "npm test" completed.', 'background_notification'), line('It is done.'), line('IMPORTANT: This conversation approached the input token limit for auto. A compressed context will be sent for future messages (compressed from: 30000 to 9000 tokens).', 'chat_compression')])}`);
+    assert.deepEqual(got, [{ type: 'note', text: 'Background shell "npm test" completed.' }, { type: 'text', text: 'It is done.' }, { type: 'shortened' }]);
+    await rt.close();
+  });
+
   it('a step whose words only look like a tool of Kurultay\'s is judged as what it is, in every mode', async () => {
     const OWN = 'review_comment (kurultay MCP Server)';
     const steps: Record<string, object> = {

@@ -24,6 +24,11 @@ export class AnswerText {
     return sep + e.text;
   }
 
+  /** the agent got another message: what it says to it is a paragraph of its own */
+  next(): void {
+    this.afterStep = true;
+  }
+
   /**
    * The turn ended and nothing came of it, no word and no step (a small model does that; so does a busy server): that is
    * no work that is done, and what is said of it. Undefined: something came.

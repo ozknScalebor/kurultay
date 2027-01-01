@@ -227,6 +227,12 @@ describe('desktop: work log', () => {
     assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what]), [['info', 'OpenCode shortens the conversation: it became too long for the model\'s window']]);
   });
 
+  it('what the agent\'s program says beside the work is a line of the log', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'note', text: 'Background shell "npm test" completed.\n' }, 'Qwen Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what]), [['info', 'Background shell "npm test" completed.']]);
+  });
+
   it('an agent that writes its todo list with a tool (OpenCode todowrite, no ACP plan) shows that list, once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const todos = [{ content: 'read src/cart.js', status: 'completed', priority: 'high' }, { content: 'fix total()', status: 'in_progress', priority: 'high' }];

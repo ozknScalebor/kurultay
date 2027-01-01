@@ -54,6 +54,17 @@ const msg = (text = 'hi') => [{ role: 'user', content: text }];
 const keyOf = (g: LlmGateway, key: string): GatewayKey => (g as unknown as { keys: Map<string, GatewayKey> }).keys.get(key)!;
 
 describe('LLM gateway', () => {
+  it('Qwen Code\'s advice to work with several sub-agents at once is left out of what its agent is told to be – there only, and nothing else of it', async () => {
+    const { g, sa } = await setup({ a: [good('m1')] });
+    const k = g.issueKey({ purpose: 'session', label: 's' });
+    const line = '- **Task Orchestration:** Proactively parallelize substantial independent tasks within tool and user limits. Keep small work.\n';
+    const [head, tail] = ['You are Qwen Code.\n- **Path Construction:** Use absolute paths.\n', '- **Background Processes:** Use them.\n'];
+    const sent = async (messages: unknown[]) => { await chat(g, k, { model: 'auto', messages }); return (sa.log.at(-1)!.body.messages as Array<{ content: unknown }>).map((m) => m.content); };
+    assert.deepEqual(await sent([{ role: 'system', content: head + line + tail }, { role: 'user', content: line }]), [head + tail, line]);
+    assert.deepEqual(await sent([{ role: 'system', content: [{ type: 'text', text: head + line + tail }] }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
+    assert.deepEqual(await sent([{ role: 'system', content: head + tail }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
+  });
+
   it('only serves its own keys; a revoked key is refused', async () => {
     const { g } = await setup({ a: [good('m1')] });
     assert.equal((await chat(g, undefined, { model: 'auto', messages: msg() })).status, 401);

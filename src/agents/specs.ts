@@ -99,6 +99,8 @@ export interface AgentSpec {
   ready?(o: { home: string; installDir: string; say?: (text: string) => void }): Promise<{ left?: string }>;
   /** a conversation went on in an earlier version of the agent after this one took it over: this one would go on without what was said there */
   behind?(o: { home: string; id: string }): Promise<boolean>;
+  /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one */
+  anew?: RegExp;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -305,13 +307,15 @@ export const qwen: AgentSpec = {
   modelValue: (id) => id,
   interactive: (args) => args.filter((a) => a !== '--acp'),
   askPersonTool: true,
+  // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
+  anew: /^\/(clear|reset|new)(\s|$)/,
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
     { key: 'general.enableAutoUpdate', why: WHY.update },
-    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls', 'videoModel', 'managed', 'autofixPr'].map((key) => ({ key, why: WHY.offline })),
+    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'experimental.swarm', 'experimental.swarmKvCacheWarming', 'experimental.swarmDreamConsolidation', 'security.allowedHttpHookUrls', 'videoModel', 'managed', 'autofixPr'].map((key) => ({ key, why: WHY.offline })),
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),

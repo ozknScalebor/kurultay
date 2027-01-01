@@ -137,6 +137,8 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
     }),
     interactive: (args) => [...args, '--interactive'],
     losesPictures: AGENTS[id].losesPictures,
+    anew: AGENTS[id].anew,
+    askPersonTool: AGENTS[id].askPersonTool,
     // what it says before it can start, and of earlier conversations it could not take over
     ready: async ({ home, say }) => {
       const at = join(home, 'test-agent', 'ready.json');
@@ -396,6 +398,11 @@ export class AgentHost {
   /** the run's last answer was nothing but a tool call written as text (text-call.ts): its turn did not end with it */
   textCall(h: RunHandle): TextCall | undefined {
     return this.gateway?.textCall(h.key);
+  }
+
+  /** the run's last turn ended because its agent did the same steps again and again (Qwen Code takes its tools away then) */
+  repeated(h: RunHandle): boolean {
+    return !!this.gateway?.repeated(h.key);
   }
 
   /** how often a conversation of the run may use the agent's own tools (search, read) for one message; 0: it has none */

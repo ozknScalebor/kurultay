@@ -28,6 +28,9 @@ export const refusedNote = (what: string, why: string, beside: string[] = []): s
 /** … and one that stopped itself because it did the same step again and again */
 export const LOOP_NOTE = '[Kurultay] You did the same step again and again without anything new, and your turn was stopped. Use what you know already, or go on another way – do not repeat that step.';
 
+/** … and one that had to answer because of that, its tools taken away: it may have been done – or given up */
+export const STALLED_NOTE = '[Kurultay] You did the same steps again and again without anything new, so your tools were taken away for the rest of that turn. You have them again. If the task is done, say so once more, with how the build and the tests went. If it is not, go on another way – do not repeat those steps.';
+
 /**
  * What the agent is told when a note (or a change of the issue) comes while it works: the turn it
  * was in is stopped and it goes on in the same conversation – what it did so far is in the folder.
@@ -214,11 +217,17 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       forNote = 0;
       cut = false;
       try {
+        let note = LOOP_NOTE;
         for (let again = 0; ; again++) {
           try {
-            return await h!.rt.prompt(sid!, again ? LOOP_NOTE : text, o.signal, o.onSent, again ? undefined : words, true);
+            said.next();
+            last.next();
+            const end = await h!.rt.prompt(sid!, again ? note : text, o.signal, o.onSent, again ? undefined : words, true);
+            if (end !== 'end_turn' || again === LOOPS_TOLD || !o.host.repeated(h!)) return end;
+            note = STALLED_NOTE;
           } catch (e) {
             if (!isLoop(e) || again === LOOPS_TOLD) throw e;
+            note = LOOP_NOTE;
           }
         }
       } finally {

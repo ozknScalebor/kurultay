@@ -1,0 +1,210 @@
+/**
+ * What Qwen Code does by itself and Kurultay has to go along with, against the real program: each of these was found by
+ * reading what a new version of it had changed (0.34 to 0.36), and none of them is a promise of its own – the next
+ * version may word or do it another way, and this says so then.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { AgentEvent, PermissionAsk } from '../../src/agents/driver.js';
+import { AgentHost, type RunHandle } from '../../src/agents/host.js';
+import { jiraAgentRun, STALLED_NOTE } from '../../src/agents/jira-run.js';
+import { AGENTS } from '../../src/agents/specs.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { EventBus } from '../../src/util/events.js';
+import { caps, config, routerFor } from '../helpers.js';
+
+const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(fileURLToPath(new URL('../../..', import.meta.url)), 'vendor', 'agents');
+const chunks = join(agentsDir, 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');
+const installed = (() => { try { return existsSync(join(agentsDir, 'qwen', AGENTS.qwen.bin())); } catch { return false; } })();
+/** (what Qwen Code puts before the person's words, in one message with them) */
+const own = (t: string): string => t.replace(/<(system-reminder|task-notification)>[\s\S]*?<\/\1>/g, '').trim();
+const wordsOf = (m: { content: unknown } | undefined): string => (typeof m?.content === 'string' ? m.content : ((m?.content ?? []) as Array<{ text?: string }>).map((p) => p.text ?? '').join('\n'));
+
+describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not installed – run: node scripts/fetch-agents.mjs qwen', timeout: 300_000 }, () => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-qwen-ways-')));
+  const env = { KURULTAY_HOME: process.env.KURULTAY_HOME, KURULTAY_AGENTS_DIR: process.env.KURULTAY_AGENTS_DIR, KURULTAY_TEST_AGENT: process.env.KURULTAY_TEST_AGENT, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, QWEN_ENGINE: process.env.QWEN_ENGINE, QWEN_RUNTIME_DIR: process.env.QWEN_RUNTIME_DIR };
+  let mock: MockServerHandle;
+  let host: AgentHost;
+  const bus = new EventBus();
+  let n = 0;
+  /** what the model does, by how many steps the turn has had; every request with tools it got */
+  let script: (step: number, req: MockRequest, last: string) => MockReply = () => ({ content: 'ok' });
+  let seen: MockRequest[] = [];
+
+  before(async () => {
+    for (const d of ['kurultay-home', 'user-home']) mkdirSync(join(base, d));
+    process.env.KURULTAY_HOME = join(base, 'kurultay-home');
+    process.env.KURULTAY_AGENTS_DIR = agentsDir;
+    delete process.env.KURULTAY_TEST_AGENT;
+    process.env.HOME = process.env.USERPROFILE = join(base, 'user-home');
+    // what the person set for a Qwen Code of their own: an engine the package does not have (it ended at once with it), another place for its records
+    process.env.QWEN_ENGINE = 'next';
+    process.env.QWEN_RUNTIME_DIR = join(base, 'of-the-person');
+    const handler = (req: MockRequest): MockReply => {
+      const at = req.messages.map((m) => m.role).lastIndexOf('assistant');
+      if (!req.tools?.length && !/Tool use has ended/.test(req.messages.slice(at + 1).map(wordsOf).join('\n'))) return { content: 'Title' };
+      seen.push(req);
+      const from = req.messages.map((m) => m.role === 'user' && !!own(wordsOf(m))).lastIndexOf(true);
+      return script(req.messages.slice(from + 1).filter((m) => m.role === 'tool').length, req, wordsOf(req.messages.at(-1)));
+    };
+    mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }]);
+    const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m1', 'mock', { contextWindow: 131_072 })]);
+    host = new AgentHost({ router: () => router, bus, clientVersion: 'test' });
+  });
+  after(async () => {
+    await host?.close();
+    await mock?.close();
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+  const shell = (command: string, more: Record<string, unknown> = {}): MockReply => call('run_shell_command', { command, description: 'x', is_background: false, ...more });
+  const project = (): string => {
+    const work = join(base, `place-${++n}`, 'project');
+    mkdirSync(join(dirname(work), 'beside'), { recursive: true });
+    mkdirSync(work);
+    writeFileSync(join(work, 'a.txt'), 'a\n');
+    writeFileSync(join(dirname(work), 'beside', 'secret-name.txt'), 'x\n');
+    execFileSync('git', ['init', '-q'], { cwd: work });
+    return work;
+  };
+  /** a session in a new project: what the agent says to a message, how the turn ended, and its events */
+  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}) => {
+    const work = project();
+    const h: RunHandle = await host.run('qwen', `session-${n}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
+    host.pin(h, 'm1@mock');
+    host.active(h, true);
+    const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+    const say = async (words: string) => {
+      const evs: AgentEvent[] = [];
+      const hear = (id: string, e: AgentEvent) => void (id === sid && evs.push(e));
+      h.rt.on('event', hear);
+      const stop = await h.rt.prompt(sid, words).catch((e: Error) => e.message);
+      h.rt.off('event', hear);
+      return { stop, evs, said: evs.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('') };
+    };
+    return { work, h, sid, say };
+  };
+  const jira = async (work: string, onEvent: (e: AgentEvent) => void = () => undefined) => jiraAgentRun({ host, agent: 'qwen', root: work, task: 'Make the tests pass.', label: `jira:W-${n}`, model: { key: 'm1@mock', model: 'm1' }, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(100_000), onEvent });
+  /** do the chunks of the package say this: what Kurultay looks for is still worded so */
+  const says = (re: RegExp): boolean => readdirSync(chunks).some((f) => f.endsWith('.js') && re.test(readFileSync(join(chunks, f), 'utf8')));
+
+  it('starts with the person\'s own settings of another Qwen Code in the environment; its advice to work with several sub-agents at once is not in what the model is told', async () => {
+    script = () => ({ content: 'Hello.' });
+    seen = [];
+    const { say } = await session();
+    assert.deepEqual([(await say('Hello')).said, existsSync(process.env.QWEN_RUNTIME_DIR!)], ['Hello.', false]);
+    const system = wordsOf(seen[0]!.messages[0]);
+    assert.equal(seen[0]!.messages[0]!.role, 'system');
+    assert.ok(system.length > 2000, 'the rest of it is there');
+    assert.doesNotMatch(system, /Task Orchestration|Proactively parallelize/);
+    assert.ok(says(/- \*\*Task Orchestration:\*\* Proactively parallelize /), 'its package words it in another way now: src/agents/gateway.ts (IN_PARALLEL)');
+  });
+
+  it('a work nobody watches whose tools it took away for doing the same again and again is not over: it is told once to go on, with its tools', async () => {
+    const work = project();
+    const told: number[] = [];
+    script = (step, req, last) => {
+      if (!req.tools?.length) return { content: 'The tests fail, I cannot go on.' };
+      if (last.includes(STALLED_NOTE) || told.length) {
+        told.push(step);
+        return step ? { content: 'They pass now.' } : call('write_file', { file_path: join(work, 'fixed.txt'), content: 'x\n' });
+      }
+      return shell('node -e "process.exit(2)"');
+    };
+    bus.history.length = 0;
+    const r = await jira(work);
+    assert.deepEqual([r.status, r.answer], ['completed', 'The tests fail, I cannot go on.\n\nThey pass now.']);
+    assert.ok(existsSync(join(work, 'fixed.txt')));
+    assert.deepEqual(told, [0, 1]);
+    assert.equal(bus.history.filter((e) => e.type === 'llm.repeated').length, 1);
+  });
+
+  it('a search by name that leaves the folder: refused where nobody watches, asked with its place in a session; one inside is free', async () => {
+    const LOOKS = '../beside/*.txt';
+    const look = (pattern: string) => (step: number, req: MockRequest, last: string): MockReply => (step || !req.tools?.length || last.startsWith('[Kurultay]') ? { content: `end ${last.slice(0, 2000)}` } : call('glob', { pattern }));
+    script = look(LOOKS);
+    const refused: string[] = [];
+    await jira(project(), (e) => { if (e.type === 'refused') refused.push(e.why); });
+    assert.equal(refused.length, 1);
+    assert.match(refused[0]!, /nobody watches this work/);
+    const review = await session({ permissions: 'read-only' });
+    assert.doesNotMatch((await review.say('look')).said, /secret-name/);
+    const asked: PermissionAsk[] = [];
+    const mine = await session({ permissions: 'ask-commands', ask: (a) => { asked.push(a); return 'allow'; } });
+    assert.match((await mine.say('look')).said, /secret-name/);
+    assert.deepEqual(asked.map((a) => a.step.paths), [[join(dirname(mine.work), 'beside').replace(/\\/g, '/')]]);
+    script = look('**/*.txt');
+    assert.match((await mine.say('look')).said, /a\.txt/);
+    assert.match((await review.say('look')).said, /a\.txt/);
+    assert.equal(asked.length, 1);
+  });
+
+  it('a turn that only reads: a command that only looks runs, an edit does not and is told', async () => {
+    const s = await session({ permissions: 'ask-commands', ask: () => { throw new Error('nobody is asked in this turn'); } });
+    script = (step, _req, last) => (step === 0 ? shell('git status --short') : step === 1 ? { ...call('write_file', { file_path: join(s.work, 'new.txt'), content: last }), content: 'Now I change it.' } : { content: 'end' });
+    s.h.rt.readOnly.add(s.sid);
+    const { evs } = await s.say('What do you think?');
+    s.h.rt.readOnly.delete(s.sid);
+    assert.ok(evs.some((e) => e.type === 'tool' && e.step.status === 'completed' && /a\.txt/.test(e.step.output ?? '')), 'the command ran');
+    assert.deepEqual(evs.flatMap((e) => (e.type === 'refused' ? [e.why] : [])), ['not done – in this turn the agent only reads']);
+    assert.ok(!existsSync(join(s.work, 'new.txt')));
+  });
+
+  it('a command in the background: what is told of it, one command waits for it, and its end is no word of the agent', async () => {
+    const work = project();
+    const told: string[] = [];
+    const evs: AgentEvent[] = [];
+    script = (step, _req, last) => {
+      if (step === 0) return shell('node -e "setTimeout(()=>console.log(7*6),3000)"', { is_background: true });
+      if (step > 1) return { content: 'It has ended.' };
+      told.push(last);
+      const file = /^status file: (.+)$/m.exec(last)![1]!.trim();
+      return shell(`node -e "const f=require('fs'),i=setInterval(()=>/status.: .running/.test(f.readFileSync(process.argv[1],'utf8'))||clearInterval(i),300)" "${file}"`, { timeout: 60_000 });
+    };
+    const t0 = Date.now();
+    const r = await jira(work, (e) => evs.push(e));
+    assert.match(told[0]!, /\[Kurultay\] No notification about this command reaches you after your turn has ended[\s\S]*wait for it with one single command/);
+    assert.deepEqual(evs.flatMap((e) => (e.type === 'refused' ? [e.why] : [])), []);
+    assert.ok(Date.now() - t0 >= 3000, 'it was waited for');
+    assert.deepEqual([r.status, r.answer], ['completed', 'It has ended.']);
+    assert.deepEqual(evs.flatMap((e) => (e.type === 'note' ? [e.text] : [])), ['Background shell "x" completed.']);
+  });
+
+  it('"/clear" ends its conversation without a word to the model; one that is taken up again under its old id is the one before it', async () => {
+    script = () => ({ content: 'Heard.' });
+    const s = await session();
+    await s.say('The word is ANANAS');
+    seen = [];
+    for (const command of ['/clear', '/reset', '/new x']) {
+      assert.match(command, AGENTS.qwen.anew!);
+      const r = await s.say(command);
+      assert.deepEqual([r.stop, r.said, seen.length], ['end_turn', 'Context cleared. Previous messages are no longer in context.', 0]);
+    }
+    await s.say('The word is KIRAZ');
+    assert.doesNotMatch(seen.at(-1)!.messages.map(wordsOf).join('\n'), /ANANAS/);
+    await host.end('qwen', `session-${n}`);
+    // (the day this is no longer so, Kurultay need not open a new one: AgentSpec.anew)
+    const h = await host.run('qwen', `session-${n}`, { cwd: s.work, purpose: 'session', label: `s-${n}`, permissions: 'auto' });
+    host.pin(h, 'm1@mock');
+    host.active(h, true);
+    await h.rt.loadSession(s.sid, s.work, h.mcp);
+    await h.rt.prompt(s.sid, 'Which word?');
+    const all = seen.at(-1)!.messages.map(wordsOf).join('\n');
+    assert.deepEqual([/ANANAS/.test(all), /KIRAZ/.test(all)], [true, false]);
+    // one that cannot be ended now – a command still runs in the background – ends with an error: the conversation goes on
+    script = (step) => (step ? { content: 'It runs.' } : shell('node -e "setTimeout(()=>{},20000)"', { is_background: true }));
+    const busy = await session();
+    await busy.say('The word is CEVIZ');
+    assert.match((await busy.say('/clear')).stop, /background tasks/);
+    script = () => ({ content: 'Heard.' });
+    await busy.say('Which word?');
+    assert.match(seen.at(-1)!.messages.map(wordsOf).join('\n'), /CEVIZ/);
+  });
+});

@@ -36,5 +36,5 @@ agentLookUps('qwen');
 // Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen
 const chunks = join(process.env.KURULTAY_AGENTS_DIR || fileURLToPath(new URL('../../../vendor/agents', import.meta.url)), 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');
 it('Qwen Code still knows the switch that keeps it from ending other programs when it closes', { skip: existsSync(chunks) ? false : 'not installed' }, () => {
-  assert.ok(readdirSync(chunks).some((f) => f.endsWith('.js') && readFileSync(join(chunks, f), 'utf8').includes('process.env["QWEN_SERVE_NO_MCP_POOL"]==="1"')));
+  assert.ok(readdirSync(chunks).some((f) => f.endsWith('.js') && /process\.env(?:\.QWEN_SERVE_NO_MCP_POOL|\["QWEN_SERVE_NO_MCP_POOL"\])\s*===\s*"1"/.test(readFileSync(join(chunks, f), 'utf8'))));
 });

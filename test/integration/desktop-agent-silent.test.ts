@@ -97,6 +97,26 @@ describe('a model that answers with nothing', () => {
       kit.script = ({ user }) => { if (user.startsWith('[Kurultay] You did the same step again')) circles++; return loop; };
       await assert.rejects(run(), /did the same step again and again without anything new, and stopped its turn/);
       assert.equal(circles, -8);
+      // … and one whose own guard took its tools away, so that it had to answer: a work that is not done is no blocker yet
+      circles = 0;
+      const stall = { content: '', toolCall: { name: 'stall', args: {} } };
+      const asked: string[] = [];
+      kit.script = ({ user, step }) => {
+        asked.push(user.slice(0, 60));
+        if (user.startsWith('<system-reminder>')) return say('The tests fail, I cannot go on.');
+        if (!user.startsWith('[Kurultay] You did the same steps')) return stall;
+        circles++;
+        return step ? say('It is there now.') : write('new.txt', 'y\n');
+      };
+      const r = await jiraAgentRun({ host, agent: 'opencode', root, task: 'make new.txt', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never });
+      assert.deepEqual([r.status, circles, r.answer], ['completed', 2, 'The tests fail, I cannot go on.\n\nIt is there now.'], asked.join('\n'));
+      // … twice, not without end
+      circles = 0;
+      kit.script = ({ user }) => {
+        if (user.startsWith('[Kurultay] You did the same steps')) circles++;
+        return user.startsWith('<system-reminder>') ? say('The tests fail, I cannot go on.') : stall;
+      };
+      assert.deepEqual([await run(), circles], [['completed', undefined], 2]);
       // the number of steps the person allows for a message is no circle: said as what it is, and not gone past
       circles = 0;
       const limited = { content: '', toolCall: { name: 'loop', args: { limit: 50 } } };

@@ -70,10 +70,11 @@ export class NetworkFence extends EventEmitter<{ blocked: [FenceHit] }> {
 
 /**
  * The environment an agent process inherits: without any proxy setting of the machine (the fence's replace them), and
- * without what the person set for an OpenCode of their own (another settings file, a password, where its traces go).
+ * without what the person set for an OpenCode or a Qwen Code of their own (another settings file, a password, where its
+ * traces or its conversations go, another engine, which ours does not have).
  */
 export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) if (!/proxy|^(OPENCODE|OTEL)_/i.test(k)) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (!/proxy|^(OPENCODE|QWEN|OTEL)_/i.test(k)) out[k] = v;
   return out;
 }

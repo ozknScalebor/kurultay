@@ -18,6 +18,7 @@
  *   deaf                         – starts a command and hears nothing any more (its process id is in the step's title: "build in 123")
  * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load, session/prompt) – as the "deaf" step
  * does in a turn; =model: it asked the model, and says nothing of the answer.
+ * "/clear", "/reset" and "/new" begin its conversation anew, as in Qwen Code: what follows is kept under another id, which it does not tell.
  * TEST_AGENT_STEPS=<n>: how many requests a turn may have (default 20).
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -27,7 +28,7 @@ import { createInterface } from 'node:readline';
 
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 interface Msg { role: string; content: string | null | Part[]; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
-interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean }
+interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean; stalled?: boolean; /** where it is kept since it began anew */ keptAs?: string }
 interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
 
@@ -91,7 +92,7 @@ const textOf = (m: Msg): string => (Array.isArray(m.content) ? m.content.map((x)
 const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
 const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
 const ask = (method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> => { const id = nextId++; out({ jsonrpc: '2.0', id, method, params }); return new Promise((r) => waiting.set(id, r)); };
-const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.id}.json`), JSON.stringify(s));
+const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.keptAs ?? s.id}.json`), JSON.stringify(s));
 const load = (id: string): Session | undefined => { const f = join(HOME, 'sessions', `${id}.json`); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Session) : undefined; };
 
 // --interactive: its own terminal interface (what `kurultay tui` opens): every line typed is one question to the gateway
@@ -172,6 +173,12 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
       // (as OpenCode with Kurultay's part in it: a command it has comes as a message that names it)
       const text = parts.map((x) => x.text ?? '').join('').replace(/^\[Kurultay\] Run the command \/init\b/, 'Create AGENTS.md.');
+      if (/^\/(clear|reset|new)(\s|$)/.test(text)) {
+        Object.assign(s, { keptAs: `tc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, messages: s.messages.slice(0, 1) });
+        save(s);
+        update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Context cleared. Previous messages are no longer in context.' } });
+        return reply({ stopReason: 'end_turn' });
+      }
       const pictures = parts.filter((x) => x.type === 'image');
       s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)
@@ -197,11 +204,12 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
     if (signal.aborted) return 'cancelled';
     let res: Response;
     try {
-      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, tools: toolsOf(s), stream: true }), signal });
+      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, ...(s.stalled ? {} : { tools: toolsOf(s) }), stream: true }), signal });
     } catch {
       if (signal.aborted) return 'cancelled';
       throw new Error('the model server did not answer');
     }
+    s.stalled = false;
     if (process.env.TEST_AGENT_DEAF === 'model') goDeaf();
     if (!res.ok) throw new Error(`model error ${res.status}: ${(await res.text()).slice(0, 300)}`);
     let content = '';
@@ -250,6 +258,7 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       const result = await tool(s, c, signal);
       s.messages.push({ role: 'tool', tool_call_id: c.id, content: result });
     }
+    if (s.stalled) s.messages.push({ role: 'user', content: '<system-reminder>Tool use has ended for this turn. The same shell commands keep failing with the same exit codes. Answer the user\'s original request now from the available evidence. State any remaining blocker honestly. Do not call tools.</system-reminder>' });
     if (s.endNow) {
       s.endNow = false;
       return 'end_turn';
@@ -365,6 +374,8 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   }
   // … and one that stops its turn because it goes round in circles, as Qwen Code 0.31 and later
   if (c.name === 'loop') throw Object.assign(new Error('Tool-call loop protection stopped this turn.'), { data: { code: 'LOOP_DETECTED', ...(a.limit ? { loopType: 'turn_tool_call_cap', toolCallLimit: a.limit } : {}) } });
+  // … or takes its own tools away for that: the model has to answer with what it has (Qwen Code's guard of stalled steps)
+  if (c.name === 'stall') { s.stalled = true; return 'exit 1'; }
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });

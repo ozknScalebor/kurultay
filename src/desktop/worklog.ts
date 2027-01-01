@@ -545,6 +545,11 @@ export class WorkLog {
       this.step('warn', e.why, commandOfStep(e.step) ? [`$ ${commandOfStep(e.step)}`] : [], { stage: 'agent' });
       return;
     }
+    if (e.type === 'note') {
+      this.begin('agent');
+      this.step('info', clip(e.text.trim().split('\n')[0]), [], { stage: 'agent' });
+      return;
+    }
     if (e.type === 'shortened') {
       this.begin('agent');
       this.step('info', `${agent} shortens the conversation: it became too long for the model's window`, [], { stage: 'agent' });

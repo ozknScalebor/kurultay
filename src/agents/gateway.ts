@@ -172,8 +172,23 @@ interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; st
 /** the last request of a turn Qwen Code ends because nothing new was found in it any more */
 const REPEATED = /<system-reminder>Tool use has ended for this turn\. /;
 
+/**
+ * Qwen Code's advice to its main agent to work with several sub-agents at once by itself (since 0.36). Left out: a model
+ * server of one's own answers them one after the other, each with a conversation of its own to read, and they edit in one
+ * folder. The agent still starts one where the task needs it, as before.
+ */
+const IN_PARALLEL = /^- \*\*Task Orchestration:\*\* Proactively parallelize [^\n]*\n/m;
+function withoutParallel(messages: unknown[]): unknown[] {
+  const first = messages[0] as { role?: string; content?: unknown } | undefined;
+  if (first?.role !== 'system') return messages;
+  const cut = (t: string): string => t.replace(IN_PARALLEL, '');
+  const content = typeof first.content === 'string' ? cut(first.content)
+    : Array.isArray(first.content) ? (first.content as Array<{ text?: unknown }>).map((p) => (typeof p?.text === 'string' ? { ...p, text: cut(p.text) } : p)) : first.content;
+  return [{ ...first, content }, ...messages.slice(1)];
+}
+
 /** what an agent is told of a command it starts in the background */
-const NOT_WOKEN = '[Kurultay] No notification about this command reaches you after your turn has ended, and what you do then is not seen. When you need its result (a build, the tests), start it in the foreground with a `timeout` that is long enough (up to 600000) instead, or wait for it in this turn until its status file says that it is over. A server may go on running.';
+const NOT_WOKEN = '[Kurultay] No notification about this command reaches you after your turn has ended, and what you do then is not seen. When you need its result (a build, the tests), start it in the foreground with a `timeout` that is long enough (up to 600000) instead. Do not look at its status file again and again: after some looks with nothing new your tools are taken away. One that already runs: wait for it with one single command that ends when it has ended. A server may go on running.';
 
 /**
  * Does the project give this sub-agent a program to start: it is one itself (executor), runs in one, or brings MCP servers
@@ -241,6 +256,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly lastPrompt = new WeakMap<GatewayKey, { tokens: number; pictures: readonly string[] }>();
   /** the last answer a run got was nothing but a tool call written as text: the model, the tool, and what it wrote */
   private readonly wrote = new WeakMap<GatewayKey, TextCall>();
+  /** the runs whose agent took its own tools away at the last request: it did the same again and again (see `repeated`) */
+  private readonly stalled = new WeakSet<GatewayKey>();
   /** how often in a row a run was told that a conversation of its is too long (by its id, as the agent names it) */
   private readonly toldLong = new WeakMap<GatewayKey, Map<string, number>>();
   /** how what the agent of a run is told to be begins, by its conversations (see `qwenReading`) */
@@ -758,6 +775,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     return k && this.wrote.get(k);
   }
 
+  /** did the turn of a run end because its agent did the same steps again and again (and had to answer with what it had)? Told once */
+  repeated(key: string): boolean {
+    const k = this.keys.get(key);
+    return !!k && this.stalled.delete(k);
+  }
+
   private touch(k: GatewayKey, open = 0): void {
     const b = this.busy.get(k) ?? { open: 0, at: 0 };
     b.open = Math.max(0, b.open + open);
@@ -826,14 +849,19 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // (the request itself says that the conversation was shortened: news of that may come later than its next request)
     const lost = tools && talk && isShortened(body.messages ?? []) ? key.asked?.(talk) : undefined;
     const turns = talk ? [] : key.turns?.() ?? [];
-    if (!talk) body.messages = withoutPlace(body.messages ?? []);
+    if (!talk) body.messages = withoutParallel(withoutPlace(body.messages ?? []));
     const orderRoom = Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 16);
     const talks = this.talks.get(key) ?? new Talks();
     this.talks.set(key, talks);
     const { messages: shown, session } = talk ? { messages: [] } : talks.see(body.messages ?? [], turns);
     const ending = talk ? undefined : summaryEnding(shown, turns, orderRoom, session);
-    // (Qwen Code itself takes the tools from an agent that looked up the same things again and again: its turn ends as any other)
-    if (!talk && !tools && REPEATED.test(JSON.stringify(body.messages?.at(-1) ?? ''))) this.bus?.emitEvent('llm.repeated', { data: { label: key.label } });
+    // (Qwen Code itself takes the tools from an agent that did the same again and again: its turn ends as any other. A
+    // sub-agent's ends so, too, and the one that started it goes on, with its tools)
+    if (!talk && tools) this.stalled.delete(key);
+    if (!talk && !tools && REPEATED.test(JSON.stringify(body.messages?.at(-1) ?? ''))) {
+      this.stalled.add(key);
+      this.bus?.emitEvent('llm.repeated', { data: { label: key.label } });
+    }
     const pictures = imagesOf(body.messages).map(pictureId);
     const parent = req.headers['x-opencode-parent-session-id'] as string | undefined;
     const reading = talk ? (tools ? this.readingOf(key, talk, parent) : undefined)

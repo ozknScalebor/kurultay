@@ -55,7 +55,7 @@ import { reviewFlow, type Talk } from './review-flow.js';
 import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, overHttps, webRefused } from '../util/git-remote.js';
-import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
+import { diffCommentsMessage, readsTell, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitChanges, gitCommit, gitCommitDiff, gitCommitFiles, gitCreateBranch, gitFetch, gitFilesDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus, type OneFile } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
@@ -108,6 +108,8 @@ export interface Turn {
   weigh?: boolean;
   /** no agent worked in it: what the person did elsewhere is written here (fixes of a local review applied) */
   told?: boolean;
+  /** it ended the conversation (a command of the agent, like /clear): the next turn starts a new one, which is told nothing of what was said until here */
+  anew?: boolean;
   todos: Array<{ content: string; status: string }>;
   /** the agent the todo list belongs to */
   todoOwner?: string;
@@ -387,7 +389,7 @@ interface LiveTurn {
   /** the agent's answer so far (its text) */
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
-  refused?: { what: string; done: string; at: number };
+  refused?: { what: string; done: string; at: number; /** nobody was asked: the agent only reads in this turn */ reads?: boolean };
   /** what the turn changed so far, as a diff (View diff while it works) */
   sofar?: () => Promise<string>;
   /** the files the agent's edits wrote as UTF-8, put back in their encoding: its next step waits for it */
@@ -574,8 +576,13 @@ function startStep(e: KEvent, said: Set<string>, step: (what: string) => void): 
   step(e.message);
 }
 
-/** The agent ended a turn whose model looked up the same things again and again: its answer looks like any other, so it is said. */
-const REPEATED = 'the model looked up the same things again and again: it has to answer with what it has';
+/** an agent that ends a turn in which it only reads at something it may not do there is told to go on without it this often at most */
+const READS_TOLD = 3;
+/** how long Kurultay's tools are waited for when the agent opens a conversation (an antivirus that reads each program at its start: 1 to 2 s) */
+const TOOLS_MS = 2000;
+
+/** The agent ended a turn whose model did the same again and again (looked up the same things, ran a command that fails the same way): its answer looks like any other, so it is said. */
+const REPEATED = 'the model did the same steps again and again without anything new: it has to answer with what it has';
 function repeatedStep(e: KEvent, warn: (what: string) => void): void {
   if (e.type === 'llm.repeated') warn(REPEATED);
 }
@@ -3791,12 +3798,16 @@ export class DesktopService extends EventEmitter {
           throw e;
         }
       };
+      // the conversation the agent has: all turns, or those after the one that ended it (/clear)
+      const since = s.turns.slice(s.turns.findLastIndex((x) => x.anew) + 1);
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       const again = !!sid && !h.rt.has(sid);
+      // (a conversation it opens now gets Kurultay's tools through a server of its own, which reads them once more)
+      if (!sid || again) host.toolsAgain(h);
       if (sid && again) {
         const over = this.talkOf(s);
-        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp, s.turns.flatMap((x) => [x.text, ...(x.answered ?? [])]).map(withWords))).catch((e: unknown) => {
+        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp, since.flatMap((x) => [x.text, ...(x.answered ?? [])]).map(withWords))).catch((e: unknown) => {
           if (ctl.signal.aborted) throw e;
           log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [h!.rt.left ? `an update of ${title} could not take over the earlier conversations of this project: ${h!.rt.left}` : errorMessage(e)]); sid = undefined; });
         else sid = undefined;
@@ -3827,7 +3838,7 @@ export class DesktopService extends EventEmitter {
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
         // (a message stopped before any agent had it is told as it was written: see unreadNote)
-        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))), 6000);
+        if (since.length > 1) earlier = sessionHistory(since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))), 6000);
         // submodules the person chose to go on without: a new agent session hears it once
         if (guide.text) told.push(guide.text);
         s.agent.guide = textHash(guide.text);
@@ -3835,9 +3846,12 @@ export class DesktopService extends EventEmitter {
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
         if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
       }
+      // … and has them before its first message: a sub-agent it starts has only those that are there then, and one without
+      // Kurultay's question tool cannot ask the person. Waited for while the folder is recorded, a moment at most
+      const tools = fresh || again ? host.toolsReady(h, TOOLS_MS) : undefined;
       // the pictures of earlier messages: an agent new to the conversation never had them, one started again may not have
       // kept them (those of a message it never had are told with that one)
-      const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(s.turns.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))).flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
+      const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))).flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
       if (pictures) {
         told.push(pictures);
         log.step('info', 'the pictures of earlier messages are given to the agent again', [], { stage: 'agent' });
@@ -3889,6 +3903,7 @@ export class DesktopService extends EventEmitter {
         const [sn, b] = [snap, before];
         live.sofar = () => sn.preview(b);
       }
+      if (tools) await abortable(tools, ctl.signal);
       ctl.signal.throwIfAborted();
       const said = new AnswerText();
       live.said = said;
@@ -3920,8 +3935,9 @@ export class DesktopService extends EventEmitter {
       onEvent = (id, e) => {
         if (id !== mySid) return;
         // (what it says of itself – its settings, its commands, how full its window is – says nothing of the message)
-        if (sent && e.type !== 'other' && e.type !== 'usage') hear();
+        if (sent && e.type !== 'other' && e.type !== 'usage' && e.type !== 'note') hear();
         log.onAgentEvent(e, title, root);
+        if (e.type === 'refused' && t.weigh) live.refused = { what: e.step.title.split('\n')[0].slice(0, 200), done: 'did not do it', at: live.said?.text.length ?? 0, reads: true };
         // the answer as it comes: the window shows it under the turn (not more often than every STREAM_MS)
         if (said.add(e)) this.changed('stream', s.id, STREAM_MS);
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
@@ -3931,13 +3947,23 @@ export class DesktopService extends EventEmitter {
       // (sent once more as it was: told once)
       const notes = (s.notes ?? []).filter((n) => !isUnread(n, t.text));
       const asked = withWords(t.text);
-      const message = [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
+      // (a command that ends the conversation is one only when it stands alone – and what is told with the next message is told to the new one)
+      const anew = !!h.rt.spec.anew?.test(asked);
+      const message = anew ? asked : [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
       try {
         carried = s.notes?.length ?? 0;
         // (a note holds as long as the message does: that the work of an earlier one was discarded)
         stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), [...notes, asked].join('\n\n'));
+        // … also at one that is not done because it only reads in this turn: it goes on without it, a few times at most
+        for (let i = 0; i < READS_TOLD && stop === 'end_turn' && !ctl.signal.aborted; i++) {
+          const no = live.refused as LiveTurn['refused'];
+          if (!no?.reads || said.text.slice(no.at).trim()) break;
+          live.refused = undefined;
+          said.next();
+          stop = await h.rt.prompt(sid, readsTell(no.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
+        }
       } finally {
         h.rt.readOnly.delete(sid);
       }
@@ -3945,16 +3971,25 @@ export class DesktopService extends EventEmitter {
       // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
       const r = live.refused as LiveTurn['refused'];
       const silent = () => !!r && !said.text.slice(r.at).trim();
-      if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
+      if (silent() && !r!.reads && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
+        said.next();
         stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
+      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error)
+      if (anew && stop === 'end_turn' && !ctl.signal.aborted) {
+        this.forgetTalks(this.talkOf(s));
+        s.agent = { id: agent };
+        t.anew = true;
+        log.step('info', 'the conversation starts anew: the agent is told nothing of what was said until here', [], { stage: 'agent' });
+      }
       // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)
       const written = stop === 'end_turn' && !ctl.signal.aborted ? host.textCall(h) : undefined;
       if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
       if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
-        const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
+        const note = r.reads ? `The agent wanted to do \`${r.what}\` and stopped there: in this turn it only reads. Say what to do next.`
+          : `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
       // (git that does not come back: the comparison does the same once more)

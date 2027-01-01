@@ -3543,7 +3543,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // (the turn at work counts too: its answers so far)
     const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? t.spent?.tokens ?? 0), 0);
     const requests = turnsOf.reduce((a, t) => a + (t.result?.requests ?? t.spent?.requests ?? 0), 0);
-    const ctx = [...turnsOf].reverse().find((t) => t.context)?.context;
+    const ctx = turnsOf.slice(turnsOf.findLastIndex((t) => t.anew) + 1).findLast((t) => t.context)?.context;
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);

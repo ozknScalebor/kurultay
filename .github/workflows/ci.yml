@@ -198,7 +198,9 @@ jobs:
       - run: npm run build
       - name: Install the pinned agent
         run: node scripts/fetch-agents.mjs ${{ matrix.agent }}
-      - run: node scripts/ci-run.mjs agents --file=${{ matrix.agent }}.test
+      # (all files named after it: what is its own way, too – and what holds for both)
+      - run: node scripts/ci-run.mjs agents --file=agents/${{ matrix.agent }}
+      - run: node scripts/ci-run.mjs agents --file=agents/agent-steps
 
   # 5) coverage gate
   coverage:

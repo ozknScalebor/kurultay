@@ -255,6 +255,38 @@ describe('desktop sessions with a bundled agent', () => {
     assert.ok(steps(t.log).some((l) => l.k === 'fail'));
   });
 
+  it('an agent that connects its tools in the background has Kurultay\'s before the first message, also in a conversation that is resumed – and one that never gets them is not waited for', async () => {
+    const late = process.env.TEST_AGENT_MCP_LATE;
+    const tools = () => ((kit.turns.at(-1)!.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name).filter((n) => n.startsWith('kurultay'));
+    const open = async (text: string) => ((await svc.call('sessions.start', { project: kit.project({ 'a.txt': 'a\n' }, { git: false }), text, agent: 'qwen' })) as { id: string }).id;
+    kit.script = () => say('Hello.');
+    try {
+      process.env.TEST_AGENT_MCP_LATE = '600';
+      const id = await open('Hello');
+      await ended(id);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      // (another conversation in the same process has a server of its own)
+      await svc.call('sessions.send', { id, text: '/clear' });
+      await ended(id, 2);
+      await svc.call('sessions.send', { id, text: 'Hello again' });
+      await ended(id, 3);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      await svc.dispose();
+      svc = kit.service();
+      await svc.call('sessions.send', { id, text: 'And now?' });
+      await ended(id, 4);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      process.env.TEST_AGENT_MCP_LATE = '60000';
+      const t0 = Date.now();
+      await ended(await open('Hello'));
+      assert.ok(Date.now() - t0 < 15_000, `${Date.now() - t0} ms`);
+      assert.deepEqual(tools(), []);
+    } finally {
+      if (late === undefined) delete process.env.TEST_AGENT_MCP_LATE;
+      else process.env.TEST_AGENT_MCP_LATE = late;
+    }
+  });
+
   it('a message written while the agent works is the next turn; after a stop nothing is left waiting', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     let release = () => {};

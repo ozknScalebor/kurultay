@@ -26,6 +26,9 @@ const quote = (s: string, max = 160) => {
 /** told to an agent that ended its turn at a step the person rejected, without a word about it */
 export const refusedTell = (what: string, beside: string[] = []): string => `[Kurultay] I rejected \`${what}\` and you stopped there. Do not try it again. In one or two sentences, in the language of my earlier messages, tell me what you could not do because of it and what I can do instead.${endedWithIt(beside)}`;
 
+/** … and to one that ended a turn in which it only reads at something else it wanted to do: nobody was asked about it */
+export const readsTell = (what: string, beside: string[] = []): string => `[Kurultay] \`${what}\` was not done: in this turn you only read – nothing is changed, and no command is run that does more than look. Do not try it again. Go on with my message without it and answer it, from what you read.${endedWithIt(beside)}`;
+
 /** with a message a button wrote (in English): the agent goes on in the language of the conversation, not of the button */
 export const SAME_LANGUAGE = '[Kurultay] The message below was written by a button of the app: answer in the language of my earlier messages, not in the language of the button.';
 

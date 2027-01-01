@@ -23,6 +23,11 @@ describe('the answer of an agent turn', () => {
     assert.equal(a.text, 'Önce koda bakayım.\n\nİlgili sınıf bu.\nBitti.');
     a.add({ type: 'shortened' });
     assert.equal(a.add(text('Devam ediyorum.')), '\n\nDevam ediyorum.', 'it goes on in a shortened conversation: a message of its own');
+    a.next();
+    assert.equal(a.add(text('Tamam.')), '\n\nTamam.', 'what it says to another message of Kurultay, too');
+    const b = new AnswerText();
+    b.next();
+    assert.equal(b.add(text('Merhaba.')), 'Merhaba.');
   });
 });
 

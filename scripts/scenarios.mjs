@@ -581,6 +581,29 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
 }
 
 /**
+ * Manual: the person hands the work on in the Git tab beside the conversation – every changed file committed, on the
+ * branch Kurultay has ready for it, then Create merge request. With no change there is nothing to hand on: Finish.
+ */
+async function handOn(svc, key, session, message) {
+  const who = { project: session.project, session: session.id, issue: key };
+  const git = (...a) => execFileSync('git', a, { cwd: session.project, stdio: 'ignore' });
+  git('config', 'user.name', 'Dev');
+  git('config', 'user.email', 'dev@example.com');
+  const press = async (method, p = {}) => {
+    const r = await svc.call(method, { ...who, ...p });
+    const out = r.ask ? await svc.call(method, { ...who, ...p, name: r.ask.name }) : r;
+    if (!out.ok) throw new Error(out.error ?? JSON.stringify(out).slice(0, 300));
+  };
+  const files = (await svc.call('git.status', who)).files.map((f) => f.path);
+  if (files.length) {
+    await svc.call('git.stage', { ...who, paths: files });
+    await press('git.commit', { message });
+    await press('git.request');
+  }
+  await svc.call('jira.finish', { key });
+}
+
+/**
  * A Jira issue worked on as the app does it, unattended: a bare repository made from the project (file://),
  * a Jira and GitLab stand-in with the issue, the app's Run (with the place of the work, as its window says it), and the
  * branch, merge request and comments that come of it. The run is recorded as a turn, so the audit's checks apply.
@@ -638,7 +661,7 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
         void svc.call('goals.add', { key, text: j.noteAfterSec[1] }).catch((e) => rec.events.push({ at: Date.now() - t0, what: `the note could not be added: ${e.message}` }));
       }, j.noteAfterSec[0] * 1000) : undefined;
       // Manual: the person in the conversation – they answer what the agent asks (its first answer), write the
-      // scenario's messages one after another, then press Create merge request
+      // scenario's messages one after another, then hand it on: Commit, Create merge request
       if (j.mode === 'manual') void (async () => {
         const said = [...(j.messages ?? [])];
         for (;;) {
@@ -655,8 +678,8 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
               rec.events.push({ at: Date.now() - t0, what: `the person writes: ${next}` });
               await svc.call('sessions.send', { id: s.id, text: next });
             } else {
-              rec.events.push({ at: Date.now() - t0, what: 'Create merge request' });
-              await svc.call('jira.finish', { key }).catch((e) => rec.events.push({ at: Date.now() - t0, what: `Create merge request failed: ${e.message}` }));
+              rec.events.push({ at: Date.now() - t0, what: 'Commit, Create merge request' });
+              await handOn(svc, key, s, `feat: ${issue.summary}`).catch((e) => rec.events.push({ at: Date.now() - t0, what: `Create merge request failed: ${e.message}` }));
               return;
             }
           }
@@ -889,11 +912,11 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
         if (state === 'running' || state === 'yours') ran.add(j.key);
         const s = v?.session ? await svc.call('sessions.get', { id: v.session }).catch(() => undefined) : undefined;
         if (await answer(s)) continue;
-        // Manual: the agent's turn ended – Create merge request
+        // Manual: the agent's turn ended – Commit, Create merge request
         if (j.mode === 'manual' && v?.manual && s && !s.running && s.turns.length && !finished.has(j.key)) {
           finished.add(j.key);
-          say(`${j.key}: Create merge request`);
-          await svc.call('jira.finish', { key: j.key }).catch((e) => say(`${j.key}: Create merge request failed: ${e.message}`));
+          say(`${j.key}: Commit, Create merge request`);
+          await handOn(svc, j.key, s, `feat: ${j.summary}`).catch((e) => say(`${j.key}: Create merge request failed: ${e.message}`));
           continue;
         }
         // its end: a merge request, nothing to change, failed – or it ran and is no longer at work (stopped)

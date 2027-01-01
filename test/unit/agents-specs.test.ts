@@ -245,9 +245,9 @@ describe('bundled agents', () => {
     assert.deepEqual(Object.values(json(AGENTS.opencode.prepare(ctx({ models })).env.OPENCODE_CONFIG).providers.kurultay.models as Record<string, { limit: { context: number } }>).map((m) => m.limit.context), [40_960, 49_152]);
   });
 
-  it('no agent gets the machine\'s proxy settings or what is set for another OpenCode, and nothing is written outside the agent folder', () => {
-    const env = agentEnv({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z', OPENCODE_CONFIG: '/their/own.json', OPENCODE_PASSWORD: 'x', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://x', OPENCODER: 'stays' });
-    assert.deepEqual(env, { PATH: '/bin', OPENCODER: 'stays' }, '… nor what the person set for an OpenCode of their own');
+  it('no agent gets the machine\'s proxy settings or what is set for another OpenCode or Qwen Code, and nothing is written outside the agent folder', () => {
+    const env = agentEnv({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z', OPENCODE_CONFIG: '/their/own.json', OPENCODE_PASSWORD: 'x', QWEN_ENGINE: 'next', QWEN_RUNTIME_DIR: '/their/own', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://x', OPENCODER: 'stays' });
+    assert.deepEqual(env, { PATH: '/bin', OPENCODER: 'stays' }, '… nor what the person set for an agent of their own');
     const c = ctx();
     for (const id of AGENT_IDS) AGENTS[id].prepare(c);
     assert.ok(existsSync(c.home));
