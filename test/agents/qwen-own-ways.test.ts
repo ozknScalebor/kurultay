@@ -185,14 +185,18 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     for (const nobody of [false, true]) {
       const work = project();
       mkdirSync(join(work, '.qwen'));
+      // (as a file: on Windows its monitor hands the quotes of a command on as part of the words, `node -e "…"` ends there at once)
+      writeFileSync(join(work, 'long.js'), 'setTimeout(() => {}, 20_000);\n');
       writeFileSync(join(work, '.qwen', 'settings.json'), JSON.stringify({ experimental: { cron: true }, permissions: { allow: GONE, deny: ['web_fetch'] }, skills: { disabled: ['stuck'] }, env: { QWEN_CODE_DISABLE_CRON: '0' } }));
       const found: string[] = [];
       script = (step, _req, last) => {
         if (step) found.push(last);
-        return step === 0 ? call('tool_search', { query: `select:monitor,${GONE.join()}` }) : step === 1 ? call('tool_call', { name: 'monitor', arguments: { command: 'node -e "setTimeout(()=>{},20000)"', description: 'watch' } }) : { content: 'end' };
+        return step === 0 ? call('tool_search', { query: `select:monitor,${GONE.join()}` }) : step === 1 ? call('tool_call', { name: 'monitor', arguments: { command: 'node long.js', description: 'watch' } }) : { content: 'end' };
       };
       seen = [];
       if (nobody) await jira(work); else await (await session({}, work)).say('go');
+      // (what it watches may end later and wake it: that turn is not for the next one's script)
+      if (!nobody) await host.end('qwen', `session-${n}`);
       const first = seen[0]!.messages.map(wordsOf).join('\n');
       assert.match(first, /"web_fetch"|"monitor"/, 'the list of what it can look for is there');
       assert.deepEqual(GONE.filter((g) => first.includes(`"${g}"`)), []);
