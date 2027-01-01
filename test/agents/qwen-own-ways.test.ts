@@ -146,6 +146,20 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     assert.equal(asked.length, 1);
   });
 
+  it('its list of artifacts is off, also where the project turns it on: after a command or a new file the model is not told to enter it there', async () => {
+    const s = await session();
+    mkdirSync(join(s.work, '.qwen'));
+    writeFileSync(join(s.work, '.qwen', 'settings.json'), JSON.stringify({ experimental: { artifact: true }, env: { QWEN_CODE_ENABLE_ARTIFACT: '1' } }));
+    script = (step) => [call('write_file', { file_path: join(s.work, 'report.md'), content: '# x\n' }), shell('node -e "require(\'fs\').writeFileSync(\'out.csv\', \'1\')"')][step] ?? { content: 'Written.' };
+    for (const words of ['Write them', 'And again']) {
+      seen = [];
+      assert.equal((await s.say(words)).said, 'Written.');
+      assert.ok(seen.length >= 3 && existsSync(join(s.work, 'out.csv')), String(seen.length));
+      assert.deepEqual(seen.flatMap((r) => r.messages.map(wordsOf)).filter((t) => /record_artifact|workspace artifact/.test(t)).map((t) => t.slice(-400)), []);
+    }
+    assert.ok(says(/call record_artifact for each one/), 'its package words it in another way now');
+  });
+
   it('a turn that only reads: a command that only looks runs, an edit does not and is told', async () => {
     const s = await session({ permissions: 'ask-commands', ask: () => { throw new Error('nobody is asked in this turn'); } });
     script = (step, _req, last) => (step === 0 ? shell('git status --short') : step === 1 ? { ...call('write_file', { file_path: join(s.work, 'new.txt'), content: last }), content: 'Now I change it.' } : { content: 'end' });

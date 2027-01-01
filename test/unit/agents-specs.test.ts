@@ -173,6 +173,7 @@ describe('bundled agents', () => {
     assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: programs }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);
+    assert.equal(s.experimental.artifact, false, 'no list of artifacts: a step of the work for each file');
     const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{ deny: [...programs, 'enter_plan_mode'] }, false, false, 1], 'never ask: no plan that waits for the person');
     assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);

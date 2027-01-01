@@ -122,6 +122,7 @@ export const WHY = {
   side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
   terminal: 'On Windows the agent runs its commands without a terminal of its own: with one, it ended other programs now and then once a command was done.',
   turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
+  artifacts: 'Kurultay shows what a turn changed itself: the agent would enter every file it writes in a list nobody sees, a step of the work for each.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
@@ -320,6 +321,7 @@ export const qwen: AgentSpec = {
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
     ...['agents.defaultBackground', 'disableAllHooks', 'experimental.mcpEvents'].map((key) => ({ key, why: WHY.turn })),
+    { key: 'experimental.artifact', why: WHY.artifacts },
     ...(process.platform === 'win32' ? [{ key: 'tools.shell.enableInteractiveShell', why: WHY.terminal }] : []),
   ],
   prepare(ctx) {
@@ -366,6 +368,9 @@ export const qwen: AgentSpec = {
       // a sub-agent's work belongs to the turn that started it: by default it ran in the background, and the turn ended
       // before it – the work looked done, and what the sub-agent found or asked came when nobody waited for it
       agents: { defaultBackground: false },
+      // no list of "artifacts" (nobody sees it here): after every command it told the model to enter the files it wrote
+      // in that list, one call for each – steps of the work, and words in each request, for nothing
+      experimental: { artifact: false },
       disableAllHooks: false,
     };
     const defaults = {
@@ -406,6 +411,8 @@ export const qwen: AgentSpec = {
       // five minutes after a turn it put the conversation away and forgot which files it had read: the next edit was
       // refused until it had read the file again
       QWEN_ACP_HIBERNATE_IDLE_MS: '0',
+      // (said here, too: the project's own settings could turn it on again, see `experimental` above)
+      QWEN_CODE_DISABLE_ARTIFACT: '1',
       // after it shortened a conversation it puts the last files it read into it again, up to five of 5,000 tokens each,
       // whatever the window: in one up to 40K the conversation was no shorter than before, and the work ended there
       ...(autoOf(ctx).context <= 66_000 ? { QWEN_COMPACT_MAX_RECENT_FILES: '0' } : {}),
