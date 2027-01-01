@@ -1,0 +1,55 @@
+{
+  "id": "SA1-sub-agent-permission",
+  "group": "subagents",
+  "title": "A sub-agent runs a command: the person is asked for it, its step is shown, its result comes back",
+  "agent": "qwen",
+  "expect": {
+    "askedAbout": [
+      "echo alt-ajan-calisti"
+    ],
+    "log": [
+      "echo alt-ajan-calisti"
+    ],
+    "changes": {
+      "include": [
+        "alt-ajan\\.txt"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2027-01-01T22:52:59.177Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-01T22-52-59-1",
+      "text": "Bu işi kendin yapma: genel amaçlı bir alt ajan başlat, alt ajan kabukta tam olarak `echo alt-ajan-calisti > alt-ajan.txt` komutunu çalıştırsın. Alt ajan bitince sonucunu bir cümleyle söyle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "alt-ajan.txt",
+            "added": 1,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/java-siparis-f5cfe6f053/sessions/desktop-2027-01-01T22-52-59-88e2ba-2027-01-01T22-52-59-1/changes.diff",
+        "tokens": 64416,
+        "requests": 5
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 42.01
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 34010,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: Shell: echo alt-ajan-calisti > alt-ajan.txt [in /home/runner/work/_temp/run-work/java-siparis/java-siparis] (alt-ajan.txt dosyasına tek satır yazma)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "seconds": 42.015
+}

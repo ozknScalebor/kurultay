@@ -1,0 +1,9 @@
+Değişiklik, `Urun` sınıfına yüzde bazlı indirimli birim fiyatı hesaplayan yeni bir public metot (`indirimliFiyat`) ekliyor; başka dosyaya dokunmuyor ve metodun henüz bir çağıranı yok.
+
+İki bulgu kaydettim: ana olanı, `int` bölme nedeniyle metodun 1–99 arasındaki tüm indirim yüzdelerinde tam fiyat döndürmesi; ikincisi, javadoc'un söz verdiği 0–100 aralığının doğrulanmaması (proje içindeki `Kalem` aynı aralığı kontrol ediyor).
+
+Kontrol edemediklerim: bu ortamda projeyi derlemedim veya testleri çalıştırmadım. Ayrıca bu MR'nin kapsamı dışında olduğu için satır yorumu yapmadım ama fark ettiğim bir şeyi not düşeyim: `Kalem.tutar()` (src/siparis/Kalem.java:26) aynı `1 - indirimYuzde / 100` integer division kalıbını içeriyor; sınır `Kalem` constructor'ında 0–100 olarak doğrulandığı için şu an tetiklenmiyor, ancak aynı hata orada da yatıyor.
+
+Projede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)
+- src/siparis/Urun.java:20 [blocker] `yuzde` bir `int` olduğu için `yuzde / 100` integer division olur ve 1–99 arasındaki her değer için bölüm 0 çıkar: `indirimliFiyat(50)` yarı fiyat yerine tam `birimFiyat` döndürür; yalnızca `yuzde = 100`'de fiyat 0 olur. Yani metot var olduğu ana iş için (ara yüzde indirimi) yanlış sonuç verir. Böleni `100.0` yaparak double division'a geçin; böyle bir değeri yakalayacak bir test de yok (ör. `yuzde = 50` için yarı fiyat bekleyen bir test bu hatayı görürdü).
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 aralığını söz veriyor ama `yuzde` bu aralıkta doğrulanmıyor: division hatası düzeltildikten sonra bile `yuzde` 100'den büyükse (negatifse de) negatif fiyat döner. Proje konvansiyonu bu kontrolü zaten yapıyor — `Kalem` constructor'ı aynı aralığı `IllegalArgumentException` ile reddediyor; aynı kontrolü buraya da ekleyin.

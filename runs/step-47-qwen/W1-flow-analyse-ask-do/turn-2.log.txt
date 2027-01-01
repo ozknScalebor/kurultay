@@ -1,0 +1,195 @@
+## Work – 6 steps (1:03) [done]
+0:04 READ reading src/humanize/time.py
+    Showing lines 95-284 of 702 total lines.
+    
+    ---
+    
+        value: dt.timedelta | float,
+        months: bool = True,
+        minimum_unit: str = "seconds",
+    ) -> str:
+        """Return a natural representation of a timedelta or number of seconds.
+    
+        This is similar to `naturaltime`, but does not add tense to the result.
+    
+        The timedelta will be rounded to the nearest unit that makes sense.
+    
+        Args:
+            value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+            months (bool): If `True`, then a number of months (based on 30.5 days) will be
+                used for fuzziness between years.
+            minimum_unit (str): The lowest unit that can be used.
+    
+        Returns:
+            str (str or `value`): A natural representation of the amount of time
+                elapsed unless `value` is not datetime.timedelta or cannot be
+                converted to int (cannot be float due to 'inf' or 'nan').
+                In that case, a `value` is returned unchanged.
+    
+        Raises:
+            OverflowError: If `value` is too large to convert to datetime.timedelta.
+    
+        Examples:
+            Compare two timestamps in a custom local timezone::
+    
+            ```pycon
+            >>> import datetime as dt
+            >>> from dateutil.tz import gettz
+    
+            >>> berlin = gettz("Europe/Berlin")
+            >>> now = dt.datetime.now(tz=berlin)
+            >>> later = now + dt.timedelta(minutes=30)
+    
+            >>> naturaldelta(later - now)
+            '30 minutes'
+    
+            ```
+    
+        """
+        import datetime as dt
+    
+        tmp = Unit[minimum_unit.upper()]
+        if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+            msg = f"Minimum unit '{minimum_unit}' not supported"
+            raise ValueError(msg)
+        min_unit = tmp
+    
+        if isinstance(value, dt.timedelta):
+            delta = value
+        else:
+            try:
+                int(value)  # Explicitly don't support string such as "NaN" or "inf"
+                value = float(value)
+0:04 READ reading src/humanize/time.py
+    Showing lines 477-596 of 702 total lines.
+    
+    ---
+    
+        value: dt.timedelta | float | None,
+        minimum_unit: str = "seconds",
+        suppress: Iterable[str] = (),
+        format: str = "%0.2f",
+    ) -> str:
+        """Return a precise representation of a timedelta or number of seconds.
+    
+        ```pycon
+        >>> import datetime as dt
+        >>> from humanize.time import precisedelta
+    
+        >>> delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+        >>> precisedelta(delta)
+        '2 days, 1 hour and 33.12 seconds'
+    
+        ```
+    
+        A custom `format` can be specified to control how the fractional part
+        is represented:
+    
+        ```pycon
+        >>> precisedelta(delta, format="%0.4f")
+        '2 days, 1 hour and 33.1230 seconds'
+    
+        ```
+    
+        Instead, the `minimum_unit` can be changed to have a better resolution;
+        the function will still readjust the unit to use the greatest of the
+        units that does not lose precision.
+    
+        For example setting microseconds but still representing the date with milliseconds:
+    
+        ```pycon
+        >>> precisedelta(delta, minimum_unit="microseconds")
+        '2 days, 1 hour, 33 seconds and 123 milliseconds'
+    
+        ```
+    
+        If desired, some units can be suppressed: you will not see them represented and the
+        time of the other units will be adjusted to keep representing the same timedelta:
+    
+        ```pycon
+        >>> precisedelta(delta, suppress=['days'])
+        '49 hours and 33.12 seconds'
+    
+        ```
+    
+        Note that microseconds precision is lost if the seconds and all
+        the units below are suppressed:
+    
+        ```pycon
+        >>> delta = dt.timedelta(seconds=90, microseconds=100)
+        >>> precisedelta(delta, suppress=['seconds', 'milliseconds', 'microseconds'])
+        '1.50 minutes'
+    
+        ```
+0:35 WAIT still working
+0:45 RUN running `python3 - <<'PY'
+import sys, types
+sys.path.insert(0, "src")
+m = types.ModuleType("humanize._version"); m.__version__ = "0.0.0"
+sys.modules["humanize._version"] = m
+import humanize
+import datetime as dt
+
+delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+print("== delta:", delta)
+print("naturaldelta :", humanize.naturaldelta(delta))
+print("precisedelta :", humanize.precisede…
+    Directory: /home/runner/work/_temp/run-work/humanize/humanize
+    Output (stdout and stderr combined): == delta: 2 days, 1:00:33.123000
+    naturaldelta : 2 days
+    precisedelta : 2 days, 1 hour and 33.12 seconds
+    
+    == 3633 saniye
+    naturaldelta : an hour
+    precisedelta : 1 hour and 33 seconds
+    
+    == parametreler
+    naturaldelta(minimum_unit='milliseconds'): 4 milliseconds
+    precisedelta(suppress=['days'])          : 49 hours and 33.12 seconds
+    precisedelta(format='%0.4f')             : 2 days, 1 hour and 33.1230 seconds
+    precisedelta(minimum_unit='minutes')     : 0.02 minutes
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2584
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:45 WAIT the agent asks: The agent wants to run: python3 - <<'PY'
+import sys, types
+sys.path.insert(0, "src")
+m = types.ModuleType("humanize._version"); m.__version__ = "0.0.0"
+sys.modules["humanize._version"] = m
+import humanize
+import datetime as dt
+
+delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+print("== delta:", delta)
+print("naturaldelta :", humanize.naturaldelta(delta))
+print("prec…
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: python3 - <<'PY'
+    import sys, types
+    sys.path.insert(0, "src")
+    m = types.ModuleType("humanize._version"); m.__version__ = "0.0.0"
+    sys.modules["humanize._version"] = m
+    import humanize
+    import datetime as dt
+    
+    delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+    print("== delta:", delta)
+    print("naturaldelta :", humanize.naturaldelta(delta))
+    print("precisedelta :", humanize.precisedelta(delta))
+    print()
+    print("== 3633 saniye")
+    print("naturaldelta :", humanize.naturaldelta(3633))
+    print("precisedelta :", humanize.precisedelta(3633))
+    print()
+    print("== parametreler")
+    print("naturaldelta(minimum_unit='milliseconds'):", humanize.naturaldelta(dt.timedelta(milliseconds=4), minimum_unit="milliseconds"))
+    print("precisedelta(suppress=['days'])          :", humanize.precisedelta(delta, suppress=["days"]))
+    print("precisedelta(format='%0.4f')             :", humanize.precisedelta(delta, format="%0.4f"))
+    print("precisedelta(minimum_unit='minutes')     :", humanize.precisedelta(dt.timedelta(seconds=1), minimum_unit="minutes"))
+    PY [in /home/runner/work/_temp/run-work/humanize/humanize] (naturaldelta ve precisedelta çıktılarını yan yana karşılaştır)
