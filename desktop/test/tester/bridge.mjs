@@ -2,6 +2,8 @@
 // tool message per step, the person's words as the whole last message. This is the bridge that lets a REAL agent
 // (OpenCode, Qwen Code, Claude Code) be driven by the same scripts: what the agent asks the model is told to the script in
 // the stand-in's words, and what the script answers is told to the agent with the agent's own tools.
+// (Windows: the programs of the computer told as on Linux)
+import './win-proc.mjs';
 import { ChildProcess } from 'node:child_process';
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 
@@ -105,6 +107,16 @@ ChildProcess.prototype.spawn = function spawn(o) {
 /** … =model: it asked the model, and says nothing of the answer */
 const deafAtModel = (cwd) => programsIn(cwd).some((pid) => { try { return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes('TEST_AGENT_DEAF=model'); } catch { return false; } });
 const signal = (cwd, sig) => programsIn(cwd).map((pid) => { try { process.kill(pid, sig); } catch { /* (ended meanwhile) */ } return pid; });
+
+/** the agent in this folder hears nothing any more: its programs are stopped. They, and what they had started, are told to the test (globalThis.__bridge.deaf): these have to be gone in the end */
+function deafen(cwd) {
+  const pids = signal(cwd, 'SIGSTOP');
+  const parents = new Map(readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((d) => { try { const st = readFileSync(`/proc/${d}/stat`, 'utf8'); return [Number(d), Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1])]; } catch { return [0, 0]; } }));
+  const under = (p) => { for (let i = 0; p && i < 40; i++) { p = parents.get(p); if (pids.includes(p)) return true; } return false; };
+  const all = [...pids, ...[...parents.keys()].filter((p) => !pids.includes(p) && under(p))];
+  if (globalThis.__bridge && pids.length) (globalThis.__bridge.deaf ??= []).push({ cwd, pids: all });
+  globalThis.__bridge?.log?.push({ t: Date.now(), deaf: all });
+}
 
 /** the name the stand-in has for a tool of the agent (the scripts look which tools came, and which were called) */
 const standInName = (name) => name.replace(/^mcp__(.+?)__/, '$1_').replace(/^(bash|shell|run_shell_command)$/i, 'run_command').replace(/^(write|write_file)$/i, 'write_file').replace(/^(read|read_file)$/i, 'read_file').replace(/^todo_?write$/i, 'todo').replace(/^(exit_plan_mode|ExitPlanMode)$/, 'exit_plan_mode').replace(/^(AskUserQuestion|question)$/, 'ask_user_question');
@@ -345,13 +357,20 @@ export function bridged(model) {
       const was = messages.at(-1)?.role === 'tool' ? r.messages.findLast((m) => m.role === 'assistant')?.tool_calls?.at(-1)?.function.arguments ?? '' : '';
       const cwd = cwdOf(all);
       if (/kurultay-hangs/.test(was)) { signal(cwd, 'SIGSTOP'); return { content: '' }; }
+      // (the search of a review, which has no commands: it hears nothing from here on)
+      if (/"pattern":\s*"build in"/.test(was)) { deafen(cwd); return { content: '' }; }
       if (process.platform === 'linux' && cwd && deafAtModel(cwd)) signal(cwd, 'SIGSTOP');
       const reply = script?.({ ...r, messages: messages.map(({ next, file, ...m }) => (void next, void file, m)), tools: standInTools(fns) });
+      // (… when the script lets it go)
+      if (reply?.toolCall?.name === 'crash' && reply.after) {
+        void Promise.resolve(reply.after).then(() => globalThis.__bridge?.log?.push({ t: Date.now(), crash: signal(cwd, 'SIGKILL') }));
+        return { content: '', after: reply.after };
+      }
       if (reply?.toolCall?.name === 'crash') {
         globalThis.__bridge?.log?.push({ t: Date.now(), crash: signal(cwd, 'SIGKILL') });
         return { content: '' };
       }
-      if (reply?.toolCall?.name === 'deaf') setTimeout(() => globalThis.__bridge?.log?.push({ t: Date.now(), deaf: signal(cwd, 'SIGSTOP') }), 1500).unref?.();
+      if (reply?.toolCall?.name === 'deaf' && fns.some((f) => /^(bash|run_shell_command|shell)$/i.test(f.name))) setTimeout(() => deafen(cwd), 1500).unref?.();
       globalThis.__bridge?.log?.push({ t: Date.now(), agent: agentOf(r), model: r.model, ...(globalThis.process?.env.REAL_AGENT_TAIL ? { raw: r.messages.slice(-4).map((m) => [m.role, textOf(m.content).slice(-500), ...(m.tool_calls ?? []).map((c) => `${c.id} ${c.function.name} ${c.function.arguments.slice(0, 200)}`)]) } : {}), user: String(messages.findLast((m) => m.role === 'user')?.content ?? '').slice(0, 300), last: messages.at(-1)?.role === 'tool' ? String(messages.at(-1).content).slice(0, 400) : undefined, reply: JSON.stringify(reply ?? null, (k, v) => (v instanceof Promise ? '…' : v)).slice(0, 300) });
       if (reply?.toolCall?.name === 'exit_plan_mode') {
         const next = planned(reply, r, fns, all);

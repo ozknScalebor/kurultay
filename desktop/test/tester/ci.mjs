@@ -33,8 +33,12 @@ if (kind === 'core') {
 } else if (kind === 'window' || kind === 'files') {
   code = await run(['--import', url('real-agent-hooks.mjs'), ...reporters, ...(what ? [`--test-name-pattern=${what}`] : []), `test/${kind === 'window' ? 'ui' : 'files'}.test.mjs`], join(root, 'desktop'));
 } else if (kind === 'cells') {
-  const [area, host = 'gitlab'] = what.split(':');
-  code = await run([join(here, 'cells.mjs'), `--area=${area}`, `--agent=${agent}`, `--host=${host}`, `--out=${out}`, `--part=${part}`, ...(only ? [`--only=${only}`] : [])], root, { KURULTAY_CLAUDE_PATH: env.REAL_CLAUDE_PATH });
+  // (several, one after another: area:host+area:host)
+  code = 0;
+  for (const w of what.split('+')) {
+    const [area, host = 'gitlab'] = w.split(':');
+    code = (await run([join(here, 'cells.mjs'), `--area=${area}`, `--agent=${agent}`, `--host=${host}`, `--out=${out}`, `--part=${part}`, ...(only ? [`--only=${only}`] : [])], root, { KURULTAY_CLAUDE_PATH: env.REAL_CLAUDE_PATH })) || code;
+  }
 }
 const rows = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const results = kind === 'cells' ? rows(join(out, 'cells.jsonl')).map((c) => ({ file: `cells-${c.area}`, name: `${c.host} · ${c.cell}`, ok: c.ok, ms: c.ms, checks: c.checks.length, ...(c.ok ? {} : { why: [...c.checks.filter((x) => !x.ok).map((x) => `${x.name}: ${x.saw}`), c.error].filter(Boolean).join('\n').slice(0, 2500), told: c.told }) })) : rows(report);

@@ -1,6 +1,9 @@
 {
-  "max": 7,
+  "max": 14,
   "runs": [
-    { "kind": "cells", "agents": ["qwen"], "os": ["windows"], "what": ["jira:gitlab"], "only": "model auto" }
+    { "kind": "cells", "os": ["windows"], "what": [
+      "agents:gitlab", "states:gitlab", "files:gitlab+files:azure+shell:gitlab", "settings:gitlab+skills:gitlab+skills:azure",
+      "fix:gitlab+fix:azure", "git:gitlab+git:azure+git:plain", "local:gitlab"] },
+    { "kind": "cells", "os": ["windows"], "parts": 2, "what": ["jira2:gitlab", "jira2:azure+jira2:plain", "review:gitlab+review:azure", "session:gitlab"] }
   ]
 }

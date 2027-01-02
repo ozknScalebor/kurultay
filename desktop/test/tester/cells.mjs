@@ -33,7 +33,7 @@ for (const [i, c] of list.entries()) {
     return ok;
   };
   try {
-    kit = c.own ? await open(typeof c.own === 'object' ? c.own : {}) : (shared ??= await open());
+    kit = c.own ? await open(typeof c.own === 'function' ? await c.own() : typeof c.own === 'object' ? c.own : {}) : (shared ??= await open());
     kit.errors.length = 0;
     await c.run(kit, check);
     await check('no error of the window', () => !kit.errors.length || kit.errors.join(' | ').slice(0, 600));

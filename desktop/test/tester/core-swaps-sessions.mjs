@@ -1,0 +1,230 @@
+// The places of the tests of sessions, Stop, pictures and Settings › Agents that are about the stand-in itself, in the words
+// of the real agent (see core-swaps.mjs) – and the states a test brings the stand-in into with a variable (TEST_AGENT_…,
+// KURULTAY_TEST_AGENT), brought about in the real agent's own process: it is stopped where it is to hear nothing any more,
+// ended where it is to die in its start.
+import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { programsIn, realAgentRequest } from './bridge.mjs';
+
+const NAMES = { opencode: 'OpenCode', qwen: 'Qwen Code', claude: 'Claude Code' };
+const name = (agent) => NAMES[agent];
+/** the agent's name in a line of a list of them */
+const ONE = '(?:OpenCode|Qwen Code|Claude Code)';
+/** the tool each writes a file with */
+const WRITE = { opencode: 'write', qwen: 'write_file', claude: 'Write' };
+/** … and the one it reads with */
+const READ = { opencode: 'read', qwen: 'read_file', claude: 'Read' };
+
+// ---- the agents' processes in this test file (only where a swap below needs them)
+const MINE = /(desktop-stop|desktop-stop-held|desktop-agent-stuck|desktop-sessions|desktop-sight)\.test\.js$/;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** the agents' programs Kurultay started here, the newest last */
+const agents = [];
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+const S = globalThis.__sessions = {
+  agents,
+  isAgent: realAgentRequest,
+  /** nothing runs in this agent's programs any more (what they started goes on) */
+  stop: (a) => {
+    a.stopped = true;
+    for (const pid of new Set([a.p.pid, ...programsIn(a.cwd)])) try { process.kill(pid, 'SIGSTOP'); } catch { /* (ended meanwhile) */ }
+  },
+  /** … the newest one in this folder */
+  stopIn: (root) => S.stop(agents.findLast((a) => real(a.cwd) === real(root))),
+  /** waits until the newest agent is where TEST_AGENT_DEAF wants it */
+  deaf: async (ms = 90_000) => {
+    for (const end = Date.now() + ms; ; await wait(25)) {
+      const a = agents.find((x) => x.stopped && !x.seen);
+      if (a) { a.seen = true; break; }
+      if (Date.now() > end) throw new Error(`the agent was not stopped in ${ms} ms (${JSON.stringify(agents.map((x) => x.heard))})`);
+    }
+    await wait(300);
+  },
+  /** a model was asked: the one that is to hear nothing of the answer is stopped now */
+  asked: () => { for (const a of agents) if (a.atModel && !a.stopped) S.stop(a); },
+  /** the running command with these words, by its process id */
+  command: (root, words) => {
+    for (const d of readdirSync('/proc')) {
+      if (!/^\d+$/.test(d)) continue;
+      try {
+        if (readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ') === words && real(readlinkSync(`/proc/${d}/cwd`)) === real(root)) return Number(d);
+      } catch { /* (ended meanwhile) */ }
+    }
+    return 0;
+  },
+  /** from now on: an agent that began this kind of step says nothing more */
+  silentAt: undefined,
+  /** a Claude Code that says its version and cannot do more */
+  broken: (says) => {
+    const file = join(mkdtempSync(join(tmpdir(), 'k-sessions-claude-')), 'claude.js');
+    writeFileSync(file, `if (process.argv.includes('--version')) console.log('2.1.358 (Claude Code)'); else { console.error(${JSON.stringify(says)}); process.exitCode = 1; }`);
+    return file;
+  },
+  /** all an agent keeps in its folder, as text */
+  kept: (home) => {
+    const all = [];
+    const go = (d) => { for (const e of existsSync(d) ? readdirSync(d, { withFileTypes: true }) : []) { const at = join(d, e.name); if (e.isDirectory()) go(at); else if (e.isFile()) try { all.push(readFileSync(at, 'latin1')); } catch { /* (gone meanwhile) */ } } };
+    go(home);
+    return all.join('\n');
+  },
+};
+
+function watch(p, o) {
+  const a = { p, cwd: String(o?.cwd ?? process.cwd()), heard: [], dies: !!process.env.KURULTAY_TEST_AGENT && !existsSync(process.env.KURULTAY_TEST_AGENT), late: Number(process.env.TEST_AGENT_MCP_LATE ?? 0) };
+  agents.push(a);
+  const log = process.env.REAL_AGENT_ACP && join(process.env.TESTER_OUT, 'acp.jsonl');
+  const write = p.stdin.write.bind(p.stdin);
+  p.stdin.write = (data, ...rest) => {
+    let m;
+    try { m = JSON.parse(String(data)); } catch { return write(data, ...rest); }
+    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), to: String(data).slice(0, 1500) })}\n`);
+    if (m.method) a.heard.push(m.method);
+    if (a.dies) { p.kill('SIGKILL'); return true; }
+    const deaf = process.env.TEST_AGENT_DEAF;
+    if (m.method && deaf === m.method) S.stop(a);
+    if (deaf === 'model' && m.method === 'session/prompt') a.atModel = true;
+    // (Kurultay's tools are there later)
+    if (a.late && m.params?.mcpServers?.length) {
+      for (const s of m.params.mcpServers) if (s.name === 'kurultay') s.args = ['-e', `setTimeout(() => import(${JSON.stringify(pathToFileURL(s.args[0]).href)}), ${a.late})`];
+      return write(`${JSON.stringify(m)}\n`, ...rest);
+    }
+    const done = write(data, ...rest);
+    // (an edit that was asked about and allowed: it is under way)
+    if (S.silentAt && m.id !== undefined && a.askedAt === m.id) quiet(a);
+    return done;
+  };
+  const on = p.stdout.on.bind(p.stdout);
+  let rest = '';
+  p.stdout.on = (ev, f) => on(ev, ev !== 'data' ? f : (d) => {
+    if (a.silent) return;
+    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), from: String(d).slice(0, 3000) })}\n`);
+    if (!S.silentAt) return f(d);
+    const lines = (rest + d).split('\n');
+    rest = lines.pop();
+    for (const l of lines) {
+      if (a.silent) return;
+      f(`${l}\n`);
+      const r = `${l}`.includes('"kind":"edit"') || a.editing && l.includes(a.editing) ? (() => { try { return JSON.parse(l); } catch { return undefined; } })() : undefined;
+      if (!r) continue;
+      const u = r.params?.update ?? r.params?.toolCall;
+      if (u?.toolCallId) a.editing = u.toolCallId;
+      if (r.method === 'session/request_permission') a.askedAt = r.id;
+      else if (u?.status === 'in_progress') quiet(a);
+    }
+  });
+}
+function quiet(a) {
+  a.silent = true;
+  S.stop(a);
+}
+
+if (process.env.REAL_AGENT && MINE.test(process.argv[1] ?? '')) {
+  const cp = createRequire(import.meta.url)('node:child_process');
+  const spawnAsIs = cp.spawn;
+  cp.spawn = function spawn(...args) {
+    const p = spawnAsIs.apply(this, args);
+    if (/\/dist\/src\/agents\/acp\.js/.test(new Error().stack)) watch(p, args[2]);
+    return p;
+  };
+  syncBuiltinESMExports();
+}
+
+// ---- what stands in the tests
+const WORKS = (agent) => `${name(agent)} [\\d.]+ works on it`;
+const ITS_NAME = 'the name of the agent of the run';
+const ITS_START = "a test of the agent's start: the line that says which agent works";
+
+export const swaps = [
+  // ---- the agent's own questions
+  ['app/agent-questions.test.js', "{ label: 'PostgreSQL', description: 'the one the other services use', recommended: true }", (agent) => (agent === 'qwen' ? "{ label: 'PostgreSQL', description: 'the one the other services use', recommended: true }" : "{ label: 'PostgreSQL (Recommended)', description: 'the one the other services use' }"), "only Qwen Code's tool has a mark for the recommended answer: with the others it stands in the answer's own words"],
+
+  // ---- an agent that waits too long for a message
+  ['app/idle-agent.test.js', "alive('opencode',", (agent) => `alive('${agent}',`, 'the agent of the run'],
+  ['app/idle-agent.test.js', 'const IDLE_MS = 1500;', 'const IDLE_MS = 8000;', 'a real agent takes seconds to start: six of them do not end their first turns in the same second'],
+
+  // ---- a turn that is asked, an answer that leaves a question out
+  ['app/sessions.test.js', "{ name: 'ask_user', args: { question: 'Which colour?', questions: [{ question: 'Which colour?', options:", "{ name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', options:", "a real agent asks its questions with the tool it has for them"],
+
+  // ---- "/clear" and its other names (the whole file is about Qwen Code, whichever agent the run is for)
+  ['integration/desktop-agent-anew.test.js', "const kept = (project) => { const d = join(agentHomeFor(project, 'qwen'), 'test-agent', 'sessions'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'utf8')).join('\\n') : ''; };", "const kept = (project) => globalThis.__sessions.kept(agentHomeFor(project, 'qwen'));", 'where Qwen Code keeps its conversations: all of its folder is looked through'],
+
+  // ---- Settings › Agents
+  ['integration/desktop-agent-settings.test.js', "name: 'tracker_review_comment', args:", "name: 'tracker_review_comment', server: 'tracker', args:", 'an agent connects to the servers of the person beside its first request (bridge.mjs waits for the tool)'],
+  ['integration/desktop-agent-settings.test.js', '/tracker_review_comment/', (agent) => (agent === 'opencode' ? '/tracker_review_comment/' : '/review_comment \\(tracker MCP Server\\)/'), "the words for a tool of a server"],
+  ['integration/desktop-agent-settings.test.js', "{ opencode: ['session', 'jira', 'review'], qwen: [], claude: [] }", (agent) => `{ opencode: [], qwen: [], claude: [], ${agent}: ['session', 'jira', 'review'] }`, 'the default agent of the run'],
+  ['integration/desktop-agent-settings.test.js', "assert.equal((await ended(svc, id)).agent?.id, 'opencode');", (agent) => `assert.equal((await ended(svc, id)).agent?.id, '${agent}');`, 'the default agent of the run'],
+  ['integration/desktop-agent-settings.test.js', "{ opencode: ['review'], qwen: ['session', 'jira'], claude: [] }", (agent) => (agent === 'qwen' ? "{ opencode: [], qwen: ['session', 'jira', 'review'], claude: [] }" : `{ opencode: [], claude: [], ${agent}: ['review'], qwen: ['session', 'jira'] }`), 'the default agent of the run'],
+  ['integration/desktop-agent-settings.test.js', "process.env.TEST_AGENT_REFUSE = 'claude native binary not installed';", "const claudeHere = process.env.KURULTAY_CLAUDE_PATH;\n        process.env.KURULTAY_CLAUDE_PATH = globalThis.__sessions.broken('claude native binary not installed');", 'a Claude Code that is there, says its version and cannot open a conversation'],
+  ['integration/desktop-agent-settings.test.js', 'delete process.env.TEST_AGENT_REFUSE;', 'process.env.KURULTAY_CLAUDE_PATH = claudeHere;', 'as above'],
+  ['integration/desktop-agent-settings.test.js', "say('Both ran.')][step];", "say('Both ran.')][Math.min(step, 1)];", 'a real agent gives both results at once: two steps are done when the model is asked again'],
+
+  // ---- a model that answers with nothing
+  ['integration/desktop-agent-silent.test.js', '`no answer came – m1 sent ${sent}. Send the message again, or choose another model.`', "`no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.`", 'a real agent asks an empty model again by itself, and says so'],
+  ['integration/desktop-agent-silent.test.js', "'no answer came – m1 sent an empty answer. Send the message again, or choose another model.'", "'no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.'", 'as above'],
+  ['integration/desktop-agent-silent.test.js', "agent: 'opencode'", (agent) => `agent: '${agent}'`, 'the agent of the run'],
+
+  // ---- a turn whose agent does nothing any more
+  ['integration/desktop-agent-stuck.test.js', 'Test agent \\(OpenCode\\)', name, ITS_NAME],
+  ['integration/desktop-agent-stuck.test.js', '/^The agent exited \\(134\\) during session\\/prompt: FATAL ERROR: .*heap out of memory/', '/^The agent exited \\(SIGKILL\\) during session\\/prompt/', 'the real program is ended as Linux ends one when the memory is full: it has no last words'],
+
+  ['integration/desktop-agent-stuck.test.js', 'const STUCK_MS = 600;', 'const STUCK_MS = 4000;', 'a real agent is silent for a second now and then, while it gets ready for a request'],
+  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'never_start', args: {} } }", "runCmd('node -e \"1\"')", 'a command that is asked about …'],
+  ['integration/desktop-agent-stuck.test.js', "        // the person takes longer than the limit to answer: that is not the agent being stuck\n", "        globalThis.__sessions.stopIn(root);\n", '… and the agent hears nothing of the answer: the step never starts'],
+  ['integration/desktop-agent-stuck.test.js', '\\(dir\\)', '\\(.*node -e .*\\)', 'the title of the step'],
+  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'run_forever', args: {} } }", "runCmd(nodeCmd('setTimeout(() => {}, 300000)'))", 'a real command that does not end'],
+  ['integration/desktop-agent-stuck.test.js', "        const t0 = Date.now();\n        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n", "        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n        await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n        const t0 = Date.now();\n        await svc.call('sessions.reply', { id, answers: ['Allow'] });\n", 'a real agent asks before the command'],
+  ['integration/desktop-agent-stuck.test.js', '\\(mvn test\\)', '\\(.*setTimeout.*\\)', 'the title of the step'],
+  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'edit_forever', args: {} } }", "(globalThis.__sessions.silentAt = true, write('b.txt', 'b\\n'))", 'an edit that began, and nothing is heard of the agent any more'],
+  ['integration/desktop-agent-stuck.test.js', "log ?? {}).includes('edit a.txt')", "log ?? {}).includes('b.txt')", 'the file of the step'],
+  ['integration/desktop-agent-stuck.test.js', '\\(edit a\\.txt\\)/);', '\\(.*b\\.txt.*\\)/);\n        globalThis.__sessions.silentAt = undefined;', 'the title of the step'],
+
+  // ---- a tool call the model wrote as text
+  ['integration/desktop-agent-textcall.test.js', "'[write_file{path: \"a.txt\", content: \"x\"}]'", (agent) => `'[${READ[agent]}{path: "a.txt"}]'`, 'a real agent has no tool that writes in a review'],
+  ['integration/desktop-agent-textcall.test.js', 'write_file', (agent) => WRITE[agent], "the tool's own name"],
+  ['integration/desktop-agent-textcall.test.js', "agent: 'opencode'", (agent) => `agent: '${agent}'`, 'the agent of the run'],
+
+  // ---- a session is a conversation
+  ['integration/desktop-conversation.test.js', '/model Test agent \\(OpenCode\\) 1\\.0\\.0 works on it/', (agent) => `/model ${WORKS(agent)}/`, ITS_NAME],
+  ['integration/desktop-conversation.test.js', "assert.equal(one.agent?.id, 'opencode');", (agent) => `assert.equal(one.agent?.id, '${agent}');`, 'the default agent of the run'],
+
+  // ---- nothing of Kurultay in the project
+  ['integration/desktop-no-project-folder.test.js', "f.startsWith('agents/opencode/test-agent/sessions/')", (agent) => ({ opencode: "f === 'agents/opencode/data/opencode/opencode.db'", qwen: "/^agents\\/qwen\\/qwen\\/projects\\/[^/]+\\/chats\\/[^/]+\\.jsonl$/.test(f)", claude: "/^agents\\/claude\\/claude\\/projects\\/[^/]+\\/[^/]+\\.jsonl$/.test(f)" })[agent], 'where the agent keeps its conversations'],
+  ['integration/desktop-no-project-folder.test.js', "existsSync(join(kit.home, 'agents', 'opencode'))", (agent) => `existsSync(join(kit.home, 'agents', '${agent}'))`, 'the agent of the run'],
+
+  // ---- a session's turn
+  ['integration/desktop-sessions.test.js', "assert.equal(t.todoOwner, 'Test agent (OpenCode)');", (agent) => `assert.equal(t.todoOwner, '${name(agent)}');`, ITS_NAME],
+  ['integration/desktop-sessions.test.js', '/^Test agent \\(Qwen Code\\).* works on it$/', '/^Qwen Code [\\d.]+ works on it$/', ITS_NAME],
+  ['integration/desktop-sessions.test.js', '/\\(OpenCode\\).* works on it$/', '/^OpenCode [\\d.]+ works on it$/', ITS_NAME],
+  ['integration/desktop-sessions.test.js', "step === 0 ? askUser('Should clamp swap min and max?') : say(", "step === 0 ? runCmd(`node -e \"console.log('the user said yes')\" \"Should clamp swap min and max?\"`) : say(", 'no agent asks with a bare permission: a command that says the question, and the answer when it was allowed'],
+
+  // ---- pictures
+  ['integration/desktop-sight.test.js', "r.messages[0]?.content === 'You are the test agent.'", 'globalThis.__sessions.isAgent(r)', "the agent's own requests"],
+
+  // ---- Stop
+  ['integration/desktop-stop-held.test.js', '^Test agent .* works on it', `^${ONE} [\\d.]+ works on it`, ITS_START],
+  ['integration/desktop-stop-held.test.js', '/task/', '/kurultay-hangs/', 'the step it hangs in (bridge.mjs)'],
+  ['integration/desktop-stop.test.js', '/task/', '/kurultay-hangs/', 'the step it hangs in (bridge.mjs)'],
+  ['integration/desktop-stop.test.js', 'Test agent \\(OpenCode\\)', name, ITS_NAME],
+
+  ['integration/desktop-stop-held.test.js', 'await wait(2000);', 'await globalThis.__sessions.deaf();', 'the real program is stopped as soon as it is where the test wants it'],
+  ['integration/desktop-stop-held.test.js', 'kit.script = ({ user }) => say(', "kit.script = ({ user }) => (globalThis.__sessions.asked(), 1) && say(", 'asked with the message, the agent is stopped before the answer'],
+  ['integration/desktop-stop-held.test.js', "20_000, 'the start'", "90_000, 'the start'", 'a real agent takes seconds to start'],
+  ['integration/desktop-stop-held.test.js', "20_000, 'the model'", "90_000, 'the model'", 'a real agent takes seconds to start'],
+  ['integration/desktop-stop-held.test.js', 'timeout: 60_000', 'timeout: 400_000', 'as above, several times in a test'],
+  ['integration/desktop-stop-held.test.js', 'timeout: 90_000', 'timeout: 500_000', 'as above, several times in a test'],
+  ['integration/desktop-stop.test.js', 'timeout: 60_000', 'timeout: 400_000', 'as above, several times in a test'],
+  ['integration/desktop-stop.test.js', 'timeout: 90_000', 'timeout: 500_000', 'as above, several times in a test'],
+  ['integration/desktop-stop.test.js', "await new Promise((r) => setTimeout(r, 1000));\n            delete process.env.TEST_AGENT_DEAF;", "await globalThis.__sessions.deaf();\n            delete process.env.TEST_AGENT_DEAF;", 'the real program is stopped as soon as it is where the test wants it'],
+  ['integration/desktop-stop.test.js', "{ toolCall: { name: 'deaf', args: {} } }", "runCmd(nodeCmd('setTimeout(() => {}, 300000)'))", 'a real command, in which the agent is stopped'],
+  ['integration/desktop-stop.test.js', "const pid = await until(async () => Number(/build in (\\d+)/.exec(JSON.stringify((await view(id)).turns[0].log))?.[1] ?? 0), 60_000, 'the command');", "const pid = await until(async () => { if ((await view(id)).ask) await svc.call('sessions.reply', { id, answers: ['Allow'] }); return globalThis.__sessions.command(a, 'node -e setTimeout(() => {}, 300000)'); }, 90_000, 'the command');\n        globalThis.__sessions.stopIn(a);", 'the command is asked about, and known by its program'],
+
+  // ---- the Jira work
+  ['integration/desktop.test.js', '/Test agent \\(Qwen Code\\) 1\\.0\\.0 works on it/', '/Qwen Code [\\d.]+ works on it/', ITS_NAME],
+];
+
+export const notFor = [];
+void mkdirSync;
+void rmSync;

@@ -4,6 +4,7 @@
 import { appendFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { bridged } from './bridge.mjs';
+import { notFor, swaps } from './core-swaps.mjs';
 
 const agent = process.env.REAL_AGENT;
 if (!['opencode', 'qwen', 'claude'].includes(agent)) throw new Error('REAL_AGENT: opencode, qwen or claude');
@@ -22,9 +23,21 @@ const edits = {
   // a real agent takes seconds to start, the stand-in a tenth of one
   '/dist/test/desktop-agent.js': (s) => s.replace('ms = 60_000', 'ms = 120_000').replace('ms = 60000', 'ms = 120000'),
 };
+globalThis.__core = { notFor, note, agent };
+/** the tests' own files: what they say of the stand-in, and which tests are not about this agent */
+const ofTests = (url, src) => {
+  let s = src;
+  for (const [file, from, to, why, o = {}] of swaps) {
+    if (!url.endsWith(file) || (o.agents && !o.agents.includes(agent))) continue;
+    if (!s.includes(from)) { if (o.maybe) continue; throw new Error(`core-swaps: not in ${file} any more (${why}): ${from.slice(0, 120)}`); }
+    s = s.replaceAll(from, () => (typeof to === 'function' ? to(agent) : to));
+  }
+  return s.replace(/from 'node:test'/, `from '${new URL('./core-it.mjs', import.meta.url).href}'`);
+};
 registerHooks({
   load(url, context, next) {
     const r = next(url, context);
+    if (/\/dist\/test\/.*\.js$/.test(url) && r.source) r.source = ofTests(url, String(r.source));
     const k = Object.keys(edits).find((x) => url.endsWith(x));
     if (!k) return r;
     const src = String(r.source);

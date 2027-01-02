@@ -1,0 +1,7 @@
+{
+  "max": 1,
+  "runs": [
+    { "kind": "cells", "os": ["ubuntu", "windows"], "what": ["glm:gitlab"] },
+    { "kind": "cells", "os": ["ubuntu"], "what": ["glm:azure"] }
+  ]
+}
