@@ -618,6 +618,7 @@ describe('LLM gateway', () => {
     await chat(g, k, { model: 'm2@a', messages: msg(), stream: false });
     assert.ok(tokensPerSecond('m2@a') > 0, 'an answer in one piece: its completion tokens');
     assert.equal(streamedPieces('data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":""}}]}\n\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n'), 2, 'only the pieces with something in them');
+    assert.equal(streamedPieces('data: {"choices": [{"delta": {"content": "a"}}]}\n\ndata: {"choices": [{"delta": {"role": "assistant", "content": null}}]}\n\ndata: {"choices": [{"delta": {"content": ""}}]}\n\ndata: {"choices": [{"delta": {"tool_calls": []}}]}\n\ndata: {"choices": [{"delta": {"content": null, "tool_calls": [{"index": 0}]}}]}\n\n'), 2, 'a server that puts a blank behind each colon');
   });
 
   it('a non-streamed answer passes through as JSON', async () => {

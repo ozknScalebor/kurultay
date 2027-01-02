@@ -1442,7 +1442,8 @@ const secs = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms 
 
 /** the pieces of a streamed answer that carry something (text, reasoning, a tool call) in a part of the stream */
 export function streamedPieces(text: string): number {
-  return text.match(/"delta":\{[^{}]*?"(?:content|reasoning_content|reasoning|tool_calls)":(?!null|""|\[\])/g)?.length ?? 0;
+  // (some servers put a blank behind each colon)
+  return text.match(/"delta":\s*\{[^{}]*?"(?:content|reasoning_content|reasoning|tool_calls)":(?!\s*(?:null|""|\[\]))/g)?.length ?? 0;
 }
 
 /** reads the token counts out of an OpenAI answer (the last `usage` of a stream, or of a JSON body) */
