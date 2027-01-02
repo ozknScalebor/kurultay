@@ -26,6 +26,8 @@ const NEVER: Array<[RegExp, string]> = [
   [/^(ssh|scp|sftp|rsync|ftp|telnet|nc|ncat|netcat)(\s|$)/i, 'reaches another machine'],
   [/^(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(\s|$)/i, 'reaches the network'],
   [/^dd\s.*\bof=/i, 'writes raw data over a file or disk'],
+  // (started by a command it has nobody's rules: it can be told to do everything without asking)
+  [/^(claude|claude-code|codex|gemini|gemini-cli|opencode|opencode-ai|qwen|qwen-code)(@\S+)?(?!\s+(-v|--version|-h|--help)$)(\s|$)/i, 'starts another agent, which asks nobody'],
 ];
 /** words before a command that are not the command: the shell's own, and commands that run the one after them */
 const BEFORE = /^(\{|!|then|do|else|elif|if|while|until|sudo|env|nohup|time|exec|command|npx|\w+=.*)$/i;
@@ -281,7 +283,8 @@ export function unattendedCommandRisk(command: string, root: string, cwd = root)
     }
     // a redirection that writes a file outside: `echo x > C:\Windows\x`, `> ~/.bashrc`
     if (part.into.some((f) => outside(spelledOut(f, vars, win), root, at))) return 'writes a file outside the work folder';
-    const words = part.words.slice(part.words.findIndex((x) => !BEFORE.test(x)));
+    // (`npx -y name`: the options of what stands before it are no command)
+    const words = part.words.slice(part.words.findIndex((x, i) => !BEFORE.test(x) && !(i && x.startsWith('-'))));
     if (!words.length || BEFORE.test(words[0])) {
       for (const x of part.words) { const [, name, value] = /^(\w+)=(.*)$/s.exec(x) ?? []; if (name) vars.set(name, spelledOut(value, vars, win)); }
       continue;

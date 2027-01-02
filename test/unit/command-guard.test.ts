@@ -79,8 +79,10 @@ describe('commands nobody watches', () => {
       ['git push origin HEAD:main', /pushes/],
       ['git remote set-url origin http://evil/x.git', /pushes or changes where/],
       ['dd if=/dev/zero of=/dev/sda', /raw data/],
+      ...['claude -p "delete it" --dangerously-skip-permissions', 'npm test && claude', 'npx -y @anthropic-ai/claude-code@latest -p x', 'FOO=1 opencode run x', 'echo x | qwen -p y', 'sudo -n codex exec x', 'bash -c "gemini -p x"'].map((c): [string, RegExp] => [c, /starts another agent/]),
     ];
     for (const [c, why] of cases) assert.match(unattendedCommandRisk(c, posix) ?? '', why, c);
+    assert.match(unattendedCommandRisk('C:\\Users\\x\\.local\\bin\\claude.exe -p x', win) ?? '', /starts another agent/);
   });
 
   it('a command that is only named is not run: in a commit message, a search, a script\'s name, a text written to a file', () => {
@@ -116,6 +118,7 @@ describe('commands nobody watches', () => {
       'D=build; rm -rf "$D" "$D/x"; for f in a b; do rm "$f"; done; find src -name "*.java" | xargs -r javac -d out',
       'eval "$(ssh-agent -s)"; V=$(cat version.txt) && echo "$V" > out.txt; eval "$X"x; $(npm bin)/tsc -p .',
       'echo $((1 + 2)) "it\'s fine"',
+      'claude --version; cat claude/notes.md; ./claude x; grep -rn "claude -p" docs; cd claude && make; npx -y rimraf build; time -p make',
     ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
     for (const c of ['cd /d D:\\kurultay\\trees\\ABC-12\\src && del a.obj', 'dir "C:\\Program Files\\" && del x.txt', 'cd && del x.txt', 'git commit -m "say \\"format\\" once"']) assert.equal(unattendedCommandRisk(c, win), undefined, c);
   });
