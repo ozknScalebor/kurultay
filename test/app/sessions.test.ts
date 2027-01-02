@@ -109,7 +109,7 @@ describe('a session around its turns', () => {
     await assert.rejects(() => svc.call('sessions.setAgent', { id, agent: 'nope' }), /^Error: no such agent: nope – one of /);
     const other = agent === 'opencode' ? 'qwen' : 'opencode';
     await assert.rejects(() => svc.call('sessions.setAgent', { id, agent: other }), /^Error: the agent can be changed when the turn ends – or stop it first$/);
-    await svc.call('sessions.reply', { id, answers: Array(n).fill('Red') });
+    await svc.call('sessions.reply', { id, answers: Array(n).fill('Allow') });
     await done(id, 1);
   });
 

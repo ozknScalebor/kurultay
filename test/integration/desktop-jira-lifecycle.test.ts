@@ -157,7 +157,7 @@ describe('Jira Manual: two issues at once, the same agent and model, the same re
   it('one waits for its person: the other works on the same model meanwhile and is handed on; then the first – each merge request with its own branch, commit and file', async () => {
     fake.issues.push(issue('ABC-35', 'Left', 'Write left.txt.'), issue('ABC-36', 'Right', 'Write right.txt.'));
     ctl.script = (user, step) => {
-      if (/ABC-35: Left/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'ask_user', args: { question: 'Left of what?' } } } : step === 1 ? write('left.txt', 'ABC-35\n') : undefined;
+      if (/ABC-35: Left/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'Left of what?', header: 'Left', options: [{ label: 'Of the line', description: '' }] }] } } } : step === 1 ? write('left.txt', 'ABC-35\n') : undefined;
       if (/ABC-36: Right/.test(user)) return step === 0 ? write('right.txt', 'ABC-36\n') : undefined;
       return undefined;
     };

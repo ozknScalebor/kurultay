@@ -225,6 +225,39 @@ describe('desktop sessions with a bundled agent', () => {
     assert.equal(s.turns[0].result?.files.length, 0);
   });
 
+  it('an answer of the person\'s own where a step or the plan only takes a yes or a no: it is not done, and the words are the next message (was: the agent never got them)', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const told: string[] = [];
+    const first: Record<string, MockReply> = {
+      'Run the tests': { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } },
+      'Run the tests and go on': { toolCall: { name: 'run_command', args: { command: 'mvn test' } } },
+      'Make a plan': { toolCall: { name: 'exit_plan_mode', args: { plan: '1. Remove it', stopOnReject: true } } },
+    };
+    kit.script = ({ step, user, last }) => {
+      // (what the agent is told of the project stands before its first message)
+      const words = user.split('\n').at(-1)!;
+      if (step === 0) told.push(words);
+      return step === 0 && first[words] ? first[words] : say(step === 0 ? `I do: ${words}` : `heard: ${last}`);
+    };
+    for (const [text, own, answer] of [
+      ['Run the tests', 'Take npm test, not Maven', 'You rejected `mvn test`: the agent did not run it and stopped there. What you wrote is the next message.'],
+      // (one that goes on by itself is asked nothing more; the words come after what it is at)
+      ['Run the tests and go on', 'Take npm test, not Maven', 'heard: the user refused to run it'],
+      ['Make a plan', 'Keep the column, hide it only', 'The plan was not started. What you wrote is the next message.'],
+      // (the button: nothing else to tell – it is no turn without an answer)
+      ['Make a plan', 'Keep planning', 'The plan was not started. Write what it should do differently.'],
+    ] as const) {
+      told.length = 0;
+      const { id } = (await svc.call('sessions.start', { project: root, text })) as { id: string };
+      await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+      await svc.call('sessions.reply', { id, answers: [own] });
+      const words = own !== 'Keep planning';
+      const s = await ended(id, words ? 2 : 1);
+      assert.deepEqual(s.turns.map((t) => [t.text, t.answer, t.result?.status]), [[text, answer, 'answered'], ...(words ? [[own, `I do: ${own}`, 'answered']] : [])]);
+      assert.deepEqual(told, words ? [text, own] : [text], 'nothing else is said to the agent');
+    }
+  });
+
   it('the agent\'s own question waits for the answer; Stop while it waits ends the turn', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     kit.script = ({ step, last }) => (step === 0 ? askUser('Should clamp swap min and max?') : say(`answer: ${last}`));

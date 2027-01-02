@@ -393,7 +393,7 @@ interface LiveTurn {
   /** the agent's answer so far (its text) */
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
-  refused?: { what: string; done: string; at: number; /** nobody was asked: the agent only reads in this turn */ reads?: boolean };
+  refused?: { what: string; done: string; at: number; /** nobody was asked: the agent only reads in this turn */ reads?: boolean; /** it was the plan, to be started */ plan?: boolean; /** the person wrote what to do instead: the next message */ told?: true };
   /** what the turn changed so far, as a diff (View diff while it works) */
   sofar?: () => Promise<string>;
   /** the files the agent's edits wrote as UTF-8, put back in their encoding: its next step waits for it */
@@ -4027,7 +4027,7 @@ export class DesktopService extends EventEmitter {
       // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
       const r = live.refused as LiveTurn['refused'];
       const silent = () => !!r && !said.text.slice(r.at).trim();
-      if (silent() && !r!.reads && stop !== 'cancelled' && !ctl.signal.aborted) {
+      if (silent() && !r!.reads && !r!.plan && !r!.told && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
         said.next();
         stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
@@ -4055,8 +4055,10 @@ export class DesktopService extends EventEmitter {
       const written = stop === 'end_turn' && !ctl.signal.aborted ? host.textCall(h) : undefined;
       if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
       if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
+        const then = r.told ? 'What you wrote is the next message.' : undefined;
         const note = r.reads ? `The agent wanted to do \`${r.what}\` and stopped there: in this turn it only reads. Say what to do next.`
-          : `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
+          : r.plan ? `The plan was not started. ${then ?? 'Write what it should do differently.'}`
+            : `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. ${then ?? 'Say what to do instead, or allow it when it asks again.'}`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
       // (git that does not come back: the comparison does the same once more)
@@ -4202,8 +4204,10 @@ export class DesktopService extends EventEmitter {
         { label: 'Start the changes', description: 'the agent stops planning and makes the changes in the plan' },
         { label: 'Keep planning', description: 'nothing is changed – write what the plan should do differently' },
       ];
-      const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The plan is ready – start the changes?${a.plan ? `\n\n${a.plan}` : ''}`, header: 'Plan', options }] });
-      return pick === 'Start the changes' ? 'allow' : 'reject';
+      const [pick = ''] = await this.agentAsks(s, live, { questions: [{ question: `The plan is ready – start the changes?${a.plan ? `\n\n${a.plan}` : ''}`, header: 'Plan', options }] });
+      if (pick === 'Start the changes') return 'allow';
+      live.refused = { what: 'the plan', done: '', at: live.said?.text.length ?? 0, plan: true, ...DesktopService.ownWords(live, pick, options) };
+      return 'reject';
     }
     const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
     // the second answer holds for every step of that kind in this session: an agent remembers it only
@@ -4217,14 +4221,24 @@ export class DesktopService extends EventEmitter {
       { label: every, description: `any ${one}, not only this one – none is asked again in this session` },
       { label: 'Reject', description: 'the agent does not do it' },
     ];
-    const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
+    const [pick = ''] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
     const answer = pick === 'Allow' ? 'allow' : pick === every ? 'always' : 'reject';
     if (answer === 'always') {
       s.allowed = [...new Set([...(s.allowed ?? []), a.step.kind])];
       this.save(s);
     }
-    if (answer === 'reject') live.refused = { what: a.step.title.split('\n')[0].slice(0, 200), done: a.step.kind === 'execute' ? 'did not run it' : 'did not do it', at: live.said?.text.length ?? 0 };
+    if (answer === 'reject') live.refused = { what: a.step.title.split('\n')[0].slice(0, 200), done: a.step.kind === 'execute' ? 'did not run it' : 'did not do it', at: live.said?.text.length ?? 0, ...DesktopService.ownWords(live, pick, options) };
     return answer;
+  }
+
+  /**
+   * The person wrote an answer of their own where a step or a plan only takes a yes or a no: the step is not done, and
+   * their words are the next message – the agent does not get them with its answer, and most end the turn there.
+   */
+  private static ownWords(live: LiveTurn, pick: string, options: Array<{ label: string }>): { told?: true } {
+    if (!pick || options.some((o) => o.label === pick)) return {};
+    DesktopService.queue(live, pick, 'task');
+    return { told: true };
   }
 
   /** the router key of a model chosen by name (the gateway pins it); none: Auto */
@@ -7067,6 +7081,7 @@ export class DesktopService extends EventEmitter {
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)
         { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : theirs ? `${theirs.label} is open – updated after build & tests` : 'after build & tests' },
+        ...(st?.unsaid ? [{ k: 'Comment', v: `not on the issue: ${connectionText(st.unsaid)}` }] : []),
       ],
     };
   }
@@ -7081,7 +7096,6 @@ export class DesktopService extends EventEmitter {
     const projects = skillProjects(loadState().recent.filter((r) => existsSync(r.path)).map((r) => r.path));
     const p = scope === 'project' ? (projects.find((x) => x.path === project || x.name === project) ?? projects[0]) : undefined;
     return { scope, projects, project: p, dir: scope === 'global' ? globalSkillsDir() : p?.skillsDir, skills: listSkills(scope, p) };
-        ...(st?.unsaid ? [{ k: 'Comment', v: `not on the issue: ${connectionText(st.unsaid)}` }] : []),
   }
 
   /**

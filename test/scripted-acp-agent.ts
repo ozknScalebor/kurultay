@@ -422,6 +422,8 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'ExitPlanMode: Plan:', kind: 'think', status: 'pending' });
     const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: c.id, title: 'Plan:', kind: 'think', content: [{ type: 'content', content: { type: 'text', text: String(a.plan ?? '') } }] }, options: [{ optionId: 'restore_previous', name: 'Yes, restore previous mode (default)', kind: 'allow_once' }, { optionId: 'proceed_always', name: 'Yes, and auto-accept edits', kind: 'allow_always' }, { optionId: 'proceed_once', name: 'Yes, and manually approve edits', kind: 'allow_once' }, { optionId: 'cancel', name: 'No, keep planning (esc)', kind: 'reject_once' }] });
     const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
+    // (Qwen Code ends its turn when it is to keep planning, without a word)
+    if (a.stopOnReject && o?.optionId === 'cancel') s.endNow = true;
     return `plan answer: ${o?.optionId ?? o?.outcome ?? 'none'}`;
   }
   if (c.name === 'ask_user_question') {
