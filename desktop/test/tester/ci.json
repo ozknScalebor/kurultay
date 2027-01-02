@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:28:20.183759649",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"review:gitlab","only":"add to queue,while it fixes,told to do two,a picture and a log,the rules by,a model whose,the only model,the app is closed,comments on the request,the list and,a request from a fork,nothing starts,azure devops"}]
+  "at": "2027-01-02T12:28:27.644327913",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"fix:gitlab","only":"do it and skip,not open here,the agent asks,pushed while something,changes nothing and,review the changes,stop fixing gives,being prepared,answers in english,jira issue"}]
 }
