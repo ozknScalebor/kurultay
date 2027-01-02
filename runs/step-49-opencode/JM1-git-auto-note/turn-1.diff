@@ -1,0 +1,57 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 77886a8..7ab4b4b 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SatirIndirimiTest.java b/test/siparis/SatirIndirimiTest.java
+new file mode 100644
+index 0000000..b97fad3
+--- /dev/null
++++ b/test/siparis/SatirIndirimiTest.java
+@@ -0,0 +1,39 @@
++package siparis;
++
++/** Plain tests for the line discount (no framework): java -cp out siparis.SatirIndirimiTest */
++public final class SatirIndirimiTest {
++    private static int failed = 0;
++
++    private static void esit(double beklenen, double gercek, String ne) {
++        if (Math.abs(beklenen - gercek) > 0.001) {
++            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
++            failed++;
++        } else {
++            System.out.println("ok   " + ne);
++        }
++    }
++
++    public static void main(String[] args) {
++        Urun kitap = new Urun("Kitap", 19.90);
++        Urun defter = new Urun("Defter", 30.00);
++
++        // The case from the bug report: 3 books at 19.90 with 15% off -> 50.75, not 59.70.
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% off");
++        esit(16.00, new Siparis().ekle(new Urun("Kalem", 10.00), 2, 20).toplam(), "two pens with 20% off");
++
++        // The line itself carries the discounted amount.
++        esit(16.00, new Kalem(new Urun("Kalem", 10.00), 2, 20).tutar(), "line amount with 20% off");
++
++        // Full discount empties the line.
++        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "full discount");
++
++        // A discounted line next to a full-price line.
++        esit(65.82, new Siparis().ekle(kitap, 2, 10).ekle(defter, 1).toplam(), "discounted and full-price lines");
++
++        if (failed > 0) {
++            System.out.println(failed + " test(s) failed");
++            System.exit(1);
++        }
++        System.out.println("all tests passed");
++    }
++}

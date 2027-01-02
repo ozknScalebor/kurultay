@@ -1,0 +1,4 @@
+Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/2|http://gitlab.local/team/app/-/merge_requests/2]
+Branch: {{kurultay/KUR-81}} → {{main}}
+Build/tests: not run – left to OpenCode · status: completed
+Changed files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}

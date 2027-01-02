@@ -1,0 +1,11 @@
+{
+  "passed": false,
+  "reason": "exit 1",
+  "seconds": 1
+}
+
+ok   3 x 19.90 with 15% off
+ok   no discount as before
+FAIL more than 1000 pieces is refused (the review comment): no exception
+ok   1000 pieces still allowed
+
