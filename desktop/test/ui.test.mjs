@@ -5174,6 +5174,23 @@ test('Ask: the answer comes as it is written; a model that only thinks is said â
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].startsWith(seen[i - 1]), `piece ${i}`);
   for (const x of seen) assert.ok(answer.startsWith(x), x.slice(-40));
   assert.equal(await w.locator('[data-ask-live]').count(), 0);
+  // the answer ends while the screen is still being read: what was read before is not drawn over it
+  const id = await w.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  await hold('ask.stream');
+  await qbox.fill('ASK SLOWLY once more');
+  await qbox.press('Control+Enter');
+  await held();
+  const answered = () => w.evaluate(async (i) => (await window.kurultay.call('ask.get', { id: i })).value, id);
+  let t;
+  for (const end = Date.now() + 30_000; (t = await answered()).running && Date.now() < end; ) await w.waitForTimeout(50);
+  assert.equal(t.running, false);
+  const said = t.turns.at(-1).a;
+  assert.ok(said);
+  await w.waitForTimeout(300);
+  await release();
+  await answered();
+  await w.locator('.turn').last().locator(':scope > .answer', { hasText: said.replace(/`/g, '') }).waitFor({ timeout: 10_000 });
+  assert.equal(await w.getByText('Thinking â€¦').count(), 0);
   // a model that only thinks: said under the question, the box open again
   await qbox.fill('ASK THINKS ONLY');
   await qbox.press('Control+Enter');

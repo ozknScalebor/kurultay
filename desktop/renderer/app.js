@@ -6059,7 +6059,8 @@ function askScreen(id) {
     // (not when the person went to another screen while a file was read)
     else if (here()) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
   }
-  async function refresh() {
+  // (one at a time: a look that began while the answer was on its way would draw "Thinking …" over the whole one)
+  const refresh = oneAtATime(async () => {
     if (!id) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Ask ', h('span', { class: 'brandtext' }, 'anything')), h('div', { class: 'ask' }, 'A question with no project'), h('div', { class: 'more' }, 'The model answers from what it knows – no project is read and nothing is changed. Questions about a project go in its session, with Ask.')));
       return;
@@ -6090,7 +6091,7 @@ function askScreen(id) {
     const live = turns.querySelector('[data-ask-live]:empty');
     if (live) streamInto(live, askStream.text);
     turns.scrollTop = turns.scrollHeight;
-  }
+  });
   // the answer so far of the question being answered (kept: a read that began before the last piece does not take it back)
   let askStream;
   const streamAsk = oneAtATime(async () => {
