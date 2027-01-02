@@ -1,0 +1,186 @@
+## Work – 11 steps (0:44) [done]
+0:05 WAIT still working
+0:11 READ reading src/humanize/i18n.py
+    1	"""Activate, get and deactivate translations."""
+    2	
+    3	from __future__ import annotations
+    4	
+    5	import gettext as gettext_module
+    6	from threading import local
+    7	
+    8	TYPE_CHECKING = False
+    9	if TYPE_CHECKING:
+    10	    import os
+    11	    import pathlib
+    12	
+    13	__all__ = ["activate", "deactivate", "decimal_separator", "thousands_separator"]
+    14	
+    15	_TRANSLATIONS: dict[str | None, gettext_module.NullTranslations] = {
+    16	    None: gettext_module.NullTranslations()
+    17	}
+    18	_CURRENT = local()
+    19	
+    20	
+    21	# Mapping of locale to thousands separator
+    22	_THOUSANDS_SEPARATOR: dict[str | None, str] = {
+    23	    "de_DE": ".",
+    24	    "fr_FR": " ",
+    25	    "it_IT": ".",
+    26	    "pt_BR": ".",
+    27	    "hu_HU": " ",
+    28	    "lv": " ",
+    29	    "tr_TR": ".",
+    30	}
+    31	
+    32	# Mapping of locale to decimal separator
+    33	_DECIMAL_SEPARATOR: dict[str | None, str] = {
+    34	    "de_DE": ",",
+    35	    "fr_FR": ",",
+    36	    "it_IT": ",",
+    37	    "pt_BR": ",",
+    38	    "hu_HU": ",",
+    39	    "lv": ",",
+    40	    "tr_TR": ",",
+    41	}
+    42	
+    43	
+    44	def _get_default_locale_path() -> pathlib.Path | None:
+    45	    package = __spec__ and __spec__.parent
+    46	    if not package:
+    47	        return None
+    48	
+    49	    import importlib.resources
+    50	
+    51	    with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+    52	        return pkg / "locale"
+    53	
+    54	
+    55	def get_translation() -> gettext_module.NullTranslations:
+    56	    return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    57	
+    58	
+    59	def activate(
+    60	    locale: str | None, path: str | os.PathLike[str] | None = None
+0:11 RUN running `cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && find src/humanize/locale -name "*.mo" | head -5; echo "---mo count: $(find src/humanize/locale -name '*.mo' | wc -l)"; sed -n '1,40p' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po; echo "=== toplam msgid: $(grep -c '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po)"`
+    $ cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && find src/humanize/locale -name "*.mo" | head -5; echo "---mo count: $(find src/humanize/locale -name '*.mo' | wc -l)"; sed -n '1,40p' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po; echo "=== toplam msgid: $(grep -c '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po)"
+    ---mo count: 0
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    === toplam msgid: 112
+0:11 WAIT the agent asks: The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && find src/humanize/locale -name "*.mo" | head -5; echo "---mo count: $(find src/humanize/locale -name '*.mo' | wc -l)"; sed -n '1,40p' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po; echo "=== toplam msgid: $(grep -c '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po)"
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && find src/humanize/locale -name "*.mo" | head -5; echo "---mo count: $(find src/humanize/locale -name '*.mo' | wc -l)"; sed -n '1,40p' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po; echo "=== toplam msgid: $(grep -c '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po)"
+0:20 RUN running `cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && sed -n '30,60p' tox.ini; echo "===bos msgstr sayisi:"; grep -A1 '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po | grep -c "msgstr \"\"$"`
+    $ cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && sed -n '30,60p' tox.ini; echo "===bos msgstr sayisi:"; grep -A1 '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po | grep -c "msgstr \"\"$"
+    [testenv:docs]
+    deps =
+        -r docs/requirements.txt
+    commands_pre =
+    commands =
+        mkdocs build
+    
+    [testenv:lint]
+    skip_install = true
+    deps =
+        prek
+    commands_pre =
+    commands =
+        prek run --all-files --show-diff-on-failure
+    
+    [testenv:mypy]
+    deps =
+        -r requirements-mypy.txt
+    commands_pre =
+    commands =
+        mypy . {posargs}
+    
+    [testenv:compile-translations]
+    skip_install = true
+    deps =
+        babel
+    commands =
+        pybabel --quiet compile --directory src/humanize/locale --domain humanize
+    ===bos msgstr sayisi:
+    23
+0:20 WAIT the agent asks: The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && sed -n '30,60p' tox.ini; echo "===bos msgstr sayisi:"; grep -A1 '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po | grep -c "msgstr \"\"$"
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:20 RUN running `cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && grep -B1 -A1 'msgid "\(%d minutes\|an hour\|a moment\|%s ago\|%s from now\|%d year\|today\|yesterday\)"' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po`
+    $ cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && grep -B1 -A1 'msgid "\(%d minutes\|an hour\|a moment\|%s ago\|%s from now\|%d year\|today\|yesterday\)"' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    #: src/humanize/time.py
+    msgid "a moment"
+    msgstr "bir saniye"
+    --
+    #: src/humanize/time.py
+    msgid "an hour"
+    msgstr "bir saat"
+    --
+    #, python-format
+    msgid "%d year"
+    msgid_plural "%d years"
+    --
+    #, python-format
+    msgid "%s from now"
+    msgstr "%s sonra"
+    --
+    #, python-format
+    msgid "%s ago"
+    msgstr "%s önce"
+    --
+    #: src/humanize/time.py
+    msgid "today"
+    msgstr "bugün"
+    --
+    #: src/humanize/time.py
+    msgid "yesterday"
+    msgstr "dün"
+0:22 CHANGE you answered: Allow
+    The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && sed -n '30,60p' tox.ini; echo "===bos msgstr sayisi:"; grep -A1 '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po | grep -c "msgstr \"\"$"
+0:22 WAIT the agent asks: The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && grep -B1 -A1 'msgid "\(%d minutes\|an hour\|a moment\|%s ago\|%s from now\|%d year\|today\|yesterday\)"' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: cd "D:\a\_temp\run-work\humanize-1798884336328\humanize" && grep -B1 -A1 'msgid "\(%d minutes\|an hour\|a moment\|%s ago\|%s from now\|%d year\|today\|yesterday\)"' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po

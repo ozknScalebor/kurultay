@@ -1,0 +1,7 @@
+Değişiklik, `Urun` sınıfına indirimli birim fiyatı hesaplayan yeni bir metot (`indirimliFiyat`) ekliyor; mevcut alanlar, constructor ve getter'lar yalnızca biçimsel olarak elden geçirilmiş, davranış aynı kaldığı için `Kalem` ve `Siparis` tarafındaki kullanımlar etkilenmiyor.
+
+Kontrol edebildiklerim: dosyanın tamamını, yeni metodun tüm çağrı alanlarını (şu an yalnızca tanımı var, çağıran yok) ve test tarafını inceledim. Yeni metodu covering eden bir test yok — `indirimliFiyat(50)` gibi bir test kayıttaki hatayı zaten yakalardı. Ayrıca aynı `1 - x / 100` deseni bu MR'ın dokunmadığı `Kalem.java:26`'ta da duruyor; kapsam dışı olduğuna yorum yapmadım.
+
+Projede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)
+- src/siparis/Urun.java:20 [blocker] `yuzde / 100` integer division olduğu için 1–99 arasındaki her yüzde 0'a yuvarlanır: `indirimliFiyat(50)` indirim uygulamadan tam `birimFiyat` döndürür. Yeni özellik hiçbir gerçek indirim yüzdesinde çalışmaz. Ondalıklı bölmeye geçin.
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 aralığını söylüyor ama kod bunu doğrulamıyor: negatif `yuzde` fiyatı yükseltir, 100'den büyük `yuzde` negatif fiyat döndürür — constructor'ın `birimFiyat` için yasakladığı durum. Sınıfın kendi geleneği de kontrol etmek (Kalem.java:11 aynı aralığı doğruluyor), burada da bir check bekletir. Integer division sorunu ayrı kayıtta.

@@ -1,0 +1,15 @@
+## Prepare – fetch · work tree · submodules (0:01) [done]
+0:01 GIT repo: D:\a\_temp\run-work\T2-all-at-once-main-fails-mine (remote file:///C:/Users/RUNNER%7E1/AppData/Local/Temp/k-fake-gitlab-4VTTKT/app.git)
+
+## Project – skills · rules (0:00) [done]
+0:01 INFO work tree: D:\a\_temp\run-work\T2-all-at-once-main-fails-jira-work\local\T2-all-at-once-main-fails-mine-a5b43c55\KUR-82 – on main, no branch yet: you choose it at the first commit (kurultay/KUR-82 is ready); your folder stays as it is
+0:01 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\T2-all-at-once-main-fails-mine-410ae5eee2
+
+## Agent (45:01) [waiting]
+0:01 AGENT you work on it with the agent in the conversation – commit in its Git tab, then Push or Create merge request
+0:35 WAIT still working
+
+## Deliver – commit · push · merge request · comment on the issue [next]
+PEND commit and push the branch
+PEND merge request
+PEND comment with the link, the build/test result and the files

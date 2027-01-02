@@ -1,0 +1,123 @@
+## Work – 2 steps (0:28) [done]
+0:03 READ reading src/humanize/time.py
+    94	def naturaldelta(
+    95	    value: dt.timedelta | float,
+    96	    months: bool = True,
+    97	    minimum_unit: str = "seconds",
+    98	) -> str:
+    99	    """Return a natural representation of a timedelta or number of seconds.
+    100	
+    101	    This is similar to `naturaltime`, but does not add tense to the result.
+    102	
+    103	    The timedelta will be rounded to the nearest unit that makes sense.
+    104	
+    105	    Args:
+    106	        value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+    107	        months (bool): If `True`, then a number of months (based on 30.5 days) will be
+    108	            used for fuzziness between years.
+    109	        minimum_unit (str): The lowest unit that can be used.
+    110	
+    111	    Returns:
+    112	        str (str or `value`): A natural representation of the amount of time
+    113	            elapsed unless `value` is not datetime.timedelta or cannot be
+    114	            converted to int (cannot be float due to 'inf' or 'nan').
+    115	            In that case, a `value` is returned unchanged.
+    116	
+    117	    Raises:
+    118	        OverflowError: If `value` is too large to convert to datetime.timedelta.
+    119	
+    120	    Examples:
+    121	        Compare two timestamps in a custom local timezone::
+    122	
+    123	        ```pycon
+    124	        >>> import datetime as dt
+    125	        >>> from dateutil.tz import gettz
+    126	
+    127	        >>> berlin = gettz("Europe/Berlin")
+    128	        >>> now = dt.datetime.now(tz=berlin)
+    129	        >>> later = now + dt.timedelta(minutes=30)
+    130	
+    131	        >>> naturaldelta(later - now)
+    132	        '30 minutes'
+    133	
+    134	        ```
+    135	
+    136	    """
+    137	    import datetime as dt
+    138	
+    139	    tmp = Unit[minimum_unit.upper()]
+    140	    if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+    141	        msg = f"Minimum unit '{minimum_unit}' not supported"
+    142	        raise ValueError(msg)
+    143	    min_unit = tmp
+    144	
+    145	    if isinstance(value, dt.timedelta):
+    146	        delta = value
+    147	    else:
+    148	        try:
+    149	            int(value)  # Explicitly don't support string such as "NaN" or "inf"
+    150	            value = float(value)
+    151	            delta = dt.timedelta(seconds=value)
+    152	        except (ValueError, TypeError):
+    153	            return str(value)
+0:03 READ reading src/humanize/time.py
+    476	def precisedelta(
+    477	    value: dt.timedelta | float | None,
+    478	    minimum_unit: str = "seconds",
+    479	    suppress: Iterable[str] = (),
+    480	    format: str = "%0.2f",
+    481	) -> str:
+    482	    """Return a precise representation of a timedelta or number of seconds.
+    483	
+    484	    ```pycon
+    485	    >>> import datetime as dt
+    486	    >>> from humanize.time import precisedelta
+    487	
+    488	    >>> delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+    489	    >>> precisedelta(delta)
+    490	    '2 days, 1 hour and 33.12 seconds'
+    491	
+    492	    ```
+    493	
+    494	    A custom `format` can be specified to control how the fractional part
+    495	    is represented:
+    496	
+    497	    ```pycon
+    498	    >>> precisedelta(delta, format="%0.4f")
+    499	    '2 days, 1 hour and 33.1230 seconds'
+    500	
+    501	    ```
+    502	
+    503	    Instead, the `minimum_unit` can be changed to have a better resolution;
+    504	    the function will still readjust the unit to use the greatest of the
+    505	    units that does not lose precision.
+    506	
+    507	    For example setting microseconds but still representing the date with milliseconds:
+    508	
+    509	    ```pycon
+    510	    >>> precisedelta(delta, minimum_unit="microseconds")
+    511	    '2 days, 1 hour, 33 seconds and 123 milliseconds'
+    512	
+    513	    ```
+    514	
+    515	    If desired, some units can be suppressed: you will not see them represented and the
+    516	    time of the other units will be adjusted to keep representing the same timedelta:
+    517	
+    518	    ```pycon
+    519	    >>> precisedelta(delta, suppress=['days'])
+    520	    '49 hours and 33.12 seconds'
+    521	
+    522	    ```
+    523	
+    524	    Note that microseconds precision is lost if the seconds and all
+    525	    the units below are suppressed:
+    526	
+    527	    ```pycon
+    528	    >>> delta = dt.timedelta(seconds=90, microseconds=100)
+    529	    >>> precisedelta(delta, suppress=['seconds', 'milliseconds', 'microseconds'])
+    530	    '1.50 minutes'
+    531	
+    532	    ```
+    533	
+    534	    If the delta is too small to be represented with the minimum unit,
+    535	    a value of zero will be returned:

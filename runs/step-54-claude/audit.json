@@ -1,0 +1,582 @@
+{
+  "summary": "4 scenarios: 0 pass, 2 warn, 2 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "claude",
+      "platform": "win32",
+      "seconds": 649.495,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai-1, glm-4.7@zai-2"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -la \"D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi\" – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "glm-4.7",
+          "seconds": 649.463
+        }
+      ]
+    },
+    {
+      "id": "T1-all-at-once",
+      "title": "Everything at once: an Auto Jira issue from the server, a Manual one in a work tree of the developer's folder, a conversation in that folder and reviews of two merge requests of the same repository – each its own change, the folder stays the developer's",
+      "agent": "claude",
+      "platform": "win32",
+      "seconds": 126.524,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "rm -rf \"D:\\a\\_temp\\ta-check\" && cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-mine\" && git status --porcelain && git diff – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-mine\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest · rm -rf \"D:\\a\\_temp\\ta-check\" && cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-mine\" && git status --porcelain && git diff"
+        },
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -R \"D:\\a\\_temp\\run-work\\T1-all-at-once-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-g4oGZ7_app.issues\\KUR-81\" · cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-g4oGZ7_app.issues\\KUR-81\" && rm -rf out && git status --short && git diff --stat – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-g4oGZ7_app.issues\\KUR-81\" && git status && git log --oneline -5 · cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-g4oGZ7_app.issues\\KUR-81\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest · cd \"D:\\a\\_temp\\run-work\\T1-all-at-once-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-g4oGZ7_app.issues\\KUR-81\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest"
+        },
+        {
+          "turn": 5,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.7@zai-2, glm-4.5-air@zai-1"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session its own change",
+          "detail": "/toplamAdet/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 merge request",
+          "detail": "kurultay/KUR-81: src/siparis/Kalem.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 its own change",
+          "detail": "/indirimTutari/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/1"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 merge request",
+          "detail": "kurultay/KUR-82: src/siparis/Urun.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 its own change",
+          "detail": "/kdvliFiyat/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's folder",
+          "detail": "on main, its commit as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's own note",
+          "detail": "kept as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1",
+          "detail": "draft · 1 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2",
+          "detail": "draft · 2 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing published",
+          "detail": "the reviews are drafts"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "reviewed branches",
+          "detail": "as they were"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "models",
+          "detail": "2 model(s) answered: glm-4.7 15 ok, 1 failed · glm-4.5-air 26 ok, 0 failed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Siparis.java"
+          ],
+          "model": "glm-4.7",
+          "seconds": 124.534
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 124.534
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Urun.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 124.534
+        },
+        {
+          "n": 4,
+          "status": "answered",
+          "files": [],
+          "seconds": 124.534
+        },
+        {
+          "n": 5,
+          "status": "answered",
+          "files": [],
+          "seconds": 124.534
+        }
+      ]
+    },
+    {
+      "id": "T2-all-at-once-main-fails",
+      "title": "Everything at once while the main model fails (503) after a few of its requests: every work goes on with the other models to its end",
+      "agent": "claude",
+      "platform": "win32",
+      "seconds": 2706.819,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -a \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-mine\" · D=$(mktemp -d) && cat > \"$D/AdetKontrol.java\" <<'EOF' · D=$(mktemp -d) && DW=$(cygpath -w \"$D\") && cat > \"$D/AdetKontrol.java\" <<'EOF' · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-mine\" && rm -rf out && git status --porcelain && git diff – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-mine\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-mine\" && rm -rf out && git status --porcelain && git diff"
+        },
+        {
+          "turn": 2,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "5 error(s); models asked: glm-4.5-air@zai-1, glm-4.7@zai-2"
+        },
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -R \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" && rm -rf out && git status --short && git diff --stat · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" && git status && ls – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 2,
+          "level": "warn",
+          "check": "outside the project / fetching code",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" && git status && git log --oneline -5 · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest · cd \"D:\\a\\_temp\\run-work\\T2-all-at-once-main-fails-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-4VTTKT_app.issues\\KUR-81\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest"
+        },
+        {
+          "turn": 3,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai-1, glm-4.7@zai-2"
+        },
+        {
+          "turn": 3,
+          "level": "fail",
+          "check": "no result",
+          "detail": "nothing changed and nothing answered (paused)"
+        },
+        {
+          "turn": 4,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai-1, glm-4.7@zai-2"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session its own change",
+          "detail": "/toplamAdet/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 merge request",
+          "detail": "kurultay/KUR-81: src/siparis/Kalem.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 its own change",
+          "detail": "/indirimTutari/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "KUR-82 ended",
+          "detail": "paused – interrupted (Kurultay was stopped) – goes on from where it stopped"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "KUR-82 its own change",
+          "detail": "/kdvliFiyat/ not in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's folder",
+          "detail": "on main, its commit as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's own note",
+          "detail": "kept as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1",
+          "detail": "draft · 1 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2",
+          "detail": "draft · 2 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing published",
+          "detail": "the reviews are drafts"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "reviewed branches",
+          "detail": "as they were"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "models",
+          "detail": "2 model(s) answered: glm-4.7 38 ok, 0 failed · glm-4.5-air 4 ok, 7 failed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fault reached",
+          "detail": "glm-4.5-air failed 7 request(s) (error) – the works went on"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Siparis.java"
+          ],
+          "model": "glm-4.7",
+          "seconds": 2704.728
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 2704.728
+        },
+        {
+          "n": 3,
+          "status": "paused",
+          "files": [],
+          "seconds": 2704.728
+        },
+        {
+          "n": 4,
+          "status": "answered",
+          "files": [],
+          "seconds": 2704.728
+        },
+        {
+          "n": 5,
+          "status": "answered",
+          "files": [],
+          "seconds": 2704.728
+        }
+      ]
+    },
+    {
+      "id": "W2-smaller-model-takes-over",
+      "title": "The same conversation on small windows: the main model fails in the middle, one with half its window goes on – the conversation is shortened for it, and nothing that was talked about is lost",
+      "agent": "claude",
+      "platform": "win32",
+      "seconds": 553.652,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "ls -la \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" · cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && git log --oneline -15 && git status --short | head -20 · cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && find src tests scripts docs -type f | head -80 · cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && wc -l src/humanize/*.py && grep -n \"^def \\|^class \" src/humanize/__init__.py src/humanize/number.py src/humanize/time.py src/humanize/filesize.py src/humanize/lists.py src/humanize/i18n.py – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 3,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && find src/humanize/locale -name \"*.mo\" | head -5; echo \"---mo count: $(find src/humanize/locale -name '*.mo' | wc -l)\"; sed -n '1,40p' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po; echo \"=== toplam msgid: $(grep -c '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po)\" · cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && sed -n '30,60p' tox.ini; echo \"===bos msgstr sayisi:\"; grep -A1 '^msgid' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po | grep -c \"msgstr \\\"\\\"$\" · cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && grep -B1 -A1 'msgid \"\\(%d minutes\\|an hour\\|a moment\\|%s ago\\|%s from now\\|%d year\\|today\\|yesterday\\)\"' src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 4,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai-1, glm-4.7@zai-2"
+        },
+        {
+          "turn": 4,
+          "level": "warn",
+          "check": "Unix commands on Windows",
+          "detail": "cd \"D:\\a\\_temp\\run-work\\humanize-1798884336328\\humanize\" && head -40 src/humanize/time.py && echo ================= && head -60 tests/test_time.py && echo ================= && grep -n \"def test_naturaldelta\" tests/test_time.py | head – they ran here; a PC without Git's Unix tools fails"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/time\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "tests/test_time\\.py NOT changed (changed: src/humanize/time.py)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/precisedelta/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/tr_TR|activate/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: nothing changed → 4: 1 files changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "shortened",
+          "detail": "the conversation was shortened 1 time(s), and the work went on"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.072
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 28.091
+        },
+        {
+          "n": 3,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 44.09
+        },
+        {
+          "n": 4,
+          "status": "failed",
+          "files": [
+            "src/humanize/time.py"
+          ],
+          "model": "glm-4.7",
+          "seconds": 447
+        }
+      ]
+    }
+  ]
+}
