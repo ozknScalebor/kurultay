@@ -14,7 +14,7 @@ import { JiraClient, JiraError, projectRepo, repoFor, requestOf, targetBranchFor
 import { release as osRelease, type as osType } from 'node:os';
 import { asWritten } from './box.js';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, readStateFile, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, readStateFile, remoteOf, saveBegun, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES, type RunBegun } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -59,7 +59,7 @@ import { mainRemote, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, readsTell, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitChanges, gitCommit, gitCommitDiff, gitCommitFiles, gitCreateBranch, gitFetch, gitFilesDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus, type OneFile } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
-import { replaceFile } from '../util/replace-file.js';
+import { readHeld, replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, replaceMarks, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
 import { hasPicture, kindOf, picturesAgain, picturesIn, tellModel, withWords } from '../attachments/tell.js';
 import { attachmentOf, attachmentsOf, looksLikePicture, noText, type KeptFiles } from '../integrations/jira-files.js';
@@ -476,6 +476,7 @@ const BESIDE_RUN = ' – choose another model beside Run';
 interface IssueStateFile {
   issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { repo?: string; status?: string; round?: number; failed?: string }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
+  begun?: Record<string, RunBegun>;
 }
 
 export interface ModelTestResult {
@@ -720,7 +721,7 @@ function writeJson(file: string, v: unknown): void {
 
 function readJson<T>(file: string): T | undefined {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as T;
+    return JSON.parse(readHeld(file) ?? '') as T;
   } catch {
     return undefined;
   }
@@ -855,6 +856,8 @@ export class DesktopService extends EventEmitter {
   private closing = false;
   private best?: { at: number; ranked: Array<{ key: string; model: string }> };
   private readonly jiraLogs = new Map<string, WorkLog>();
+  /** Runs that ended before the issue had a record of them, and the issues' state could not be written then: why */
+  private readonly begun = new Map<string, RunBegun>();
   /** Manual issues made ready again because the person wrote in their conversation: what they wrote is the next turn */
   private readonly reopened = new Map<string, 'written' | 'handed'>();
   /** what was written in a Manual issue's conversation while its work tree is made ready again: it waits (by session) */
@@ -3479,7 +3482,8 @@ export class DesktopService extends EventEmitter {
   /** The conversation of an issue's work was deleted: what is attached to the issue goes with it – the next Run asks Jira for it again. */
   private issueFilesGo(key: string): void {
     if (this.jira?.key === key || this.manualRuns.has(key) || this.issueSessionOf(key)) return;
-    const all = this.issueState();
+    if (!this.issueState().issues[key]?.files) return;
+    const all = this.issueStateToChange();
     const st = all.issues[key] as (IssueStateFile['issues'][string] & { requests?: string[] }) | undefined;
     if (!st?.files) return;
     const ids = attachmentsOf(st.files);
@@ -4883,6 +4887,11 @@ export class DesktopService extends EventEmitter {
     return readJson<IssueStateFile>(join(kurultayHome(), 'jira-state.json')) ?? { issues: {} };
   }
 
+  /** … to write it again: what is in a file that cannot be read now is not written over */
+  private issueStateToChange(): IssueStateFile {
+    return readStateFile(join(kurultayHome(), 'jira-state.json'));
+  }
+
   /**
    * Where an issue is worked on is chosen in Run's and Queue's window and kept. A work without a kept place was handed
    * over by its description (an earlier version, the command line): the place it has is kept now, once – what the
@@ -4950,7 +4959,7 @@ export class DesktopService extends EventEmitter {
     const st = file.issues;
     const goals = this.goals();
     const stopping = !!this.jira?.ctl.signal.aborted;
-    const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg, file.choices?.[i.key], goals));
+    const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg, file.choices?.[i.key], goals, file.begun?.[i.key]));
     // an issue being worked on that the query no longer returns is still shown
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', ...(stopping ? { detail: 'stopping …', stopping } : { detail: this.liveDetail() }), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
     // nor one whose pipeline failed because of the change: its Run fixes it
@@ -5083,7 +5092,7 @@ export class DesktopService extends EventEmitter {
     return { ...(st.ci.failed ? { failed: `its pipeline failed because of the change – Run fixes it (fix round ${round + 1})` } : {}), how: `pipeline ${st.ci.status ?? 'not looked at yet'}${round ? ` (after fix round ${round})` : ''}` };
   }
 
-  private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig, choice = readChoice(i.key), goals = this.goals()): JiraRow {
+  private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig, choice = readChoice(i.key), goals = this.goals(), begun?: RunBegun): JiraRow {
     const src = choice?.source;
     const repo = src?.kind === 'local' ? undefined : (src?.repo ?? projectRepo(i.project, cfg.jira?.repos));
     const waiting = this.mrWaiting.get(i.key)?.discussions.length;
@@ -5099,6 +5108,9 @@ export class DesktopService extends EventEmitter {
       const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent; Commit, Push and Finish are in its Git tab';
       return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt), at: sess.updatedAt };
     }
+    // the last Run ended before there was anything of it (Jira did not answer it, say): that is said here – nothing else would
+    const began = this.begun.get(i.key) ?? begun;
+    if (began && (began.error || !st)) return { ...base, state: 'failed', detail: began.error ? `Run ended before the work began: ${began.error}` : 'Kurultay was closed before the work began – Retry starts it', last: relTime(began.at), at: began.at };
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
@@ -5367,7 +5379,7 @@ export class DesktopService extends EventEmitter {
       // its saved progress (Kurultay's own file) goes either way – the work is done
       if (!kept) rmSync(progressFile(key), { force: true });
       const file = join(kurultayHome(), 'jira-state.json');
-      const all = this.issueState();
+      const all = this.issueStateToChange();
       const prev = all.issues[key] as (IssueStateFile['issues'][string] & Record<string, unknown>) | undefined;
       const files = prev?.files;
       // worked on again meanwhile: its state is its new work's
@@ -5497,12 +5509,17 @@ export class DesktopService extends EventEmitter {
     // what Run's window said: kept for this issue (the queue and later runs go on with it), and the first note
     if (hand?.choice) saveChoice(key, hand.choice);
     if (hand?.note) this.addGoal(key, hand.note);
+    const at = new Date().toISOString();
     const ctl = new AbortController();
     const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
       if (!run.log || !run.key) return;
       if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
-      this.saveJiraLog(run.key, run.log);
+      try {
+        this.saveJiraLog(run.key, run.log);
+      } catch {
+        /* (its file cannot be written now: the work itself does not fail for it) */
+      }
     };
     const trackJira = this.track('jira', () => `Jira ${run.key ?? ''}`.trim(), 'jira');
     const worker = new JiraWorker({
@@ -5543,6 +5560,35 @@ export class DesktopService extends EventEmitter {
       },
     });
     run.worker = worker;
+    // from now until the issue has a record of this run, its state says that one began (one that goes on with a conversation
+    // says in it what went wrong)
+    const fromHere = !this.reopened.has(key);
+    if (fromHere) saveBegun(key, { at });
+    this.begun.delete(key);
+    /** it ended, and the issue has no record of it: why (none: you stopped it – the issue is as it was) */
+    const unbegun = (error?: string): void => {
+      try {
+        if (!fromHere || this.issueStateToChange().begun?.[key]?.at !== at) return;
+        saveBegun(key, error ? { at, error } : undefined);
+      } catch {
+        // (the file is another program's now: it is known until the app closes)
+        if (error) this.begun.set(key, { at, error });
+      }
+    };
+    /** it broke off outside the work itself (what goes wrong in there is on the issue's record, and in `done`) */
+    const failed = (why: string): void => {
+      run.result = { status: 'failed', error: why };
+      // (it ended before its first line: it has a log all the same)
+      if (!run.log) {
+        run.log = new WorkLog('jira');
+        run.log.begin('prepare');
+        this.jiraLogs.set(key, run.log);
+      }
+      run.log.step('fail', why);
+      unbegun(why);
+      this.emit('notify', { title: `Kurultay: ${key} failed`, body: why.slice(0, 200) });
+      finishLog('failed');
+    };
     // registered once the worker is made: a settings problem it finds (no Jira section) is said, and the next Run
     // is not refused as if one were running
     if (manual) this.manualRuns.set(key, run);
@@ -5553,16 +5599,25 @@ export class DesktopService extends EventEmitter {
       .pass()
       .then((r) => {
         const last = r.done.find((d) => d.key === run.key);
+        if (!last && ctl.signal.aborted) throw ctl.signal.reason;
+        if (!r.seen) return failed(`Jira does not give ${key} among your open issues any more – it is done, or somebody else's`);
         run.result = { status: last?.status ?? 'no-change', mr: last?.mr, error: last?.error };
         if (last?.status === 'merge-request') this.emit('notify', { title: `Kurultay: ${last.key}`, body: last.mr && !/^https?:\/\//i.test(last.mr) ? last.mr : `merge request ${last.mr ?? 'opened'}` });
         else if (last?.status === 'failed') this.emit('notify', { title: `Kurultay: ${last.key} failed`, body: (last.error ?? '').slice(0, 200) });
         finishLog(last?.status === 'waiting' ? 'waiting' : last?.status === 'failed' || last?.status === 'no-repo' ? 'failed' : last?.status === 'working' ? 'waiting' : 'done');
       })
       .catch((e: unknown) => {
-        run.log?.step(ctl.signal.aborted ? 'warn' : 'fail', ctl.signal.aborted ? 'stopped by you – the next run goes on from here' : errorMessage(e));
-        run.result = { status: ctl.signal.aborted ? 'stopped' : 'failed', error: ctl.signal.aborted ? undefined : errorMessage(e) };
-        this.jiraError = ctl.signal.aborted ? undefined : connectionText(errorMessage(e));
-        finishLog(ctl.signal.aborted ? 'waiting' : 'failed');
+        if (!ctl.signal.aborted) {
+          const why = connectionText(errorMessage(e));
+          this.jiraError = why;
+          return failed(why);
+        }
+        run.result = { status: 'stopped' };
+        this.jiraError = undefined;
+        run.log?.step('warn', 'stopped by you – the next run goes on from here');
+        // (the app is closed: it was not you who stopped it – the state says it when it opens again)
+        if (!this.closing) unbegun();
+        finishLog('waiting');
       })
       .finally(() => {
         clearInterval(beat);
@@ -6429,7 +6484,7 @@ export class DesktopService extends EventEmitter {
   /** A note of a work that was stopped is deleted: what the issue's next run goes on with does not have it any more either. */
   private notAskedAgain(g: JiraGoal): void {
     if (this.manualRuns.has(g.key)) return;
-    const all = this.issueState();
+    const all = this.issueStateToChange();
     const st = all.issues[g.key] as { requests?: string[] } | undefined;
     const left = st?.requests?.filter((r) => r !== goalText(g.text));
     if (!st || left?.length === st.requests?.length) return;
@@ -6745,9 +6800,12 @@ export class DesktopService extends EventEmitter {
     // the issue starts again from the start (Run): its branch name and where it went, its merge request and the
     // comments already read are kept; its old work log goes
     const file = join(kurultayHome(), 'jira-state.json');
-    const all = this.issueState();
+    const all = this.issueStateToChange();
     const prev = all.issues[key];
-    if (prev) {
+    this.begun.delete(key);
+    if (!prev) saveBegun(key, undefined);
+    else {
+      delete all.begun?.[key];
       all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target', 'merged']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
@@ -6961,7 +7019,7 @@ export class DesktopService extends EventEmitter {
       // the model chosen for it ('': none), and the one of the settings, which it runs on then
       model: readModel(key) ?? '',
       settingsModel: this.jiraModelChoice() ?? '',
-      row: { ...this.row(issue, st, mention, cfg, choice), queued: this.queuedAt().get(key) },
+      row: { ...this.row(issue, st, mention, cfg, choice, this.goals(), file.begun?.[key]), queued: this.queuedAt().get(key) },
       log,
       todos: live?.todos ?? saved?.todos ?? [],
       todoOwner: live ? live.todoOwner : saved?.todoOwner,

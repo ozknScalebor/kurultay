@@ -95,8 +95,11 @@ async function fakeJira() {
   const files = jiraFiles();
   const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6', 'ABC-7', 'ABC-8'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
   const comments = [];
+  /** down: a read of the list finds its connection broken */
+  const say = { down: false };
   const server = createServer((req, res) => {
     if (files.answer(req, res)) return;
+    if (say.down && req.url?.startsWith('/rest/api/2/search')) return req.socket.destroy();
     let raw = '';
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
@@ -115,7 +118,7 @@ async function fakeJira() {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, comments, files, issue: (key) => issues.find((i) => i.key === key), close: () => { server.closeAllConnections?.(); server.close(); } };
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, files, say, issue: (key) => issues.find((i) => i.key === key), close: () => { server.closeAllConnections?.(); server.close(); } };
 }
 
 const access = () => ({ baseUrl: mock.url, apiKey: '', models: ['seer', 'reader'], helper: { baseUrl: '', models: [] }, jira: { url: jira.url, token: 'pat', username: '', mention: '' }, ...host.access() });
@@ -438,6 +441,37 @@ test('Jira: the note under an issue, the window of Add note, the first note of R
   await call('jira.clean', { key: 'ABC-3' });
   await gone([...three, ...four], 'the files of a cleaned work gone');
   assert.doesNotMatch(JSON.stringify(jira.comments), /\[\[file:/);
+});
+
+test('Jira: Run, and Jira does not answer it – the issue says that it failed and why, in the list and on its page; the note with its file waits for the next Run', async () => {
+  await go('#/jira/ABC-1');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.locator('[data-where="local"]').click();
+  await run.locator('[data-mode="manual"]').click();
+  jira.say.down = true;
+  const ids = await screen('run-broken', {
+    area: run, input: run.getByLabel('First note'), skills: true, closes: true,
+    send: async () => { await run.locator('[data-run]').click(); await run.waitFor({ state: 'detached' }); },
+    sent: () => w.locator('[data-issue-failed]', { hasText: 'Run ended before the work began: Not connected' }),
+  });
+  await shot('run-not-begun');
+  jira.say.down = false;
+  assert.equal(await w.locator('aside .goal', { hasText: 'From run-broken' }).count(), 1, 'the note is there');
+  await go('#/jira');
+  await w.locator('.tr', { hasText: 'Issue ABC-1' }).getByText('Failed').first().waitFor();
+  // pressed again, with Jira there: the work begins, and has the note
+  await go('#/jira/ABC-1');
+  await w.getByRole('button', { name: 'Retry', exact: true }).first().click();
+  await run.waitFor();
+  await run.locator('[data-run]').click();
+  await run.waitFor({ state: 'detached' });
+  assert.match((await asked(/From run-broken/)).text, /Toplam/);
+  assert.equal(await w.locator('[data-issue-failed]').count(), 0);
+  await until(async () => { const s = (await call('jira.issue', { key: 'ABC-1' })).session; return s && !(await call('sessions.get', { id: s })).running; }, 'the first turn of the issue');
+  await call('jira.clean', { key: 'ABC-1' });
+  await gone(ids, 'the files of a cleaned work gone');
 });
 
 test('Jira: what is attached to an issue stands under its description – pictures small, other files by their name; a click shows them, what the agent does not get says why; the agent gets the pictures as a model reads them', async () => {

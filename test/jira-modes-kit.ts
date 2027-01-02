@@ -106,7 +106,7 @@ async function fakeServers(bare: string) {
     const t = Buffer.concat(chunks).toString('utf8');
     return t ? (JSON.parse(t) as Record<string, unknown>) : {};
   };
-  /** a test's own answers, asked first (another fake server behind the same address): undefined – the fake answers */
+  /** a test's own answers, asked first (another fake server behind the same address): undefined – the fake answers; status 0: the connection breaks */
   const hook: { route?: (method: string, url: string, body: Record<string, unknown>) => Promise<{ status: number; json: unknown; headers?: Record<string, string> } | undefined> } = {};
   /** what is attached to the issues */
   const files = jiraFiles();
@@ -116,6 +116,7 @@ async function fakeServers(bare: string) {
     const url = req.url ?? '';
     const json = (code: number, v: unknown, headers: Record<string, string> = {}) => res.writeHead(code, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(v));
     const routed = await hook.route?.(req.method ?? 'GET', url, b);
+    if (routed?.status === 0) return void req.socket.destroy();
     if (routed) return json(routed.status, routed.json, routed.headers);
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues: issues.filter((i) => !hidden.has(i.key)) });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });

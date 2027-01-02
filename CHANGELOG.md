@@ -32,6 +32,8 @@
 - **Ask: an answer that comes at once is shown.** A quick answer could end while its screen was still being read: *Thinking …* stood there until the question was opened again.
 - **A message that waited while the agent asked you goes with the next Send.** It is in the box again once you have answered, but on a busy computer Send and Enter did nothing there for a moment.
 - Two answers of the agent in one turn stand in two paragraphs; the second one began in the last line of the first.
+- **A Jira work that cannot begin says so.** When Jira did not answer just as *Run* was pressed – its connection broke –, or the app was closed then, the issue stood there as if nobody had pressed it. It is *Failed* now and says why, in the list and on its page; your note with its files waits for the next *Run*. An issue that is not yours any more says that; it read *No change*.
+- **What Kurultay knows of your issues is not lost while another program has that file open** (an antivirus, a backup). On Windows it was taken for a broken file then, and the next step of a work wrote over it.
 
 ## v0.6.7
 

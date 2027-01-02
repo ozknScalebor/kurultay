@@ -3,7 +3,7 @@ import { removeSoon, TRASH } from '../util/remove.js';
 import { createHash } from 'node:crypto';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { writeFileAtomic } from '../util/replace-file.js';
+import { readHeld, writeFileAtomic } from '../util/replace-file.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from './inbox.js';
 import { onlyComments } from './comment-only.js';
@@ -198,12 +198,14 @@ export interface IssueChoice {
 /** the choices of the issues, kept beside their state (the desktop app writes them when the person hands one over) */
 /**
  * The issues' state file. One that cannot be read (cut by a crash of an older version, edited by hand) is kept beside
- * it as jira-state.json.broken-<time> before it is written anew – not lost with everything in it.
+ * it as jira-state.json.broken-<time> before it is written anew – not lost with everything in it. One that another
+ * program has for itself is not such a one: that is an error.
  */
 export function readStateFile(f: string): StateFile {
-  if (!existsSync(f)) return { issues: {} };
+  const text = readHeld(f);
+  if (text === undefined) return { issues: {} };
   try {
-    const st = JSON.parse(readFileSync(f, 'utf8')) as StateFile;
+    const st = JSON.parse(text) as StateFile;
     if (st && typeof st === 'object' && !Array.isArray(st)) return { ...st, issues: st.issues && typeof st.issues === 'object' ? st.issues : {} };
   } catch {
     /* kept below */
@@ -221,8 +223,7 @@ export const givenBranch = (c: IssueChoice | undefined): string | undefined => (
 
 export function readChoice(key: string, home = kurultayHome()): IssueChoice | undefined {
   try {
-    const f = join(home, 'jira-state.json');
-    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as StateFile).choices?.[key] : undefined;
+    return (JSON.parse(readHeld(join(home, 'jira-state.json')) ?? '{}') as StateFile).choices?.[key];
   } catch {
     return undefined;
   }
@@ -241,8 +242,7 @@ export function saveChoice(key: string, choice: IssueChoice | undefined, home = 
 /** the model chosen for an issue – also before it was ever run (no place chosen yet); none: the one of the settings */
 export function readModel(key: string, home = kurultayHome()): string | undefined {
   try {
-    const f = join(home, 'jira-state.json');
-    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as StateFile).models?.[key] : undefined;
+    return (JSON.parse(readHeld(join(home, 'jira-state.json')) ?? '{}') as StateFile).models?.[key];
   } catch {
     return undefined;
   }
@@ -254,6 +254,18 @@ export function saveModel(key: string, model: string | undefined, home = kurulta
   st.models = { ...(st.models ?? {}) };
   if (model) st.models[key] = model;
   else delete st.models[key];
+  mkdirSync(home, { recursive: true });
+  writeFileAtomic(f, JSON.stringify(st, null, 2));
+}
+
+/** a Run that has begun, or why it ended before the issue had a record of it (none: it is not one any more) */
+export function saveBegun(key: string, begun: RunBegun | undefined, home = kurultayHome()): void {
+  const f = join(home, 'jira-state.json');
+  const st = readStateFile(f);
+  if (!begun && !st.begun?.[key]) return;
+  st.begun = { ...(st.begun ?? {}) };
+  if (begun) st.begun[key] = begun;
+  else delete st.begun[key];
   mkdirSync(home, { recursive: true });
   writeFileAtomic(f, JSON.stringify(st, null, 2));
 }
@@ -436,6 +448,14 @@ interface StateFile {
   choices?: Record<string, IssueChoice>;
   /** the model chosen for an issue: a name, or AUTO_MODEL; none: the one of the settings (agents.jiraModel) */
   models?: Record<string, string>;
+  /** the Runs pressed in the app that have not come to a record in `issues` yet */
+  begun?: Record<string, RunBegun>;
+}
+
+/** A Run from the moment it is pressed until the issue has a record of it: one that ends before says here why – or nothing, when the app was ended with it. */
+export interface RunBegun {
+  at: string;
+  error?: string;
 }
 
 export interface JiraPassResult {
@@ -550,6 +570,7 @@ export class JiraWorker {
   private save(key: string, s: IssueState): void {
     const st = this.state();
     st.issues[key] = s;
+    delete st.begun?.[key];
     writeFileAtomic(this.statePath, JSON.stringify(st, null, 2));
   }
 
