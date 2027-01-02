@@ -641,7 +641,7 @@ function talk(agent) {
       run: async (k, check) => {
         const b = hands(k);
         const { w } = k;
-        skill(k, 'bekleme-kurali', { body: 'KURAL-BEKLEME: kısa yaz.' });
+        skill(k, 'sade-yazim', { body: 'KURAL-BEKLEME: kısa yaz.' });
         const g = gate();
         k.script = ({ user }) => (/BEKLE-2/.test(user) ? say('İkisi de tamam.') : /BEKLE-1/.test(user) ? say('İlk bitti.', { after: g.p }) : undefined);
         await b.fresh();
@@ -650,7 +650,7 @@ function talk(agent) {
         await check('the hint says that it waits', async () => /What you write now waits/.test(await w.locator('.composer .hint').innerText()) || (await w.locator('.composer .hint').innerText()));
         await b.choose(b.box.area, b.made('bekleyen.txt', 'BEKLEYEN-ICERIK'));
         await b.chips(b.box.area, 1);
-        for (const t of ['BEKLE-2 önce bu', 'BEKLE-3 sonra $bekleme-kurali ile bu', 'BEKLE-4 en son bu']) {
+        for (const t of ['BEKLE-2 önce bu', 'BEKLE-3 sonra $sade-yazim ile bu', 'BEKLE-4 en son bu']) {
           await b.box.input.fill(t);
           await b.box.area.getByLabel('Send').click();
           await w.waitForFunction((x) => document.querySelector('[data-pending]')?.textContent.includes(x), t.slice(0, 7));
@@ -671,7 +671,7 @@ function talk(agent) {
         await check('the agent got them once, with the file and the skill', () => ((a[0].user.match(/BEKLE-3/g) ?? []).length === 1 && a[0].user.includes('BEKLEYEN-ICERIK') && a[0].user.includes('KURAL-BEKLEME')) || a[0].user.slice(-900));
         await check('nothing waits any more', async () => (await w.locator('[data-pending]').count()) === 0);
         const log = await b.log(id);
-        await check('the log says why a turn begins, and the skill', () => (/skill for this message: bekleme-kurali \(named\)/.test(log) && /you wrote while this turn ended|next turn/i.test(log)) || log.slice(-900));
+        await check('the log says why a turn begins, and the skill', () => (/skill for this message: sade-yazim \(named\)/.test(log) && /you wrote while this turn ended|next turn/i.test(log)) || log.slice(-900));
       },
     },
     {
@@ -894,7 +894,7 @@ function talk(agent) {
         await check('a command of the project runs: the model gets its text', () => own.asked.some((a) => /SELAMLA-KOMUTU Deniz/.test(a.user)) || `${own.asked.at(-1)?.user.slice(-200)} / ${own.turn.answer}`);
         for (const t of ['/model', '/help', '/exit', '/init', '/compact']) {
           const r = await send(t);
-          await check(`"${t}" ends with a word, and no error`, () => (!!r.turn.answer?.trim() && ['answered', 'done'].includes(r.turn.result?.status)) || JSON.stringify([r.turn.answer, r.turn.result, r.asked.length]));
+          await check(`"${t}" ends with a word, and no error`, () => (!!r.turn.answer?.trim() && ['answered', 'done'].includes(r.turn.result?.status)) || `answer ${JSON.stringify(r.turn.answer)}, ${r.turn.result?.status} ${r.turn.result?.error ?? ''}; the log: ${r.turn.log.stages.flatMap((x) => x.lines).map((l) => l.what).join(' | ').slice(-500)}`);
           if (t === '/init') b.reset();
         }
         const last = await send('KOMUT-9 hâlâ burada mısın?');
@@ -1024,7 +1024,7 @@ function choices(agent) {
         await check('too small: what is needed, and who works meanwhile', async () => { await k.until(async () => (await line.textContent()) !== '', 'the line', 10_000); const t = await line.textContent(); return (t.startsWith(`minik's context window is 8K tokens, ${k.name} needs about ${need}K for a session`) && /Until then \w+ works on it\.$/.test(t)) || t; });
         const id = await b.begin('PENCERE-1');
         const s = await k.ended(id);
-        await check('another model does it, and the log says it', () => (b.asked(/PENCERE-1/)[0].model !== 'minik' && /minik/.test(JSON.stringify(s.turns[0].log))) || JSON.stringify(s.turns[0]).slice(0, 700));
+        await check('another model does it, and the log says it', () => (b.asked(/PENCERE-1/)[0]?.model !== 'minik' && /minik/.test(JSON.stringify(s.turns[0].log))) || `asked: ${b.asked(/PENCERE-1/).map((x) => x.model)}; the log: ${s.turns[0].log.stages.flatMap((x) => x.lines).filter((l) => l.k === 'model').map((l) => l.what).join(' | ')}`);
         await b.fresh();
         await b.model(b.box.area, 'dar');
         await check('just enough: said', async () => { await k.until(async () => (await line.textContent()) !== '', 'the line', 10_000); const t = await line.textContent(); return t.startsWith(`dar's context window is 18K tokens: just enough for ${k.name}`) || t; });
@@ -1199,11 +1199,10 @@ function works() {
         await check('table, list, code; the formula as text; HTML is text and runs nothing', async () => eq([await a.locator('table tr').count(), await a.locator('ul li').count(), await a.locator('pre').count(), /a² \+ b²|a\^2 \+ b\^2|a2 \+ b2/.test(await a.innerText()), await w.locator('#html-oldu').count(), await w.evaluate(() => window.__ran)], [2, 2, 1, true, 0, 0]));
         await check('a long line of code does not make the window wider', async () => (await w.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)));
         const link = a.getByText('Bağlantı');
-        const opened = await k.app.evaluate(({ shell }) => { globalThis.__opened = []; shell.openExternal = async (u) => void globalThis.__opened.push(u); return 1; });
-        void opened;
+        const before = await k.app.evaluate(() => (globalThis.__kurultayOpened ?? []).length);
         await link.click();
         await moment(400);
-        await check('a link opens in the system\'s browser, the window stays', async () => eq([await k.app.evaluate(() => globalThis.__opened), (await k.hash()).startsWith('#/s/')], [['https://ornek.invalid/x'], true]));
+        await check('a link opens in the system\'s browser, the window stays', async () => eq([await k.app.evaluate((_, n) => globalThis.__kurultayOpened.slice(n), before), (await k.hash()).startsWith('#/s/')], [['https://ornek.invalid/x'], true]));
         // the steps: each opened, its card has the lines
         for (const st of await w.locator('.turn [data-stage]').all()) { const btn = st.locator('button[aria-expanded="false"]').first(); if (await btn.count()) await btn.click().catch(() => undefined); }
         const files = await w.locator('.turn .ccard').evaluateAll((es) => es.map((e) => [e.dataset.file, [...e.querySelectorAll('.dlines > *')].map((x) => x.textContent.trim()).slice(0, 3), e.querySelector('.ccmore')?.textContent ?? '']));
