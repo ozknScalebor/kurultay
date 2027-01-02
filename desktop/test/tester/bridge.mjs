@@ -136,13 +136,26 @@ export function realAgentRequest(r) {
   return fnsOf(r.tools).some((f) => REAL_TOOL.test(f.name)) || /^You are (Qwen Code|Claude Code|an AI agent running in OpenCode|a Claude agent)/.test(sys);
 }
 
+/** Claude Code's requests have all that was said since the model's last answer in one message: each text of it is a message of its own, with its pictures (where a picture lies, and which tool gave it, it says beside them) */
+function pieces(m) {
+  if (m.role !== 'user' || !Array.isArray(m.content)) return [m];
+  const out = [];
+  for (const p of m.content) {
+    const text = p?.type === 'text' ? String(p.text ?? '').trim() : undefined;
+    if (text !== undefined && /^\[(Image: source: [^\]]*|The picture .* gave)\]$/.test(text)) continue;
+    if (!out.length || (text !== undefined && withoutNotices(text))) out.push({ role: 'user', content: [p] });
+    else out.at(-1).content.push(p);
+  }
+  return out;
+}
+
 /** the conversation as the stand-in would have told it, and what the bridge has to do by itself before the script is asked */
 export function asStandIn(r) {
   const out = [{ role: 'system', content: 'You are the test agent.' }];
   /** a write that was refused because the file was not read: read it, then the same call again */
   let again;
   const pend = [];
-  const msgs = r.messages;
+  const msgs = agentOf(r) === 'claude' ? r.messages.flatMap(pieces) : r.messages;
   for (let i = 1; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role === 'system') continue;

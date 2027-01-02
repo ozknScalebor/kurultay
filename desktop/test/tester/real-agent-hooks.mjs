@@ -110,6 +110,10 @@ const SWAPS = [
   // the question with Allow / Always / Reject: a command whose description is the question (bridge.mjs)
   ['ui', String.raw`/^The agent wants to do this: Should clamp also accept min > max \(swap them\)\?$/`, '/^The agent wants to run: .*Should clamp also accept min > max/', 'no agent asks with a bare permission'],
   ['ui', "['Allow', 'Allow all steps like this for this session', 'Reject']", "['Allow', 'Allow all commands for this session', 'Reject']", 'as above'],
+  // the bridge stops the real agent's programs a moment after its command has begun (globalThis.__bridge.deaf): Stop is pressed when they hear nothing any more
+  ['ui', "if (JSON.stringify(await read()).includes('build in')) return w.waitForTimeout(200);", "if (JSON.stringify(await read()).includes('build in')) { for (let k = 0; k < 400 && (globalThis.__bridge.deaf?.length ?? 0) <= (globalThis.__bridge.deafSeen ?? 0); k++) await w.waitForTimeout(50); globalThis.__bridge.deafSeen = globalThis.__bridge.deaf?.length ?? 0; return w.waitForTimeout(200); }", 'the real agent is stopped in its command, a moment after it began'],
+  // (these tests run with "Never ask": a question of the agent is one of its own tool for it, which is asked all the same)
+  ['ui', "if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user', args: { question: 'May I?' } } },", "if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'May I?', header: 'May I', options: [{ label: 'Allow', description: 'yes' }, { label: 'Reject', description: 'no' }] }] } } },", 'no agent asks with a bare permission'],
   ...(agent === 'qwen' ? [['ui', String.raw`assert.match(await w.locator('aside.details [data-todos]').textContent(), /TODO · 1\/3/);`, '', 'Qwen Code 0.36 has no todo list']] : []),
   ...(agent !== 'claude' ? [
     ['ui', "await agentStage.locator('.fdetail .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();", '', 'fault F2'],

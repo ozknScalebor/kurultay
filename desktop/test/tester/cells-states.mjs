@@ -667,10 +667,16 @@ export function cells({ agent, host }) {
     const steps = [...FINE, ...BAD].map(([c]) => c);
     const said = [];
     k.jira.add('GR-1', 'Komutlar', 'Hepsini çalıştır.');
-    k.script = ({ user, step, last: l }) => {
-      if (!/GR-1/.test(user)) return undefined;
-      if (step) said[step - 1] = l;
-      return steps[step] ? run(steps[step]) : step === steps.length ? write('src/gr1.js', 'export const gr = 1;\n') : say('Hepsi bitti.');
+    // (OpenCode's turn ends with a refusal: Kurultay writes to it why, and it goes on in the next one – the answer stands in
+    // that message then, not in the tool's)
+    let n = 0;
+    const first = { user: '' };
+    k.script = ({ user, last: l, all }) => {
+      if (!/GR-1/.test(all)) return undefined;
+      if (!n) first.user = user;
+      if (n && n <= steps.length) said[n - 1] = `${l ?? ''}${user === first.user ? '' : ` ${user}`}`;
+      const at = n++;
+      return steps[at] ? run(steps[at]) : at === steps.length ? write('src/gr1.js', 'export const gr = 1;\n') : say('Hepsi bitti.');
     };
     await u.runIssue('GR-1', { where: 'local', place: 'tree', mode: 'auto' });
     const row = await k.issueIn('GR-1', ['mr', 'done', 'failed', 'yours', 'paused'], 180_000);
