@@ -132,9 +132,11 @@ export function searchPlaces(input: { pattern?: unknown; path?: unknown } | unde
 
 /** … of a pattern without alternatives: as far as it is plain (a folder may be called "project (1)", also written "project\ \(1\)") */
 function searchPlace(pattern: string, base: string, /** a "\" stands between two folders */ parts: boolean): string | undefined {
-  const [plain] = (parts ? /^(?:(?![@+!]\()[^*?[{])*/ : process.platform === 'win32' ? /^(?:(?![@+!]\()[^*?[{\\])*/ : /^(?:\\.|(?![@+!]\()[^*?[{\\])*/s).exec(pattern)!;
-  const dir = plain === pattern ? plain : plain.replace(parts ? /[^\\/:]*$/ : /[^/]*$/, '');
-  const name = (x: string): string => (parts ? x : x.replace(/\\(.)/gs, '$1'));
+  const [plain] = (parts ? /^(?:(?![@+!]\()[^*?[{])*/ : /^(?:\\.|(?![@+!]\()[^*?[{\\])*/s).exec(pattern)!;
+  const win = process.platform === 'win32';
+  const dir = plain === pattern && (parts || !win) ? plain : plain.replace(parts ? /[^\\/:]*$/ : /[^/]*$/, '');
+  // (on Windows "C:\proj" so written is a name in the folder it searches, "C:proj", and no drive)
+  const name = (x: string): string => (parts ? x : x.replace(/\\(.)/gs, '$1').replace(win ? /^(?=[a-zA-Z]:[^/])/ : /^(?!)/, './'));
   // may a later part be ".."? Also written with what a pattern may have: [.][.], \.\.
   const names = pattern.slice(dir.length).split(parts ? /[\\/]/ : '/').map((x) => name(x).replace(/\[(.)\]/g, '$1'));
   if (names.includes('..')) return undefined;

@@ -554,8 +554,8 @@ describe('agent runtime', () => {
     Object.defineProperty(process, 'platform', { ...real, value: 'win32' });
     try {
       const inside = (input: { pattern: string; path?: string }) => searchPlaces(input, 'C:\\proj')?.every((p) => inProject(p, 'C:\\proj')) ?? false;
-      for (const i of [{ pattern: '**/*.ts' }, { pattern: 'src\\**\\*.ts' }, { pattern: 'C:\\proj\\src\\*.ts' }, { pattern: 'c:/Proj/src/*.ts' }, { pattern: '*.ts', path: 'C:\\proj\\src' }, { pattern: '..\\lib\\*.ts', path: 'C:\\proj\\src' }, { pattern: '{src,C:\\proj\\lib}/*.ts' }]) assert.equal(inside(i), true, JSON.stringify(i));
-      for (const i of [{ pattern: '**/*.pem', path: 'C:/' }, { pattern: '**/*.pem', path: 'C:\\' }, { pattern: '**/*.pem', path: 'C:' }, { pattern: 'C:/**/id_rsa' }, { pattern: 'C:*.pem' }, { pattern: 'D:/proj/*' }, { pattern: '..\\x\\*' }, { pattern: 'sub/\\.\\./\\.\\./x/*' }, { pattern: '*/\\.\\./\\.\\./x/*' }, { pattern: '{C:/other,src}/*' }, { pattern: '{\\other,src}/*' }]) assert.equal(inside(i), false, JSON.stringify(i));
+      for (const i of [{ pattern: '**/*.ts' }, { pattern: 'src\\**\\*.ts' }, { pattern: 'C:\\proj\\src\\*.ts' }, { pattern: 'c:/Proj/src/*.ts' }, { pattern: '*.ts', path: 'C:\\proj\\src' }, { pattern: '..\\lib\\*.ts', path: 'C:\\proj\\src' }, { pattern: '{src,C:\\proj\\lib}/*.ts' }, { pattern: 'C:\\proj\\src/../lib/*.ts' }, { pattern: 'C:\\proj/./src/*.ts' }]) assert.equal(inside(i), true, JSON.stringify(i));
+      for (const i of [{ pattern: '**/*.pem', path: 'C:/' }, { pattern: '**/*.pem', path: 'C:\\' }, { pattern: '**/*.pem', path: 'C:' }, { pattern: 'C:/**/id_rsa' }, { pattern: 'C:*.pem' }, { pattern: 'D:/proj/*' }, { pattern: '..\\x\\*' }, { pattern: 'sub/\\.\\./\\.\\./x/*' }, { pattern: '*/\\.\\./\\.\\./x/*' }, { pattern: '{C:/other,src}/*' }, { pattern: '{\\other,src}/*' }, { pattern: 'C:\\proj\\src/../../other/*' }, { pattern: 'a\\b/../../x/*' }, { pattern: '\\.\\./x/*' }, { pattern: '\\.\\.' }]) assert.equal(inside(i), false, JSON.stringify(i));
       assert.deepEqual(searchPlaces({ pattern: '**/id_rsa', path: 'C:\\' }, 'C:\\proj'), ['C:/'], 'what the person is shown');
     } finally {
       Object.defineProperty(process, 'platform', real);
@@ -890,7 +890,7 @@ describe('agent helpers', () => {
     for (const p of ['~', '~/a', '~\\a']) assert.deepEqual([isInside(p, '/w'), isInside(p, homedir())], [false, true], p);
     assert.equal(isInside('~a/b', '/w'), true);
     // (the "\\" is a letter of a name here, and stands between two folders on Windows, where blanks and dots behind ".." count for nothing)
-    assert.equal(isInside('/w\\x', '/w'), false);
+    assert.equal(isInside('/w\\x', '/w'), process.platform === 'win32');
     for (const p of ['C:\\w\\.. \\x', 'C:\\w\\a\\...\\..\\..\\x', 'a/. ./../x']) assert.equal(isInside(p, 'C:\\w'), false, p);
     assert.deepEqual(['D:a', 'C:..\\a', 'D:\\w\\a', 'c'].map((p) => isInside(p, 'C:\\w')), [false, false, false, true]);
   });
