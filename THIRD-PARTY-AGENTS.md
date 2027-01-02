@@ -29,6 +29,12 @@ A library that is part of Kurultay's own code (it reads the text of attached PDF
 
 Their license texts are in `licenses/pdfjs/`.
 
+## Claude Code
+
+Claude Code is **not part of this package**, and nothing of it is: it is a commercial program of Anthropic PBC, used under [Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance), which do not let others hand it on. Kurultay starts the one a person installed on the computer, as a separate program, with options, variables and settings its makers documented (`agents/schemas/claude.json` describes the settings, in Kurultay's own words), and changes nothing in it. Whether its terms fit your use is between you and Anthropic.
+
+"Claude" and "Claude Code" are trademarks of Anthropic, used here only to say which program is meant. Kurultay is neither made nor endorsed nor supported by Anthropic.
+
 ## What the licenses ask, and how Kurultay meets it
 
 - **MIT (OpenCode, ripgrep):** the copyright notice and the permission notice are included

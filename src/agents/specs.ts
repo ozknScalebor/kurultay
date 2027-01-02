@@ -1,5 +1,5 @@
 /**
- * The bundled ready-made agents: how each is started over ACP, pointed at the Kurultay
+ * The ready-made agents (two come in the package, one is the person's own): how each is started over ACP, pointed at the Kurultay
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
@@ -8,6 +8,9 @@ import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { claudeAsked, claudeHere, claudeProgram, claudeWhy, gitBash } from './claude-find.js';
+import { CLAUDE_WAY, claudeNoticed, ENDED, ENDS, SETS_CLAUDE, silentServers, type ClaudeWay } from './claude-settings.js';
+import { claudeForget } from './claude-store.js';
 import { partOf } from './long-read.js';
 import { atHome, OPENCODE_CAPABILITIES } from './opencode-acp.js';
 import { opencodePlugin, opencodeSettings, outputs, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
@@ -15,8 +18,8 @@ import { opencodeFolders, opencodeForget, opencodeMissed, opencodeReady, opencod
 import { asQwenReads } from './places.js';
 import { qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 
-export type AgentId = 'opencode' | 'qwen';
-export const AGENT_IDS: AgentId[] = ['opencode', 'qwen'];
+export type AgentId = 'opencode' | 'qwen' | 'claude';
+export const AGENT_IDS: AgentId[] = ['opencode', 'qwen', 'claude'];
 export const DEFAULT_AGENT: AgentId = 'opencode';
 
 /**
@@ -67,6 +70,11 @@ export interface AgentSpec {
   version: string;
   /** binary (or script, for Node agents) relative to the install dir for this platform */
   bin(platform?: string): string;
+  /** it is not in the package: where the one of this computer is (none: the person has not installed it), and what they read then */
+  program?(): string | undefined;
+  missing?: () => string;
+  /** … and the program itself is asked whether it starts and which version it is (once; `again`: also when it just did not): `program` and `missing` go by that then */
+  asked?(again?: boolean): Promise<void>;
   /** write the agent's settings into ctx.home and return how to start it in ACP mode */
   prepare(ctx: LaunchContext): AgentLaunch;
   /** the ACP config option value that selects a gateway model (e.g. `kurultay/fast`) */
@@ -90,6 +98,8 @@ export interface AgentSpec {
   unixShell?(settings?: Record<string, unknown>): boolean;
   /** its records have no picture of a message in them: started again, it knows only that there was one */
   losesPictures?: boolean;
+  /** what Kurultay's own program for it says beside the work (`_meta.kurultayNotice`), where the next run has to know it */
+  noticed?(what: unknown): void;
   /** a part of Kurultay runs in it: it says in the file `LaunchContext.mark` that it is there */
   part?: boolean;
   /** the programs that run the commands of the agents in this home, by their ids: each ends a moment after its agent, and is in the folder until then */
@@ -156,6 +166,8 @@ export const WHY = {
   turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
   later: 'A turn is over when it ends: nobody follows what the agent would do later by itself, and a question it asks then is never answered.',
   artifacts: 'Kurultay shows what a turn changed itself: the agent would enter every file it writes in a list nobody sees, a step of the work for each.',
+  git: 'The commits of a work are the person\'s: Kurultay tells the agent how they are named, and nothing is added to them.',
+  records: 'Kurultay keeps and deletes the conversations itself: a session of last month goes on.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
@@ -529,6 +541,69 @@ export const qwen: AgentSpec = {
 
 const foldersIn = (dir: string): string[] => { try { return readdirSync(dir).map((d) => join(dir, d)); } catch { return []; } };
 
+/** the bridge between ACP and Claude Code, compiled next to this file */
+const CLAUDE_ACP = fileURLToPath(new URL('./claude-acp.js', import.meta.url));
+
+/**
+ * Claude Code is not in the package: it is the one the person installed. It speaks no ACP; a small program of Kurultay's
+ * (claude-acp.ts) stands between, run by the app's own Node.
+ */
+export const claude: AgentSpec = {
+  id: 'claude',
+  title: 'Claude Code',
+  get version() { return claudeHere(); },
+  bin: () => claudeProgram() ?? 'claude',
+  program: claudeProgram,
+  missing: claudeWhy,
+  asked: claudeAsked,
+  acpMcp: true,
+  noticed: claudeNoticed,
+  modelValue: (id) => id,
+  interactive: (args) => [...args, '--terminal'],
+  askPersonTool: true,
+  unixShell: () => !!gitBash(),
+  // (alone in its line: "/clear the cache" is a sentence of the person's)
+  anew: { command: ENDS, name: 'clear', said: new RegExp(`^${ENDED.replace(/\./g, '\\.')}$`, 'm') },
+  // (its command tool has no argument for a folder: each command begins in the project, CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR)
+  folder: [],
+  // (it takes the blanks around a path away)
+  path: (written) => written.trim(),
+  sets: SETS_CLAUDE,
+  locked: [
+    ...lockedIn(WHY.gateway, ['model', 'modelOverrides', 'availableModels', 'fallbackModel', 'modelSettings', 'autoCompactWindow', 'env', 'apiKeyHelper', 'customHeadersHelper', 'proxyAuthHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh']),
+    ...lockedIn(WHY.telemetry, ['otelHeadersHelper']),
+    ...lockedIn(WHY.update, ['autoUpdatesChannel', 'minimumVersion']),
+    ...lockedIn(WHY.offline, ['enabledPlugins', 'extraKnownMarketplaces', 'disableClaudeAiConnectors', 'disableRemoteControl', 'skipWebFetchPreflight', 'crossSessionInbound', 'disableDeepLinkRegistration']),
+    ...lockedIn(WHY.permissions, ['permissions', 'sandbox', 'disableAutoMode', 'disableSkillShellExecution']),
+    ...lockedIn(WHY.mcp, ['enableAllProjectMcpServers', 'enabledMcpjsonServers', 'disabledMcpjsonServers']),
+    ...lockedIn(WHY.side, ['autoMemoryEnabled', 'idleCompaction', 'precomputeCompactionEnabled']),
+    ...lockedIn(WHY.turn, ['disableAllHooks', 'disableWorkflows', 'workflowKeywordTriggerEnabled']),
+    ...lockedIn(WHY.changes, ['fileCheckpointingEnabled']),
+    ...lockedIn(WHY.git, ['attribution', 'includeCoAuthoredBy', 'includeGitInstructions']),
+    ...lockedIn(WHY.records, ['cleanupPeriodDays', 'plansDirectory']),
+  ],
+  prepare(ctx) {
+    const bin = claudeProgram();
+    if (!bin) throw new Error(claudeWhy());
+    const bash = ctx.gitBash ?? gitBash();
+    ensure(ctx.home);
+    const way: ClaudeWay = {
+      bin, home: ctx.home,
+      // (it adds /v1/messages itself)
+      url: ctx.baseUrl.replace(/\/v1\/?$/, ''),
+      permissions: ctx.permissions, unattended: !!ctx.unattended,
+      models: ctx.models.map(({ id, name, context, output }) => ({ id, context, output, ...(name ? { name } : {}) })),
+      settings: userSettings(claude, ctx.settings),
+      ...(bash ? { gitBash: bash } : {}),
+      // (its own terminal takes them from its settings: no session of ACP brings them)
+      ...(ctx.mcpServers?.length ? { mcpServers: ctx.mcpServers } : {}),
+      silent: silentServers(),
+    };
+    return nodeLaunch(ctx, CLAUDE_ACP, [], { ...ctx.fenceEnv, [CLAUDE_WAY]: JSON.stringify(way), [RUN_KEY]: ctx.apiKey });
+  },
+  forget: claudeForget,
+};
+
 /** delete every file and folder under `dir` that is named after a conversation (`<id>`, `<id>.…`) */
 export async function removeNamed(dir: string, id: string, depth: number): Promise<void> {
   if (!depth || !existsSync(dir)) return;
@@ -538,7 +613,7 @@ export async function removeNamed(dir: string, id: string, depth: number): Promi
   }
 }
 
-export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen };
+export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen, claude };
 
 export function isAgentId(x: unknown): x is AgentId {
   return typeof x === 'string' && (AGENT_IDS as string[]).includes(x);

@@ -4,7 +4,7 @@
 // code the app runs: sessions with the bundled agent, Stop, messages, the model tests).
 //
 //   KURULTAY_HOME=… node scripts/scenarios.mjs --out scenario-out [--group java] [--only J1-remove-columns,J2-why]
-//     [--agent opencode|qwen]   the bundled agent of the sessions (default: the app's, OpenCode)
+//     [--agent opencode|qwen|claude]   the agent of the sessions (default: the app's, OpenCode)
 //
 // $KURULTAY_HOME/config.json holds the models (scripts/bench-config.mjs writes it). Each turn's
 // log, events, changes and answer are kept under <out>/<scenario>/, then audited
@@ -322,11 +322,18 @@ async function main() {
             const c = JSON.parse(cfgSaved);
             c.endpoints.push({ name: 'dead', baseUrl: 'http://127.0.0.1:59999/v1', apiKey: 'none', models: ['dead-model'] });
             writeFileSync(cfgFile, JSON.stringify(c, null, 2));
+          } else if (/^windows(-\d+)+$/.test(step.config)) {
+            // the context windows of the models, one after the other (what a closed network's own servers have)
+            const c = JSON.parse(readFileSync(cfgFile, 'utf8'));
+            const sizes = step.config.split('-').slice(1).map(Number);
+            c.endpoints.slice(0, sizes.length).forEach((e, i) => { for (const m of e.models) (c.models ??= {})[`${m}@${e.name}`] = { ...c.models[`${m}@${e.name}`], contextWindow: sizes[i] }; });
+            writeFileSync(cfgFile, JSON.stringify(c, null, 2));
+            rec.events.push({ at: Date.now() - t0, what: `context windows: ${c.endpoints.slice(0, sizes.length).map((e, i) => `${e.models.join(', ')} ${sizes[i]}`).join(' · ')}` });
           } else if (/^(hang|error)-main-after-(\d+)$/.test(step.config)) {
             // the main model stops answering (hang) or fails every request with 503 (error) after N of its requests
             const [, mode, n] = step.config.match(/^(hang|error)-main-after-(\d+)$/);
             const after = Number(n);
-            const c = JSON.parse(cfgSaved);
+            const c = JSON.parse(readFileSync(cfgFile, 'utf8'));
             const main = c.endpoints[0];
             const key = (v) => (typeof v === 'string' ? v.replace(/\$\{(\w+)\}/g, (_, n) => process.env[n] ?? '') : v);
             proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: main.models[0], mode, after });

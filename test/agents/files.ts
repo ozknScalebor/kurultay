@@ -10,7 +10,6 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import type { AgentEvent } from '../../src/agents/driver.js';
 import { AgentHost, forgetConversation } from '../../src/agents/host.js';
 import { jiraAgentRun, seeingModel } from '../../src/agents/jira-run.js';
@@ -24,8 +23,8 @@ import { EventBus } from '../../src/util/events.js';
 import { isRunning } from '../../src/util/process-tree.js';
 import { bytesOf, file } from '../attachment-files.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { CALLS, agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const PICTURE = bytesOf('picture.png').toString('base64');
 const PHOTO = bytesOf('photo.jpg').toString('base64');
 type View = { running: boolean; ask?: { questions: Array<{ question: string; options?: Array<{ label: string }> }> }; agent?: { id: string; sessionId?: string }; turns: Array<{ answer?: string; context?: { used: number; window: number }; result?: { status: string; error?: string } }> };
@@ -33,10 +32,7 @@ type File = { id: string; mark: string };
 
 export function agentFiles(id: AgentId): void {
   const spec = AGENTS[id];
-  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
-  let installed = false;
-  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const skip = missing(id);
 
   describe(`${spec.title}: files the person attaches`, { skip, timeout: 600_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-files-${id}-`)));
@@ -52,22 +48,24 @@ export function agentFiles(id: AgentId): void {
     const text = (m: { content: unknown } | undefined): string => String(m?.content ?? '');
     /** "READ <path> [line]" in the person's message: the model reads that file with the agent's own tool, then says what came back */
     const model = (r: MockRequest): MockReply => {
-      const tool = r.tools?.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^read(_file)?$/.test(n));
+      const tool = r.tools?.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^read(_file)?$/i.test(n));
       if (!tool) return { content: 'A title' };
       seen.push(r);
       const at = r.messages.map((m) => m.role).lastIndexOf('user');
       // (not at the start of a line: a notice of the agent's own – its tool server was late – stands right before the person's words)
       const print = /PRINT (\S+)/.exec(text(r.messages[at]))?.[1];
       if (print && r.messages.at(-1)!.role === 'user') {
-        const shell = r.tools!.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^(shell|run_shell_command)$/.test(n))!;
-        return { content: '', toolCall: { name: shell, args: { command: `node "${join(base, 'print.mjs')}" "${print}"`, description: 'prints the document', is_background: false } } };
+        return { content: '', toolCall: CALLS[id].run(`node "${join(base, 'print.mjs')}" "${print}"`) };
       }
       const back = r.messages.slice(at + 1).filter((m) => m.role === 'tool');
       const user = r.messages.slice(0, at + 1).filter((m) => m.role === 'user').map((m) => text(m)).reverse().find((m) => /READ /.test(m)) ?? '';
       const [, path, line] = /READ (\S+)(?: (\d+))?/.exec(user) ?? [];
       // (a picture a tool gives comes as a message of its own after the tool's)
       const done = back.length || r.messages.at(-1)!.role !== 'user' || !/READ /.test(text(r.messages[at]));
-      if (path && !done) return { content: '', toolCall: { name: tool, args: { path, file_path: path, ...(line ? { offset: Number(line), limit: 5 } : {}) } } };
+      if (path && !done) {
+        const { name, args } = CALLS[id].read(path);
+        return { content: '', toolCall: { name, args: { ...args, ...(line ? { offset: Number(line), limit: 5 } : {}) } } };
+      }
       return { content: `It says: ${/LIMIT = \d+/.exec(text(back.at(-1)))?.[0] ?? (/secret words/.test(text(back.at(-1))) ? 'secret words' : 'nothing')}` };
     };
     const add = async (name: string, data?: string): Promise<File> => (await svc.call('files.add', data === undefined ? { name, path: file(name) } : { name, data: Buffer.from(data) })) as File;
@@ -98,7 +96,7 @@ export function agentFiles(id: AgentId): void {
     const having = (needle: string): string[] => readdirSync(home, { recursive: true, encoding: 'utf8' })
       .filter((f) => !f.startsWith('attachments') && !/-shm$|[\\/]service\.lock$/.test(f) && statSync(join(home, f)).isFile() && readFileSync(join(home, f)).includes(needle));
     /** the files with outputs that were too long for the model */
-    const outputs = (): string[] => readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((f) => /[\\/]tool-output[\\/]tool_[^\\/]+$|[\\/]shell[\\/]\w+[\\/]sh_\w+\.out$|\.output$/.test(f));
+    const outputs = (): string[] => readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((f) => /[\\/]tool-output[\\/]tool_[^\\/]+$|[\\/]shell[\\/]\w+[\\/]sh_\w+\.out$|\.output$|[\\/]tool-results[\\/][^\\/]+$/.test(f));
     const until = async (f: () => Promise<boolean>): Promise<void> => { for (const end = Date.now() + 30_000; !(await f()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50)); };
     const lines = Array.from({ length: 3000 }, (_, i) => `Bir satır şartname metni, sıra ${i + 1}.`);
     const LONG = `${lines.join('\n')}\nLIMIT = 4821\n`;

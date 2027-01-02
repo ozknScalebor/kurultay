@@ -3,9 +3,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { LocalReviewState } from '../../src/desktop/local-review.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { desktopAgentKit, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
-import { CLAMP_PROJECT } from '../helpers.js';
+import { brokenClaude, CLAMP_PROJECT } from '../helpers.js';
 
 /**
  * Settings › Agents as the agent runs feel them: which agent works in a session, what it asks
@@ -80,7 +81,7 @@ describe('desktop: Settings › Agents', () => {
     settings({ agents: { session: 'goose', jira: 'cline', review: 'omp' } });
     const svc = kit.service();
     const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; uses: string[] }> };
-    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['session', 'jira', 'review'], qwen: [] });
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['session', 'jira', 'review'], qwen: [], claude: [] });
     const root = kit.project(CLAMP_PROJECT);
     kit.script = () => say('Here.');
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Hi' })) as { id: string };
@@ -91,8 +92,8 @@ describe('desktop: Settings › Agents', () => {
     settings({ agents: { session: 'qwen', jira: 'qwen' } });
     const svc = kit.service();
     const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; installed: boolean; uses: string[] }> };
-    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen']);
-    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: ['session', 'jira'] });
+    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen', 'claude']);
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: ['session', 'jira'], claude: [] });
     assert.ok(list.agents.every((a) => a.installed));
     // Check: the agent starts and answers the handshake; no model is asked
     const asked = kit.turns.length;
@@ -116,6 +117,90 @@ describe('desktop: Settings › Agents', () => {
     const reset = (await svc.call('agents.core.reset', { id: 'opencode' })) as { changed: number };
     assert.equal(reset.changed, 0);
     await assert.rejects(svc.call('agents.core', { id: 'nope' }), /no such agent/);
+  });
+
+  it('Claude Code is chosen and is not on this computer: a session and a review go on with another agent and say so, with where it is looked for; with none at all they say why', async () => {
+    settings({ agents: { session: 'claude', review: 'claude' } });
+    const svc = kit.service();
+    const why = 'Kurultay did not find Claude Code on this computer.';
+    const own = svc as unknown as { runnable?: unknown };
+    const line = (what: string) => `Claude Code cannot be used on this computer – ${what} goes on with Qwen Code`;
+    const root = kit.project(CLAMP_PROJECT);
+    writeFileSync(join(root, 'README.md'), 'another word\n');
+    /** what the person reads while it runs */
+    const read = new Set<string>();
+    const review = async (): Promise<LocalReviewState> => {
+      await svc.call('local.start', { root });
+      return until(async () => {
+        const r = ((await svc.call('local.get', { root })) as { review: LocalReviewState | null }).review;
+        for (const l of r?.activity ?? []) read.add(l);
+        return r && r.status !== 'running' ? r : undefined;
+      }, 60_000, 'the end of the review');
+    };
+    kit.script = () => ({ ...say('Here.'), delayMs: 500 });
+    try {
+      own.runnable = () => ({ agent: 'qwen', missing: why });
+      const { id } = (await svc.call('sessions.start', { project: root, text: 'Hi' })) as { id: string };
+      const s = await ended(svc, id);
+      assert.deepEqual([s.status, s.agent?.id], ['done', 'qwen'], JSON.stringify(s.turns[0].result));
+      assert.match(JSON.stringify(s.turns[0].log), new RegExp(`${line('this session')}".*${why}`));
+      const r = await review();
+      assert.equal(r.status, 'done', JSON.stringify(r));
+      assert.match(r.agent ?? '', /Qwen Code/);
+      assert.ok(read.has(`${line('this review')}: ${why}`), [...read].join('\n'));
+      // (no other one either)
+      own.runnable = () => ({ agent: 'claude', missing: why });
+      const alone = (await svc.call('sessions.start', { project: root, text: 'Hi' })) as { id: string };
+      assert.deepEqual((await ended(svc, alone.id)).turns[0].result?.error, why);
+      const none = await review();
+      assert.deepEqual([none.status, none.error], ['failed', why]);
+    } finally {
+      delete own.runnable;
+    }
+  });
+
+  it('a Claude Code that is there and does not start is asked before a session, a review and the list of the agents: the reason is its own words, and no work is begun with it', async () => {
+    settings({ agents: { session: 'claude', review: 'claude' } });
+    const svc = kit.service();
+    const root = kit.project(CLAMP_PROJECT);
+    writeFileSync(join(root, 'README.md'), 'another word\n');
+    // what it knows of the agent when it chooses the one that does the work
+    const own = svc as unknown as { runnable?: (id: string) => { missing?: string } };
+    const { runnable } = own;
+    const known: Array<string | undefined> = [];
+    own.runnable = (id) => { const r = runnable!.call(svc, id); known.push(r.missing); return r; };
+    await brokenClaude('GLIBC_2.38 not found', async (reason) => {
+      const list = (await svc.call('agents.list', {})) as { agents: Array<{ id: string; installed: boolean; missing?: string }> };
+      assert.deepEqual(list.agents.filter((a) => a.id === 'claude').map((a) => [a.installed, a.missing]), [[false, reason]]);
+    });
+    await brokenClaude('no such instruction', async (reason) => {
+      const { id } = (await svc.call('sessions.start', { project: root, text: 'Hi' })) as { id: string };
+      assert.equal((await ended(svc, id)).turns[0].result?.error, reason);
+      assert.equal(known.splice(0)[0], reason);
+    });
+    await brokenClaude('not signed', async (reason) => {
+      await svc.call('local.start', { root });
+      const r = await until(async () => { const { review } = (await svc.call('local.get', { root })) as { review: LocalReviewState | null }; return review && review.status !== 'running' ? review : undefined; }, 60_000, 'the end of the review');
+      assert.deepEqual([r.status, r.error], ['failed', reason]);
+      assert.equal(known[0], reason);
+    });
+    delete own.runnable;
+  });
+
+  it('Check of an agent that is not in the package starts the program itself: one that is there and cannot run is not "ready"', async () => {
+    const svc = kit.service();
+    const check = async (id: string): Promise<{ ok: boolean; error?: string }> => (await svc.call('agents.check', { id })) as { ok: boolean; error?: string };
+    assert.equal((await check('claude')).ok, true);
+    process.env.TEST_AGENT_REFUSE = 'claude native binary not installed';
+    try {
+      const r = await check('claude');
+      assert.equal(r.ok, false);
+      assert.match(r.error ?? '', /claude native binary not installed/);
+      // (one of the package answers for itself: no conversation is opened for it)
+      assert.equal((await check('qwen')).ok, true);
+    } finally {
+      delete process.env.TEST_AGENT_REFUSE;
+    }
   });
 
   it('two steps asked at the same time (an agent that runs tools in parallel): each is asked in turn, none is lost', async () => {

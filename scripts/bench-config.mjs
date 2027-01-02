@@ -150,16 +150,20 @@ async function main() {
     labels.push(`${id} (zai)`);
     lists.zai ??= await listModels(p.base, process.env.ZAI_API_KEY);
   }
-  for (const [name, p] of Object.entries(PROVIDERS)) {
+  const wants = Object.entries(PROVIDERS).filter(([, p]) => !p.only || process.env.BENCH_SECOND_PROVIDER === p.only);
+  // (last of all: where no other provider has a second model – its key is refused, say – another one on the Z.AI key. What
+  // happens when a model fails or hangs needs one to go on with)
+  if (process.env.BENCH_SECOND_PROVIDER !== 'zai') wants.push(['zai2', PROVIDERS.zai2]);
+  for (const [name, p] of wants) {
     if (zaiModels.length) break;
     if (!process.env[p.env]) continue;
-    if (p.only && process.env.BENCH_SECOND_PROVIDER !== p.only) continue;
     // two main models are enough; Mistral / Groq only fill a missing slot
     if (endpoints.length >= 2) {
       // the helper may still come from this provider
       if (HELPER[name] && !lists[name]) lists[name] = await listModels(p.base, process.env[p.env]);
       continue;
     }
+    if (p.differentFrom === 'zai' && !chosen.zai) continue;
     lists[name] = lists[p.differentFrom] ?? (await listModels(p.base, process.env[p.env]));
     // a provider without GET /models (or a plan that hides it): try the known ids
     if (!lists[name].length && p.fallbackIds) lists[name] = p.fallbackIds;

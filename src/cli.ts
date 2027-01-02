@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cliAgent, cliRun } from './agents/cli.js';
+import { askedAgent, cliRun } from './agents/cli.js';
+import { claudeConfig } from './agents/claude-find.js';
 import { agentGuidance, turnSkills, WORK_STEPS } from './agents/guidance.js';
-import { AgentHost, agentFor, agentInstalled, forgetConversation, userMcpServers } from './agents/host.js';
+import { AgentHost, agentFor, agentInstalled, agentsAsked, forgetConversation, userMcpServers } from './agents/host.js';
 import { AGENT_IDS, AGENTS } from './agents/specs.js';
 import { jiraAgentRun, jiraModel, seeingModel } from './agents/jira-run.js';
 import { createApp, type App } from './app.js';
@@ -50,14 +51,14 @@ export function parseArgs(argv: string[]): Args {
 
 const HELP = `${color.bold('kurultay')} ${VERSION} — offline coding with ready-made agents on all your local LLMs
 
-The work is done by a bundled agent (OpenCode by default, or one more – see THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
+The work is done by an agent (OpenCode by default, or another one – see THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
 at a time, the others as backups), keeps it off the internet, and does the Jira and git work (GitLab or Azure DevOps).
 
 Usage: kurultay                 the agent's own terminal interface (same as kurultay tui)
        kurultay <command> [options]
 
 Commands:
-  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen)
+  tui                  The agent's own terminal interface, on Kurultay's models (--agent opencode|qwen|claude)
   run "<task>"         The agent does the task in the project folder; it asks before commands
                          --agent <name>   --yes (ask nothing)   --continue (go on with the last conversation)
   ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)
@@ -80,7 +81,7 @@ Commands:
                          Grade with the official harness: swebench eval verified -p <predictions> --run-id <id>
   init                 Create kurultay.config.json and rule/skill templates for the project
   skills               List and validate skills; "skills new <name> --description ..." creates one
-  status               Models and the bundled agents
+  status               Models and the agents
   mock                 Start a fake OpenAI-compatible LLM server for testing (--port 9100, --latency <ms>)
 
 Options:
@@ -194,7 +195,7 @@ async function cmdRun(app: App, args: Args) {
 async function cmdTui(app: App, args: Args) {
   requireModels(app);
   const cfg = app.config as typeof app.config & { agentCore?: Record<string, Record<string, unknown>> };
-  const agent = cliAgent(app, typeof args.flags.agent === 'string' ? args.flags.agent : undefined);
+  const agent = await askedAgent(app.config, typeof args.flags.agent === 'string' ? args.flags.agent : undefined);
   const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
   try {
     process.exitCode = await host.interactive(agent, app.root, userMcpServers(app.config.mcp?.servers as never));
@@ -298,6 +299,8 @@ async function cmdJira(args: Args) {
     out(r.removed ? `${color.green('✓')} removed ${r.file}` : `${color.green('✓')} ${r.file}\n  "kurultay jira --watch" starts when you log in (log: ${join(kurultayHome(), 'jira.log')})`);
     return;
   }
+  // (said before an issue is taken: it would only fail)
+  const named = typeof args.flags.agent === 'string' ? await askedAgent(undefined, args.flags.agent) : undefined;
   const ctrl = new AbortController();
   process.once('SIGINT', () => ctrl.abort(new Error('stopped')));
   const { formatJiraLine, formatDone: formatJiraDone } = await import('./integrations/jira-progress.js');
@@ -307,7 +310,7 @@ async function cmdJira(args: Args) {
     run: async (root, task, rctx) => {
       const app = await createApp({ root, config, bus: new EventBus(), requireModels: true });
       const cfg = app.config as typeof app.config & { agents?: Record<string, unknown>; agentCore?: Record<string, Record<string, unknown>> };
-      const agent = agentFor(typeof args.flags.agent === 'string' ? args.flags.agent : typeof cfg.agents?.jira === 'string' ? cfg.agents.jira : undefined);
+      const agent = named ?? await askedAgent(cfg, undefined, 'jira', (s) => out(color.yellow(`  ${s}`)));
       // the model chosen for the issue in the desktop app, else the one of the settings
       const chosen = jw.modelFor(jw.readModel(rctx.key), typeof cfg.agents?.jiraModel === 'string' ? cfg.agents.jiraModel : undefined);
       const model = jiraModel(app.router, chosen, undefined, hasPicture(task));
@@ -331,7 +334,7 @@ async function cmdJira(args: Args) {
           skillsFor: (text) => turnSkills(wordsOf(text), root, app.stateDir, skills),
           onSkills: (_names, log) => out(color.dim(`  · ${log}`)),
           onStart: (title, version) => out(color.dim(`  ${title} ${version} works on it, on ${model.model}`)),
-          onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },
+          onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); else if (e.type === 'note' && e.warn) out(color.yellow(`  ${e.text.trim()}`)); },
           // a change of the issue while it works: the agent gets it at once
           inbox: rctx.inbox,
           onFiles: (id) => { talk = id; },
@@ -400,12 +403,13 @@ async function cmdStatus(app: App) {
     const best = Object.entries(c.roleScores).sort((a, b) => b[1] - a[1])[0];
     out(`  ${c.key.padEnd(40)} context ${String(c.contextWindow).padStart(7)} · ${c.nativeTools ? 'native tools' : 'prompt tools'} · ${c.tokensPerSec} tok/s · best role ${best[0]} (${best[1]})`);
   }
-  // the bundled agents: their pinned versions, whether they are in this package, what the settings choose
+  // the agents: their versions, whether they are there, what the settings choose
   const cfg = app.config as typeof app.config & { agents?: Record<string, unknown> };
   out(`${color.bold('Agents')}:`);
+  await agentsAsked();
   for (const id of AGENT_IDS) {
     const uses = (['session', 'jira', 'review'] as const).filter((k) => agentFor(typeof cfg.agents?.[k] === 'string' ? (cfg.agents[k] as string) : undefined) === id);
-    out(`  ${AGENTS[id].title.padEnd(10)} ${AGENTS[id].version.padEnd(9)} ${agentInstalled(id) ? 'in the package' : color.yellow('not installed (node scripts/fetch-agents.mjs)')}${uses.length ? ` · ${uses.join(', ')}` : ''}`);
+    out(`  ${AGENTS[id].title.padEnd(10)} ${AGENTS[id].version.padEnd(9)} ${agentInstalled(id) ? (AGENTS[id].program ? 'on this computer' : 'in the package') : color.yellow(AGENTS[id].missing?.() ?? 'not installed (node scripts/fetch-agents.mjs)')}${uses.length ? ` · ${uses.join(', ')}` : ''}`);
   }
 }
 
@@ -418,13 +422,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (args.cmd === '' || args.cmd === 'help' || args.flags.help || args.flags.h) return out(HELP);
   // the settings with their defaults, written once so they can be found and changed
   ensureSettingsFile();
+  if (typeof args.flags.config === 'string') claudeConfig(args.flags.config);
   const GONE: Record<string, string> = {
     console: 'kurultay tui opens the agent\'s own terminal interface',
     chat: 'kurultay tui opens the agent\'s own terminal interface',
-    analyze: 'the bundled agent reads the project itself',
-    index: 'the bundled agent reads the project itself',
-    map: 'the bundled agent reads the project itself',
-    search: 'the bundled agent searches the project itself',
+    analyze: 'the agent reads the project itself',
+    index: 'the agent reads the project itself',
+    map: 'the agent reads the project itself',
+    search: 'the agent searches the project itself',
     rewind: 'the agent works in the project folder; git puts its changes back',
     trajectories: 'the conversations are the agent\'s own',
     stats: 'the desktop app shows what each model works on',

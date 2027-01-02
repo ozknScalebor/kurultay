@@ -72,7 +72,7 @@ describe('desktop sessions with a bundled agent', () => {
       if (step === 0) users.push(user);
       return step === 0 ? say('looked at it') : undefined;
     };
-    await assert.rejects(() => svc.call('sessions.start', { project: root, text: 'x', agent: 'nope' }), /no such agent: nope – one of opencode, qwen/);
+    await assert.rejects(() => svc.call('sessions.start', { project: root, text: 'x', agent: 'nope' }), /no such agent: nope – one of opencode, qwen, claude/);
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Analyze the project', agent: 'qwen' })) as { id: string };
     let s = await ended(id);
     assert.equal(s.agent?.id, 'qwen');

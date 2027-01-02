@@ -8,6 +8,9 @@
  *               the descriptions the binary annotates its config with
  *   Qwen Code – getSettingsSchema() of the package (label, category, default, description, options)
  *
+ * Claude Code is the one of the computer, in whatever version: claude.json has the settings its makers document, for what
+ * Kurultay leaves to the person – written by hand, after https://code.claude.com/docs/en/settings.
+ *
  * Run after `npm run fetch-agents` (the agents in vendor/agents) whenever agents.lock.json changes:
  *   node scripts/agent-schemas.mjs [--only opencode,qwen]
  * Both run offline. The test of the schemas checks

@@ -6,25 +6,23 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import type { KurultayTool } from '../../src/agents/gateway.js';
 import { AgentHost, type RunHandle } from '../../src/agents/host.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { SUMMARY_ASKED, agentsDir, missing } from './programs.js';
 
-const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(fileURLToPath(new URL('../../..', import.meta.url)), 'vendor', 'agents');
 const wordsOf = (m: { content: unknown }): string => (typeof m.content === 'string' ? m.content : ((m.content ?? []) as Array<{ text?: string }>).map((p) => p.text ?? '').join(''));
 
 export function agentLookUps(agent: AgentId): void {
-  const installed = (() => { try { return existsSync(join(agentsDir, agent, AGENTS[agent].bin())); } catch { return false; } })();
 
-  describe(`${AGENTS[agent].title}: a reviewer that searches on and on`, { skip: installed ? false : `${AGENTS[agent].title} is not installed – run: node scripts/fetch-agents.mjs ${agent}`, timeout: 110_000 }, () => {
+  describe(`${AGENTS[agent].title}: a reviewer that searches on and on`, { skip: missing(agent), timeout: 110_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-look-ups-')));
     const env = { KURULTAY_HOME: process.env.KURULTAY_HOME, KURULTAY_AGENTS_DIR: process.env.KURULTAY_AGENTS_DIR, KURULTAY_TEST_AGENT: process.env.KURULTAY_TEST_AGENT, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     const work = join(base, 'project');
@@ -51,24 +49,24 @@ export function agentLookUps(agent: AgentId): void {
       // a model that knows nothing but to search: only a request without tools has it answer
       const handler = (req: MockRequest): MockReply => {
         const all = req.messages.map(wordsOf).join('\n');
-        // (OpenCode asks for the summary with the conversation and its tools as they are, Qwen Code says who writes it)
-        const opencode = /^(?:You MUST summarize the conversation above|Update the existing checkpoint)/.test(wordsOf(req.messages.at(-1)!));
-        if (opencode || /^You are the component that summarizes a conversation/.test(wordsOf(req.messages[0]!))) {
+        // (OpenCode and Claude Code ask for the summary with the conversation and its tools as they are, Qwen Code says who writes it)
+        const asIs = SUMMARY_ASKED.test(wordsOf(req.messages.at(-1)!));
+        if (asIs || /^You are the component that summarizes a conversation/.test(wordsOf(req.messages[0]!))) {
           summaries++;
           const of = /CONVERSATION-(\w+)/.exec(all)?.[1];
           const text = `Go on with CONVERSATION-${of}.${of === 'DEEP' ? ' Nothing was found so far.'.repeat(350) : ''}`;
-          return { content: opencode ? `## Objective\n- ${text}` : `<state_snapshot><overall_goal>${text}</overall_goal></state_snapshot>` };
+          return { content: asIs ? `## Objective\n- ${text}` : `<state_snapshot><overall_goal>${text}</overall_goal></state_snapshot>` };
         }
         const who = /CONVERSATION-(\w+)/.exec(all)?.[1];
         if (!who) return { content: 'Title' };
         const tools = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
         seen.push({ who, tools, calls: req.messages.flatMap((m) => m.tool_calls ?? []).length, last: wordsOf(req.messages.at(-1)!) });
-        const grep = tools.find((t) => /grep/.test(t));
+        const grep = tools.find((t) => /grep/i.test(t));
         const own = tools.find((t) => /review_comment/.test(t));
         if (own && /\[Kurultay\] You have looked things up/.test(all) && !found.includes(who)) return { toolCall: { name: own, args: { comment: who } } };
         if (grep && seen.length < 80) seen.at(-1)!.search = true;
         // (one that thinks at length: two of its answers take the conversation over the window. OpenCode goes by the tokens the model says it used, and asks for the summary with every word of the answers: they must fit there beside the project's rules)
-        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(agent === 'opencode' ? 600 : 1400), completionTokens: 9000 } : {}) } : { content: `The answer of ${who}.` };
+        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}`, ...(agent === 'claude' ? { output_mode: 'content', head_limit: 150 } : {}) } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(agent === 'qwen' ? 1400 : 600), completionTokens: 9000 } : {}) } : { content: `The answer of ${who}.` };
       };
       mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm24', quality: 'good', tools: true, ctx: 24_576, handler }]);
       host = new AgentHost({ router: () => routers.at(-1)!, bus, clientVersion: 'test' });

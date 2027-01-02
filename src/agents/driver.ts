@@ -21,7 +21,7 @@ import type { AskQuestion } from './ask.js';
 import { windowOf, type KurultayTool } from './gateway.js';
 import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
-import { tooLongText } from './window.js';
+import { tooLongText, saysNoReason } from './window.js';
 import { childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
 import { commandDirs, inOneOf, inProject, isInside, realPlace, searchPlaces } from './places.js';
 
@@ -61,8 +61,8 @@ export type AgentEvent =
   | { type: 'user'; text: string }
   /** the agent shortens the conversation: it became too long for the window of the model (the summary it writes for that is not told) */
   | { type: 'shortened' }
-  /** the agent's program says something beside the work (a command in the background has ended) */
-  | { type: 'note'; text: string }
+  /** the agent's program says something beside the work (a command in the background has ended); `warn`: something is not as the person set it up */
+  | { type: 'note'; text: string; warn?: true }
   /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
   | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
@@ -108,6 +108,8 @@ export interface RuntimeOptions extends LaunchContext {
   onDone?: (conversation: string, step: ToolStep) => void;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
   activity?: () => { open: number; at: number };
+  /** why the last request since then did not fit, as the gateway told the agent (undefined: each did) */
+  tooLong?: (since: number) => string | undefined;
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
   stuckMs?: number;
   /** a step that runs (a command) without an end or any word of the agent this long is taken for hung (default 30 min) */
@@ -486,6 +488,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
+    const since = Date.now();
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
@@ -563,7 +566,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (failed === 'output-limit') return 'max_tokens';
       if (failed === 'empty-response') throw new AcpError('no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.', (e as AcpError).code, (e as AcpError).data);
       if (failed === 'compaction.failed') throw new AcpError(`The conversation became too long for the model's context window, and the model did not write the summary ${this.spec.title} needs to go on. Send the message again, or choose a model with a larger window.`, (e as AcpError).code, (e as AcpError).data);
-      if (e instanceof AcpError && isTooLong(e.message)) throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', e.message, this.opts.window?.()), e.code, e.data);
+      if (e instanceof AcpError && isTooLong(e.message)) {
+        const why = saysNoReason(e.message) ? this.opts.tooLong?.(since) ?? e.message : e.message;
+        throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', why, this.opts.window?.()), e.code, e.data);
+      }
       throw e;
     } finally {
       clearInterval(timer);
@@ -648,7 +654,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
       // (nor is the summary of a conversation it shortens)
-      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (SHORTENS.test(t)) { emit({ type: 'shortened' }); return; } const from = (u._meta as { source?: unknown } | undefined)?.source; if (t && (from === ENDED || !OWN_LINES.has(from))) emit({ type: from === ENDED ? 'note' : 'text', text: t }); return; }
+      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); const notice = (u._meta as { kurultayNotice?: unknown } | undefined)?.kurultayNotice; if (notice) { this.spec.noticed?.(notice); if (t) emit({ type: 'note', text: t, warn: true }); return; } if (SHORTENS.test(t)) { emit({ type: 'shortened' }); return; } const from = (u._meta as { source?: unknown } | undefined)?.source; if (t && (from === ENDED || !OWN_LINES.has(from))) emit({ type: from === ENDED ? 'note' : 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': {
         const t = contentText(u.content);
@@ -694,7 +700,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
       case 'available_commands_update': this.commands = new Map(((u.availableCommands as Array<{ name: string; _meta?: { source?: string } }> | undefined) ?? []).map((c) => [c.name, c._meta?.source === 'builtin-command'])); this.listed = true; emit({ type: 'other', update: u }); return;
       default: {
-        // OpenCode shortens the conversation (one that is resumed: it did before)
+        // OpenCode or Claude Code shortens the conversation (one that is resumed: it did before)
         if (conversation === sid && shortening(u) === 'started' && this.turnsRunning.has(sid)) emit({ type: 'shortened' });
         else emit({ type: 'other', update: u });
       }
@@ -828,6 +834,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     // (a question whose words did not come with it: "allow" would be its first answer)
     if ((req.toolCall._meta as { qwenInteractionKind?: unknown } | undefined)?.qwenInteractionKind === 'user_question') return readsOnly();
+    // to plan first changes nothing. (Claude Code goes on planning in the next turn: in a turn that only reads nobody
+    // would see the plan, and the next one could change nothing)
+    if (req.toolCall.name === 'EnterPlanMode') return policy === 'read-only' ? readsOnly() : pick('allow_once');
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
@@ -835,7 +844,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // a search by file name looks where its pattern says, from the folder it names on. Qwen Code went by that folder alone
     // ("../**" in the project was free), so it asks about every one of them (specs.ts); where it cannot be told, it is outside
     let away = false;
-    if (step.kind === 'search' && toolName(req) === 'glob') {
+    if (step.kind === 'search' && toolName(req)?.toLowerCase() === 'glob') {
       const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
       const { pattern, path } = (step.input ?? {}) as { pattern?: unknown; path?: unknown };
       const outside = searchPlaces({ pattern, path: typeof path === 'string' ? asRead(path) : path }, root)?.filter((p) => !inProject(p, root));
@@ -851,10 +860,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
     // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
     const reads = (k: string): boolean => k === 'read' || k === 'search';
-    if (this.given.size && (reads(step.kind) || (step.kind === 'other' && !!known && reads(known.kind))) && step.paths.length && step.paths.every((p) => [...this.given].some((r) => isInside(p, r)))) return pick('allow_once');
+    if (this.given.size && (reads(step.kind) || (step.kind === 'other' && !!known && reads(known.kind))) && step.paths.length && step.paths.every((p) => inOneOf(p, [...this.given]))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
     // question about a folder outside the project (external_directory, a step of kind "other")
-    if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
+    if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => inOneOf(p, this.opts.writeRoots ?? []))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
     if (policy === 'read-only') {
       const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
@@ -925,7 +934,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
  */
 export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, known?: ToolStep): boolean {
   const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
-  return [known, req.toolCall].some((s) => !!s?.title && toolKind(s) !== 'execute' && tool.test(s.title.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
+  // (the title of a sub-agent's start is what the model calls its task)
+  const name = toolName(req) ?? req.toolCall.name;
+  const names = typeof name === 'string' ? [name] : [known, req.toolCall].flatMap((s) => (s?.title && toolKind(s) !== 'execute' ? [s.title.trim()] : []));
+  return names.some((n) => tool.test(n)) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
 }
 
 /** the agent stopped its turn because it went round in circles (Qwen Code); the conversation can go on */
@@ -948,9 +960,10 @@ function bySubAgent(u: AcpUpdate): boolean {
  * it ran, with nobody asked.
  */
 function toolTitles(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): string[] {
+  // (Claude Code says both: a server of the person's may be called "kurultay-db")
+  if (toolName(req) !== undefined) return [];
   if (typeof req.toolCall.name === 'string') return [req.toolCall.name];
   const steps = [req.toolCall, ...(known ? [{ title: known.title, kind: known.kind, rawInput: known.input }] : [])];
-  if (toolName(req) !== undefined) return [];
   return steps.some((s) => (s.kind ?? 'other') !== 'other' || commandIn(s.rawInput) !== undefined) ? [] : steps.flatMap((s) => (s.title ? [s.title] : []));
 }
 

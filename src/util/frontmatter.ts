@@ -21,6 +21,9 @@ function scalar(raw: string): FmValue {
   if (/^(false|no|off)$/i.test(v)) return false;
   if (/^(null|~)$/i.test(v)) return null;
   if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+  // (a note behind a quoted text)
+  const noted = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#/.exec(v);
+  if (noted) return scalar(noted[1]!);
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
     const inner = v.slice(1, -1);
     return v.startsWith('"') ? inner.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : inner.replace(/''/g, "'");
@@ -46,19 +49,24 @@ function scalar(raw: string): FmValue {
     parts.push(cur);
     return parts.map((p) => scalar(p));
   }
-  // strip trailing comment " # ..."
-  return v.replace(/\s+#.*$/, '');
+  // strip trailing comment " # ..." (looked for from the "#": a pattern goes over a long row of blanks once for each of them)
+  for (let at = v.indexOf('#'); at >= 0; at = v.indexOf('#', at + 1)) if (/\s/.test(v[at - 1] ?? '')) return v.slice(0, at).trimEnd();
+  return v;
 }
 
 export function parseFrontmatter(text: string): Frontmatter {
   // a file written on Windows reads as the same text as one written elsewhere: its line ends do not go on to the model
   const src = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  const m = src.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const m = src.match(/^---[ \t]*\n(?:([\s\S]*?)\n)??---[ \t]*(?:\n|$)/);
   if (!m) return { data: {}, body: src, present: false };
-  const lines = m[1].split(/\r?\n/);
+  const indentOf = (l: string) => l.match(/^\s*/)![0].length;
+  // (all of it may stand a few blanks in)
+  const least = (all: string[]): number => all.filter((l) => l.trim()).map(indentOf).reduce((a, b) => Math.min(a, b), Infinity);
+  const written = (m[1] ?? '').split('\n');
+  const margin = least(written.filter((l) => !l.trim().startsWith('#')));
+  const lines = written.map((l) => l.slice(Math.min(margin, indentOf(l))));
   const data: Record<string, FmValue> = {};
   let i = 0;
-  const indentOf = (l: string) => l.match(/^\s*/)![0].length;
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim() || line.trim().startsWith('#')) {
@@ -78,7 +86,7 @@ export function parseFrontmatter(text: string): Frontmatter {
       const folded = rest.startsWith('>');
       const block: string[] = [];
       while (i < lines.length && (lines[i].trim() === '' || indentOf(lines[i]) > 0)) block.push(lines[i++]);
-      const minIndent = Math.min(...block.filter((b) => b.trim()).map(indentOf), Infinity);
+      const minIndent = least(block);
       const stripped = block.map((b) => b.slice(Number.isFinite(minIndent) ? minIndent : 0));
       data[key] = (folded ? stripped.join(' ').replace(/\s+/g, ' ') : stripped.join('\n')).trim();
       continue;

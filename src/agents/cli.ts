@@ -9,11 +9,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { App } from '../app.js';
-import { projectStateDir } from '../config.js';
+import { ConfigError, projectStateDir } from '../config.js';
+import { AcpError } from './acp.js';
 import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
-import { AgentHost, agentFor, userMcpServers } from './host.js';
-import { AGENTS, behindCommand, endedTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { AgentHost, agentFor, agentsAsked, otherAgent, runnableAgent, userMcpServers } from './host.js';
+import { AGENT_IDS, AGENTS, behindCommand, endedTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
 import { textCallError } from './text-call.js';
 
 export interface CliRunOptions {
@@ -35,14 +36,34 @@ export interface CliRunOptions {
 
 export interface CliRunResult { stop: string; answer: string; agent: string; sessionId: string }
 
-/** the agent of a command: --agent, else the settings, else OpenCode */
-export function cliAgent(app: App, name?: string): AgentId {
-  if (name !== undefined) {
-    if (!isAgentId(name)) throw new Error(`no such agent: ${name} (opencode, qwen)`);
-    return name;
-  }
-  const a = (app.config as { agents?: Record<string, unknown> }).agents;
-  return agentFor(typeof a?.session === 'string' ? a.session : undefined);
+/** the agent --agent names: it does the work, or the command says why it cannot */
+export function namedAgent(name: string): AgentId {
+  if (!isAgentId(name)) throw new ConfigError(`no such agent: ${name} (${AGENT_IDS.join(', ')})`);
+  const { missing } = runnableAgent(name);
+  if (missing) throw new ConfigError(missing);
+  return name;
+}
+
+function chosenIn(config: unknown, use: 'session' | 'jira'): AgentId {
+  const chosen = (config as { agents?: Record<string, unknown> } | undefined)?.agents?.[use];
+  return agentFor(typeof chosen === 'string' ? chosen : undefined);
+}
+
+/** cliAgent, once the one that is meant was asked whether it starts here */
+export async function askedAgent(...[config, name, use = 'session', note]: Parameters<typeof cliAgent>): Promise<AgentId> {
+  const wanted = name ?? chosenIn(config, use);
+  if (isAgentId(wanted)) await agentsAsked([wanted]);
+  return cliAgent(config, name, use, note);
+}
+
+/** the agent of a command: --agent, else the one the settings have for this `use`, else OpenCode – another one, with a line that says so, where it is not on this computer */
+export function cliAgent(config: unknown, name?: string, use: 'session' | 'jira' = 'session', note: (s: string) => void = (s) => void process.stderr.write(`${s}\n`)): AgentId {
+  if (name !== undefined) return namedAgent(name);
+  const wanted = chosenIn(config, use);
+  const { agent, missing } = runnableAgent(wanted);
+  if (missing && agent === wanted) throw new ConfigError(missing);
+  if (missing) note(`${otherAgent(wanted, agent, 'this work')}\n  ${missing}`);
+  return agent;
 }
 
 /** the terminal answers an agent's question (`io`: tests give their own streams) */
@@ -72,9 +93,9 @@ const lastFile = (root: string, agent: AgentId) => join(projectStateDir(root), '
 
 /** one command's work by the agent: the message, the agent's steps, its last answer */
 export async function cliRun(app: App, message: string, o: CliRunOptions = {}): Promise<CliRunResult> {
-  const agent = cliAgent(app, o.agent);
   const write = o.write ?? ((s: string) => process.stdout.write(s));
   const note = o.note ?? ((s: string) => process.stderr.write(`${s}\n`));
+  const agent = await askedAgent(app.config, o.agent, 'session', note);
   const settings = (app.config as { agentCore?: Record<string, Record<string, unknown>>; agents?: Record<string, unknown> });
   const permissions: PermissionPolicy = o.ask ? 'read-only' : o.permissions ?? ((v) => (v === 'ask-all' || v === 'auto' ? v : 'ask-commands'))(settings.agents?.permissions);
   const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => settings.agentCore?.[a] });
@@ -85,7 +106,9 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
   /** the message that stood below a "/clear" */
   let next: string | undefined;
   try {
-    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), ...(o.signal ? { signal: o.signal } : {}), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
+    // (an agent that does not start says why: that is for the person, and no fault of Kurultay's with a place in its code)
+    const plainly = (e: unknown): never => { throw e instanceof AcpError ? new ConfigError(e.message) : e; };
+    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), ...(o.signal ? { signal: o.signal } : {}), mcpServers: userMcpServers(app.config.mcp?.servers as never) }).catch(plainly);
     const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
     note(`${title} · ${app.root}`);
     // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
@@ -98,7 +121,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     }
     let told = '';
     if (!sid) {
-      sid = (await h.rt.newSession(app.root, h.mcp)).sessionId;
+      sid = (await h.rt.newSession(app.root, h.mcp).catch(plainly)).sessionId;
       const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell?.(settings.agentCore?.[agent]) ? { unixShell: true } : {}) });
       h.rt.opts.readRoots = g.readRoots;
       told = g.text;
@@ -120,6 +143,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
         answer = '';
         note(`\n  · ${e.step.title.slice(0, 200)}`);
       } else if (e.type === 'shortened') note('\n  · shortens the conversation: it became too long for the model\'s window');
+      else if (e.type === 'note' && e.warn) note(`\n  ! ${e.text.trim()}`);
       else if (e.type === 'plan') note(`\n  todo: ${e.entries.map((x) => `${x.status === 'completed' ? '✓' : x.status === 'in_progress' ? '▸' : '·'} ${x.content}`).join('  ')}`);
     });
     live = true;

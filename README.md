@@ -22,7 +22,7 @@ using every model you give them. When a model stops answering, you choose how to
 |---|---|
 | **Works offline** | Everything ships in one package: the app, the agents and their runtimes. Nothing is downloaded on the target machine, and every outgoing connection of an agent is refused. |
 | **Uses all your models** | Point it at OpenAI-compatible endpoints (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM …). Each model is measured once; the best one works, the others take over when it hangs or fails. |
-| **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). |
+| **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). The Claude Code on your computer works, too, [with your models](docs/configuration.md#claude-code). |
 | **Jira → merge request** | The issues assigned to you are listed. Run asks where the work is done – an open project on your computer (in a work tree of its own, so the folder stays yours), or a repository and branch of the git server – and how: **Auto** (the agent does it by itself) or **Manual** (you work on it with the agent in a conversation, then commit and create the merge request). Notes you add reach the working agent at once. The work becomes a branch, a Conventional Commits commit and a GitLab merge request or an Azure DevOps pull request. Kurultay follows its pipeline (or build) and counts the comments that wait on it. |
 | **Reviews** | GitLab merge requests, Azure DevOps pull requests and uncommitted local changes are reviewed line by line by an agent that cannot change anything. |
 | **Nothing in your project** | Kurultay and the agents keep their state in `~/.kurultay/`. Every turn can be discarded file by file. |
@@ -40,7 +40,7 @@ flowchart LR
     R["Merge request review"]
   end
   subgraph K["Kurultay"]
-    A["Coding agent<br/>(OpenCode, …)"]
+    A["Coding agent<br/>(OpenCode, Claude Code, …)"]
     G["Local gateway<br/>127.0.0.1"]
   end
   subgraph M["Your LLM servers"]

@@ -13,8 +13,8 @@
 export interface ToolNames { name: string; takes: string[]; needs: string[] }
 
 /** the names other agents – and OpenCode before 2.0 – have for a tool and its values: models write those, too */
-const OTHER_NAMES: Record<string, string> = { bash: 'shell', task: 'subagent', apply_patch: 'patch' };
-const OTHER_VALUES: Record<string, string> = { filePath: 'path', file_path: 'path', subagent_type: 'agent' };
+const OTHER_NAMES: Record<string, string[]> = { bash: ['shell'], shell: ['Bash'], task: ['subagent', 'Agent'], subagent: ['Agent'], apply_patch: ['patch'], read_file: ['Read'], write_file: ['Write'] };
+const OTHER_VALUES: Record<string, string[]> = { filePath: ['path', 'file_path'], file_path: ['path'], path: ['file_path'], subagent_type: ['agent'], oldString: ['old_string'], newString: ['new_string'] };
 
 /** what models put before a call: a code fence, the tags of their own formats, a list's bracket, where the tools are */
 const BEFORE = /^(?:\s+|```(?:json|tool_code|tool_calls?)?(?:\s+|(?=[[{<]))|`|\[TOOL_CALLS\]|\[(?!TOOL_CALLS)|<\|?tool_calls?\|?>|<function_calls>|<\|python_tag\|>|<｜[^｜>]*｜>|call:|functions\.|default_api\.|print\()/i;
@@ -77,13 +77,16 @@ export function calledInText(text: string, tools: readonly ToolNames[], tagged =
   const opens = (): boolean => /^`{1,3}[\w-]*$|^<｜[^｜>]*$/.test(s) || (s.length < 20 && OPENERS.some((x) => x.startsWith(s.toLowerCase())));
   for (let m = BEFORE.exec(s); m && !opens(); m = BEFORE.exec(s)) s = s.slice(m[0].length);
   if (opens()) return '';
-  const others = Object.keys(OTHER_NAMES).filter((o) => tools.some((t) => t.name === OTHER_NAMES[o]) && !tools.some((t) => t.name === o));
-  const tool = (name: string): ToolNames | undefined => tools.find((t) => t.name.toLowerCase() === (others.includes(name.toLowerCase()) ? OTHER_NAMES[name.toLowerCase()] : name.toLowerCase()));
+  const others = Object.keys(OTHER_NAMES).filter((o) => tools.some((t) => OTHER_NAMES[o]!.includes(t.name)) && !tools.some((t) => t.name.toLowerCase() === o));
+  const tool = (name: string): ToolNames | undefined => {
+    const n = name.toLowerCase();
+    return tools.find((t) => (others.includes(n) ? OTHER_NAMES[n]!.includes(t.name) : t.name.toLowerCase() === n));
+  };
   /** a name that is not written to its end yet */
   const begins = (name: string): '' | undefined => ([...tools.map((t) => t.name.toLowerCase()), ...others].some((n) => n.startsWith(name.toLowerCase())) ? '' : undefined);
   /** the values of a call, as far as they are written (`whole`: there come no more; `only`: with a name more it is none) */
   const takes = (t: ToolNames, written: string[], whole: boolean, only = !t.needs.length): string | undefined => {
-    const names = written.map((n) => (!t.takes.includes(n) && t.takes.includes(OTHER_VALUES[n] ?? '') ? OTHER_VALUES[n]! : n));
+    const names = written.map((n) => (t.takes.includes(n) ? n : OTHER_VALUES[n]?.find((x) => t.takes.includes(x)) ?? n));
     const has = names.length > 0 && t.needs.every((n) => names.includes(n));
     if (tagged || (has && !only)) return t.name;
     // (what a command does is written beside it, whether the tool takes that or not)

@@ -47,7 +47,7 @@ import { textCallError } from '../agents/text-call.js';
 import { AGENT_IDS, AGENTS, behindCommand, endedTalk, isAgentId, mayEndTalk, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
-import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
+import { AgentHost, agentAvailable, agentFor, agentsAsked, forgetConversation, otherAgent, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
@@ -1031,7 +1031,8 @@ export class DesktopService extends EventEmitter {
         return this.runCheck('helper');
       case 'agents.list':
         // not waited for: the first start after an install or an update unpacks the agents (seconds) – the list is
-        // known from the package meanwhile
+        // known from the package meanwhile (and one of this computer that does not answer is not waited for long)
+        await Promise.race([agentsAsked(), new Promise((r) => setTimeout(r, 2000).unref())]);
         return this.agentsList();
       // one line where the person chooses an agent and its model: the model's context window is too small for that agent
       case 'agents.window':
@@ -2292,11 +2293,11 @@ export class DesktopService extends EventEmitter {
     return run && !run.manual && !run.result ? run : undefined;
   }
 
-  /** A bundled agent by its id, one that is in the package. */
+  /** An agent by its id, one that is there: in the package, or on this computer. */
   private agentOf(agent: string): AgentId {
     if (!isAgentId(agent)) throw new Error(`no such agent: ${agent} – one of ${AGENT_IDS.join(', ')}`);
     // being unpacked (the first start): the work waits for it – the message is not turned away
-    if (!agentAvailable(agent, this.opts.agentsPackage ?? PKG_ROOT)) throw new Error(`${AGENTS[agent].title} is not in the package`);
+    if (!agentAvailable(agent, this.opts.agentsPackage ?? PKG_ROOT)) throw new Error(AGENTS[agent].missing?.() ?? `${AGENTS[agent].title} is not in the package`);
     return agent;
   }
 
@@ -3818,11 +3819,11 @@ export class DesktopService extends EventEmitter {
       const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
       await this.waitForModel(router, s, log, chosen);
       // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
-      await abortable(this.agentsReady(), ctl.signal);
+      await abortable(Promise.all([this.agentsReady(), agentsAsked([chosen])]), ctl.signal);
       const { agent, missing } = this.runnable(chosen);
       if (missing) {
         if (agent === chosen) throw new Error(missing);
-        log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
+        log.step('warn', otherAgent(chosen, agent, 'this session'), [missing]);
       }
       this.windowHolds('session', agent, s.model);
       if (s.agent?.id !== agent) {
@@ -4786,14 +4787,15 @@ export class DesktopService extends EventEmitter {
     return r.missing && this.agentsError ? { ...r, missing: `${r.missing} (${this.agentsError})` } : r;
   }
 
-  /** the bundled agents (Settings › Agents): name, pinned version, whether it is in the package, what each kind of work uses */
+  /** the agents (Settings › Agents): name, version, whether it is there, what each kind of work uses */
   private agentsList() {
     const use = { session: agentFor(this.agentChoice('session')), jira: agentFor(this.agentChoice('jira')), review: agentFor(this.agentChoice('review')) };
     // being unpacked: an agent of the pack is there in a moment
     const pkg = this.opts.agentsPackage ?? PKG_ROOT;
     const preparing = agentsUnpacking(pkg, kurultayHome());
     return {
-      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentAvailable(id, pkg), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
+      // (one that is not in the package is the person's to install: what is wrong with it is said)
+      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentAvailable(id, pkg), ...(AGENTS[id].program ? { own: true, ...(agentAvailable(id, pkg) ? {} : { missing: AGENTS[id].missing?.() }) } : {}), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
       ...(preparing ? { preparing: true } : {}),
     };
   }
@@ -4803,11 +4805,14 @@ export class DesktopService extends EventEmitter {
     if (!isAgentId(id)) throw new Error(id ? `no such agent: ${id}` : 'which agent?');
     const t0 = Date.now();
     const host = await this.agentHost();
+    await agentsAsked([id], true);
     const label = `check:${id}`;
     const cwd = join(kurultayHome(), 'agents', id, 'check');
     mkdirSync(cwd, { recursive: true });
     try {
       const h = await host.run(id, label, { cwd, purpose: 'test', label, permissions: 'read-only', home: join(kurultayHome(), 'agents', id) });
+      // (there Kurultay's own program answers the handshake: the agent itself runs once there is a conversation)
+      if (AGENTS[id].program) await h.rt.newSession(cwd, []);
       return { ok: true, version: h.rt.init?.agentInfo?.version ?? h.rt.spec.version, ms: Date.now() - t0 };
     } catch (e) {
       return { ok: false, ms: Date.now() - t0, error: errorMessage(e) };
@@ -4826,7 +4831,7 @@ export class DesktopService extends EventEmitter {
   private agentCore(id: AgentId) {
     const schema = coreSchema(id);
     const values = readAgentCore(id);
-    return { id, title: AGENTS[id].title, version: schema.version, pinned: AGENTS[id].version, source: schema.source, file: `settings.json: agentCore.${id}`, fields: coreFields(id, values), changed: Object.keys(values).length };
+    return { id, title: AGENTS[id].title, version: (AGENTS[id].program && AGENTS[id].version) || schema.version, pinned: AGENTS[id].version, source: schema.source, file: `settings.json: agentCore.${id}`, fields: coreFields(id, values), changed: Object.keys(values).length };
   }
 
   /** an agent named by the window for one run; empty: the one of the settings */
@@ -5599,8 +5604,10 @@ export class DesktopService extends EventEmitter {
    * left, pushes and opens the merge request.
    */
   private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<IssueRunReport> {
-    await abortable(this.agentsReady(), ctx.signal);
-    const agent = this.runnable(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
+    const wanted = agentFor(run.agent ?? this.agentChoice('jira'));
+    await abortable(Promise.all([this.agentsReady(), agentsAsked([wanted])]), ctx.signal);
+    const { agent, missing } = this.runnable(wanted);
+    if (missing && agent === wanted) throw new Error(missing);
     const host = await abortable(this.agentHost(), ctx.signal);
     const router = this.agentRouter();
     const chosen = this.issueModel(run.key);
@@ -5625,10 +5632,11 @@ export class DesktopService extends EventEmitter {
       run.log?.step('warn', what, [], { stage: 'agent' });
       cur.log.step('warn', what, [], { stage: 'agent' });
     }
-    const warn = (what: string): void => {
-      run.log?.step('warn', what, [], { stage: 'agent' });
-      cur.log.step('warn', what, [], { stage: 'agent' });
+    const warn = (what: string, more: string[] = []): void => {
+      run.log?.step('warn', what, more, { stage: 'agent' });
+      cur.log.step('warn', what, more, { stage: 'agent' });
     };
+    if (missing) warn(otherAgent(wanted, agent, 'this work'), [missing]);
     const pictures = pictureWatch(() => cur.turn, (what) => warn(`${what}${BESIDE_RUN}`));
     const runStart = cur.before;
     this.changed('issue', run.key);
@@ -5981,8 +5989,11 @@ export class DesktopService extends EventEmitter {
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
     const waits = new ReviewWaits((now) => r.onNow?.(now));
     waits.set('open', WAITS.start);
-    await abortable(this.agentsReady(), r.signal);
-    const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
+    const wanted = agentFor(r.agent ?? this.agentChoice('review'));
+    await abortable(Promise.all([this.agentsReady(), agentsAsked([wanted])]), r.signal);
+    const { agent, missing } = this.runnable(wanted);
+    if (missing && agent === wanted) return { summary: '', status: 'failed', steps: 0, error: missing };
+    if (missing) r.onStep?.(`${otherAgent(wanted, agent, 'this review')}: ${missing}`);
     const small = this.windowSays('review', agent, r.model);
     if (small?.stops) return { summary: '', status: 'failed', steps: 0, error: small.text };
     const host = await abortable(this.agentHost(), r.signal);
@@ -6064,6 +6075,7 @@ export class DesktopService extends EventEmitter {
         const now = waits.is(sid);
         if (now && e.type === 'thought') waits.set(sid, WAITS.think);
         if (now && e.type === 'text') waits.set(sid, WAITS.write);
+        if (e.type === 'note' && e.warn) r.onStep?.(e.text);
         if (e.type !== 'tool') return;
         const own = isKurultayTool(e.step.title) || /review_comment/.test(e.step.title);
         if (e.step.status === 'completed' || e.step.status === 'failed') {

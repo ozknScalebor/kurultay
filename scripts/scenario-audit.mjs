@@ -64,18 +64,29 @@ const LINK = /\bmklink\b|\bln\s+-s\b|New-Item\s+-ItemType\s+(Junction|SymbolicLi
 
 /**
  * The agent's steps as the turn's log has them (WorkLog.text): every step is a line "<time> KIND what",
- * a command's own line "$ command" under it.
+ * a command's own line "$ command" under it. `whole`: with the text it is given ("<<'EOF'") and what comes behind that.
  */
 export function logSteps(logText) {
   const out = [];
+  let text;
   for (const line of String(logText ?? '').split('\n')) {
+    if (text && line.startsWith('    ')) {
+      text.of.whole += line.slice(3);
+      if (text.ended) text = undefined; else if (line.trim() === text.end) text.ended = true;
+      continue;
+    }
+    text = undefined;
     const m = /^(?:\d+:\d\d(?::\d\d)? )?([A-Z]+) (.*)$/.exec(line);
     if (m) {
       out.push({ k: m[1].toLowerCase(), what: m[2], cmd: undefined });
       continue;
     }
     const c = /^ {4}\$ (.*)$/.exec(line);
-    if (c && out.length && out[out.length - 1].k === 'run' && out[out.length - 1].cmd === undefined) out[out.length - 1].cmd = c[1];
+    const of = out[out.length - 1];
+    if (!c || of?.k !== 'run' || of.cmd !== undefined) continue;
+    of.cmd = of.whole = c[1];
+    const end = /<<-?\s*(['"]?)(\w+)\1/.exec(c[1])?.[2];
+    if (end) text = { of, end, ended: false };
   }
   return out;
 }
@@ -95,8 +106,8 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
       continue;
     }
     if (st.k !== 'run' || !st.cmd) continue;
-    streak.set(st.cmd, (streak.get(st.cmd) ?? 0) + 1);
-    seen.set(st.cmd, Math.max(seen.get(st.cmd) ?? 0, streak.get(st.cmd)));
+    streak.set(st.whole, (streak.get(st.whole) ?? 0) + 1);
+    seen.set(st.whole, Math.max(seen.get(st.whole) ?? 0, streak.get(st.whole)));
   }
   const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([c, n]) => `${c.slice(0, 90)} ×${n}`);
   if (repeats.length) add(repeats.some((r) => /×([3-9]|\d\d)$/.test(r)) ? 'fail' : 'warn', 'repeated commands', repeats.slice(0, 6).join('; '));
@@ -148,6 +159,22 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   // failover and connection words a person should not see
   if (/net::ERR_|ECONNREFUSED|ETIMEDOUT/.test(logText + (turn.result?.error ?? ''))) add('warn', 'raw network error', 'a net::ERR_ / E… code shown instead of plain words');
   return f;
+}
+
+/** How often a conversation became much shorter from one request to the next (for a small window the agent sums it up), whichever agent it is. */
+export function timesShortened(ev) {
+  const talks = new Map();
+  let n = 0;
+  for (const e of ev) {
+    const d = e.data ?? {};
+    if (e.type !== 'llm.request' || !/^agent\./.test(d.purpose ?? '') || !d.talk || d.asked === 'fast') continue;
+    const was = talks.get(d.talk) ?? { prompt: 0, fell: false };
+    const fell = was.prompt > 12_000 && d.prompt < was.prompt * 0.7;
+    // (the request for the summary may be a short one already, and what follows it is shorter still: that is once)
+    if (fell && !was.fell) n++;
+    talks.set(d.talk, { prompt: d.prompt, fell });
+  }
+  return n;
 }
 
 /** The expectations of a scenario. */
@@ -365,6 +392,10 @@ export function auditExpect(sc) {
     const fo = turns.some((t) => (t.models ?? []).length > 1);
     add(fo ? 'ok' : 'fail', 'failover', fo ? 'the work went on with another model' : 'no failover seen');
   }
+  if (x.shortened) {
+    const n = turns.reduce((a, t) => a + (t.shortened ?? 0), 0);
+    add(n ? 'ok' : 'warn', 'shortened', n ? `the conversation was shortened ${n} time(s), and the work went on` : 'the conversation stayed shorter than the windows: nothing was shortened');
+  }
   for (const m of sc.models ?? []) {
     const rows = m.rows ?? [];
     if (x.modelsReachable && m.kind !== 'full-stopped') add(rows.length && rows.every((r) => r.reachable) ? 'ok' : 'fail', `models (${m.kind})`, `${rows.map((r) => `${r.name}: ${r.reachable ? `${r.tokensPerSec ?? '?'} tok/s` : `unreachable – ${r.error ?? ''}`}`).join(' · ') || m.error || 'no rows'}`);
@@ -401,6 +432,7 @@ export function auditAll(out, title = 'Scenarios') {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
       t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
+      t.shortened = timesShortened(ev);
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });

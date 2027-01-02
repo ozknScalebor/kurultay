@@ -989,12 +989,12 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('Find a setting', { exact: true }).fill('nothing like this');
   assert.equal(await w.locator('.setrow[data-path="update.url"]').isVisible(), false);
   await w.getByLabel('Find a setting', { exact: true }).fill('');
-  // Agents: the bundled agents, which one does what, what every agent is given
+  // Agents: which there are, which one does what, what every agent is given
   await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
   await w.getByRole('heading', { name: 'Settings · Agents' }).waitFor();
-  const rows = w.getByRole('list', { name: 'Bundled agents' }).getByRole('listitem');
+  const rows = w.getByRole('list', { name: 'Agents' }).getByRole('listitem');
   await rows.nth(1).waitFor();
-  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code']);
+  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Claude Code']);
   // which agent does what is said once, by the choices under it – not again as chips in the list
   assert.equal(await w.locator('.agentrow .chip').count(), 0);
   // Check starts the agent and stops it again
@@ -1004,7 +1004,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   for (const label of ['Project sessions', 'Jira issues', 'Reviews', 'Model of the Jira work', 'Ask before']) assert.equal(await w.locator(`button.info[data-about="${label}"]`).count(), 1, label);
   // the explanation shows when the pointer is on the setting's name (its i shows only then)
   await w.locator('.setrow[data-path="agents.jira"] label').hover();
-  assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*qwen – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
+  assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*qwen – [\s\S]*claude – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
   const iOf = () => w.locator('.setrow[data-path="agents.jira"] button.info').evaluate((b) => window.getComputedStyle(b).opacity);
   for (let i = 0; i < 40 && (await iOf()) !== '1'; i++) await w.waitForTimeout(25);
   assert.equal(await iOf(), '1');
@@ -1015,7 +1015,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   const coreCard = w.getByRole('region', { name: 'Agent Core' });
   const coreTabs = coreCard.getByRole('tablist', { name: 'Agent Core' });
   await coreTabs.getByRole('tab').nth(1).waitFor();
-  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code']);
+  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Claude Code']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
   assert.match(await coreCard.textContent(), /OpenCode 2\.7\.0/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
@@ -2272,7 +2272,7 @@ test('a session chooses its agent; the box\'s frame when it is focused; the rail
   const sid = () => decodeURIComponent(location.hash.split('/').pop());
   const agentSel = w.getByLabel('Agent', { exact: true });
   await agentSel.locator('option').nth(1).waitFor({ state: 'attached' });
-  assert.deepEqual(await agentSel.locator('option').allTextContents(), ['Agent: OpenCode', 'Agent: Qwen Code']);
+  assert.deepEqual(await agentSel.locator('option').allTextContents(), ['Agent: OpenCode', 'Agent: Qwen Code', 'Agent: Claude Code']);
   assert.equal(await agentSel.inputValue(), 'opencode', 'Settings › Agents › Sessions');
   // the box focused: one thin line in the accent, no wide ring around it
   await w.getByLabel('Message').focus();
@@ -3828,7 +3828,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   // the agent of the review: the one of the settings unless another is picked
   const mrPick = w.getByLabel('Agent for this review', { exact: true });
   await mrPick.locator('option').nth(1).waitFor({ state: 'attached' });
-  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code']);
+  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code', 'Claude Code']);
   assert.equal(await mrPick.inputValue(), 'opencode');
   // and its model: Auto (the best free one), or one by name – the review works on the one picked
   const modelPick = w.getByLabel('Model for this review', { exact: true });
@@ -6809,6 +6809,75 @@ test('a model that does not answer: the question in the conversation and in a re
   } finally {
     await second.close().catch(() => undefined);
     await server.close();
+  }
+});
+
+test('Claude Code is the one of this computer: without one the settings say so, and its place can be named', async () => {
+  const own = tmp('k-ui-claude-home-');
+  const none = join(own, 'nowhere', 'claude');
+  write(own, { 'settings.json': JSON.stringify({ update: { url: `${fake.url}/download/attachments/1/Kurultay.json` }, agents: { session: 'claude' } }), 'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: '' }] }) });
+  const o = launchOptions(own);
+  delete o.env.KURULTAY_TEST_AGENT;
+  const second = await _electron.launch({ ...o, env: { ...o.env, KURULTAY_CLAUDE_PATH: none } });
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await w.evaluate(() => { location.hash = '#/settings/agents'; });
+    const row = w.locator('.agentrow[data-agent="claude"]');
+    await row.locator('.agentstate', { hasText: /^Claude Code is not installed on this computer\. Kurultay works with the one you install yourself: / }).waitFor();
+    const check = w.getByRole('button', { name: 'Check Claude Code' });
+    // (it can be chosen all the same, and the choice says what it is)
+    const sessions = w.getByLabel('Project sessions', { exact: true });
+    const chosen = () => sessions.evaluate((s) => s.selectedOptions[0].textContent);
+    for (let i = 0; i < 100 && (await chosen()) !== 'Claude Code – missing'; i++) await w.waitForTimeout(50);
+    assert.equal(await chosen(), 'Claude Code – missing');
+    if (shots) await w.screenshot({ path: join(shots, 'settings-claude-missing.png') });
+    // a place where there is none
+    const place = w.getByLabel('Place of Claude Code', { exact: true });
+    await place.fill(join(own, 'claude.exe'));
+    await place.press('Tab');
+    await row.locator('.agentstate', { hasText: /^There is no Claude Code at .*claude\.exe, the place the settings name/ }).waitFor();
+    // a program that is there, and is another one
+    await place.fill(process.execPath);
+    await place.press('Tab');
+    await row.locator('.agentstate', { hasText: /does not say its version, so Kurultay cannot tell whether it is a Claude Code it can work with/ }).waitFor({ timeout: 30_000 });
+    // … and one that is too old: updated, it is there as soon as it is checked (what stands at its place may only start another file)
+    write(own, { 'tool.js': "console.log('2.1.101 (Claude Code)');\n", 'claude.js': "require('./tool.js');\n" });
+    await place.fill(join(own, 'claude.js'));
+    await place.press('Tab');
+    await row.locator('.agentstate', { hasText: /^The Claude Code of this computer is version 2\.1\.101 / }).waitFor({ timeout: 30_000 });
+    assert.equal(await chosen(), 'Claude Code – missing');
+    write(own, { 'tool.js': "console.log('2.1.400 (Claude Code)');\n" });
+    await check.click();
+    for (let i = 0; i < 400 && (await chosen()) !== 'Claude Code'; i++) await w.waitForTimeout(50);
+    assert.equal(await chosen(), 'Claude Code');
+    await row.locator('.mono', { hasText: /^2\.1\.400$/ }).waitFor();
+    // Check pressed while the place is still being typed: it is about the new place, and its answer is there
+    const said = row.locator('.agentstate');
+    write(own, { 'broken.js': "setTimeout(() => { console.error('no such instruction'); process.exit(3); }, 700);\n" });
+    await place.fill(join(own, 'broken.js'));
+    const at = await check.boundingBox();
+    await w.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await said.filter({ hasText: /^✕ .*broken\.js does not start: it ended with 3 and said: no such instruction/ }).waitFor({ timeout: 30_000 });
+    await w.waitForTimeout(1000);
+    assert.match(await said.textContent(), /^✕ .*broken\.js/, 'and it stays');
+    assert.equal(await chosen(), 'Claude Code – missing');
+    // … and one that is changed while the old one starts: what is said is about the new one
+    await check.click();
+    await said.filter({ hasText: 'starting…' }).waitFor();
+    await place.fill(join(own, 'nothing.js'));
+    await place.press('Tab');
+    await said.filter({ hasText: /^✕ There is no Claude Code at .*nothing\.js/ }).waitFor({ timeout: 30_000 });
+    assert.equal(await check.isEnabled(), true);
+    // empty: looked for again
+    await place.fill('');
+    await place.press('Tab');
+    await row.locator('.agentstate', { hasText: /^Claude Code is not installed on this computer/ }).waitFor();
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close();
   }
 });
 

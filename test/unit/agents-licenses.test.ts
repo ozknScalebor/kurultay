@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AGENT_IDS, agentLock } from '../../src/agents/specs.js';
+import { AGENT_IDS, AGENTS, agentLock } from '../../src/agents/specs.js';
 
 /** Every bundled agent and helper program carries its license, and THIRD-PARTY-AGENTS.md names what is really bundled. */
 
@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const notices = readFileSync(join(ROOT, 'THIRD-PARTY-AGENTS.md'), 'utf8');
 
 describe('third-party agent licenses', () => {
-  for (const id of AGENT_IDS) {
+  for (const id of AGENT_IDS.filter((x) => !AGENTS[x].program)) {
     const a = agentLock()[id] as { title: string; version: string; license?: string; extras?: Array<{ name: string; version: string; license: string }>; npmLock?: { dir: string; licenses?: string[] } };
     it(`${a.title}: license text, and the notices file names version ${a.version} and the license`, () => {
       const text = readFileSync(join(ROOT, 'licenses', 'agents', id, 'LICENSE'), 'utf8');
@@ -35,6 +35,12 @@ describe('third-party agent licenses', () => {
       }
     });
   }
+
+  it('Claude Code is not handed on: nothing of it is in the package, and the notices file says whose it is', () => {
+    assert.equal(existsSync(join(ROOT, 'licenses', 'agents', 'claude')), false);
+    assert.doesNotMatch(readFileSync(join(ROOT, 'package.json'), 'utf8') + readFileSync(join(ROOT, 'package-lock.json'), 'utf8') + readFileSync(join(ROOT, 'agents.lock.json'), 'utf8'), /@anthropic-ai/);
+    assert.match(notices, /Claude Code[^\n]*not part of (?:the|this) package/);
+  });
 
   it('the library that reads PDFs: its license texts, the version of the package, and the file that ships is the published one', () => {
     const pkg = join(ROOT, 'node_modules', 'unpdf');

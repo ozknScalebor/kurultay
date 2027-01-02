@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { AGENT_IDS } from '../../src/agents/specs.js';
-import { leastWindow, smallWindow, tooLongText, type AgentWork } from '../../src/agents/window.js';
+import { AGENT_IDS, type AgentId } from '../../src/agents/specs.js';
+import { leastWindow, saysNoReason, smallWindow, tooLongText, type AgentWork } from '../../src/agents/window.js';
 import { classifyHttp, isTooLong } from '../../src/llm/client.js';
 
 /** What a person reads when a model's context window is too small for an agent: before a run, and when a request did not fit. */
@@ -35,6 +35,11 @@ describe('a context window too small for an agent, in words', () => {
     assert.match(tooLongText('qwen', 'review', SAID.gateway.replace('23022', '15000')), /window is 16K tokens, Qwen Code needs about 17K for this/);
   });
 
+  it('what Claude Code says without the reason is known from what it says with one', () => {
+    for (const said of ['prompt is too long:', 'Prompt is too long', 'prompt is too long: this conversation is a single exchange and cannot be compacted — the request size comes mostly from system prompt, tool definitions, or attachments.']) assert.ok(saysNoReason(said), said);
+    for (const said of ['prompt is too long: prompt tokens: 40000', 'prompt is too long: the conversation goes round in circles (a.ts)', SAID.gateway, SAID.llama, SAID.vllm]) assert.ok(!saysNoReason(said), said);
+  });
+
   it('an agent that went round in circles in its window: what it read again and again, and what to do', () => {
     const said = 'Internal error: The agent goes round in circles (radio.cpp): the context window is shortened again and again, and nothing new is done';
     assert.equal(tooLongText('opencode', 'session', said, 32_768), 'OpenCode went round in circles, so Kurultay ended the turn: it read radio.cpp again and again, and each time its conversation became too long for the model\'s context window (32K tokens) and was shortened before anything came of it. Ask for the work in smaller parts – some lines or some functions at a time –, or choose a model with a larger window.');
@@ -62,8 +67,10 @@ describe('a context window too small for an agent, in words', () => {
   });
 
   it('before a run: nothing where the agent has room, a line where it only just works, and where it cannot it is not started', () => {
-    const at = (agent: 'qwen' | 'opencode', work: AgentWork) => [8192, 10_240, 12_288, 16_384, 24_576, 32_768].map((w) => { const s = smallWindow(agent, work, w); return !s ? 'works' : s.stops ? 'cannot' : 'just'; });
-    // (as measured with both agents)
+    const at = (agent: AgentId, work: AgentWork) => [8192, 10_240, 12_288, 16_384, 24_576, 32_768].map((w) => { const s = smallWindow(agent, work, w); return !s ? 'works' : s.stops ? 'cannot' : 'just'; });
+    // (as measured with each agent)
+    assert.deepEqual(at('claude', 'review'), ['just', 'just', 'just', 'works', 'works', 'works']);
+    assert.deepEqual(at('claude', 'session'), ['cannot', 'cannot', 'cannot', 'just', 'just', 'works']);
     assert.deepEqual(at('qwen', 'review'), ['cannot', 'just', 'just', 'works', 'works', 'works']);
     assert.deepEqual(at('qwen', 'session'), ['cannot', 'cannot', 'cannot', 'just', 'works', 'works']);
     assert.deepEqual(at('opencode', 'review'), ['just', 'just', 'just', 'works', 'works', 'works']);

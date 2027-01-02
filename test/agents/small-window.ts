@@ -11,15 +11,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
 import { DesktopService } from '../../src/desktop/service.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { secondLook, until, type Session } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
+import { CALLS, SUMMARY_ASKED, agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const FILES = 5;
 /** the lines of each file: so long that some work fills the window before the agent shortens the conversation by itself, and some after */
 const LINES = [100, 130];
@@ -28,10 +27,7 @@ const STATS = 'def mean(values):\n    return sum(values) / len(values)\n\n\ndef 
 
 export function agentSmallWindow(id: AgentId): void {
   const spec = AGENTS[id];
-  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
-  let installed = false;
-  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const skip = missing(id);
 
   describe(`${spec.title}: a window of 16K tokens`, { skip, timeout: 600_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-small-${id}-`)));
@@ -52,14 +48,14 @@ export function agentSmallWindow(id: AgentId): void {
       const all = JSON.stringify(req.messages);
       // the conversation became too long: a summary as a small model writes it – the task is not in it, nor any of the
       // headings it was told to use. (OpenCode asks with the tools of the work, Qwen Code without)
-      const summary = /Return only the structured summary in the requested format\.|did not fill in the required summary template\./.exec(JSON.stringify(req.messages.at(-1)?.content))?.[0];
+      const summary = SUMMARY_ASKED.exec(JSON.stringify(req.messages.at(-1)?.content))?.[0];
       if (summary || (!names.length && all.length >= 8000)) {
         if (!summary?.startsWith('did not')) summaries++;
         return { content: `SUMMARY\n1. Some files were to be read.\n2. Read so far: ${read} files` };
       }
       if (!names.length) return { content: 'Title' };
       seen.push(req);
-      const open = (path: string): MockReply => ({ content: 'I read the file first.', toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: path } } : { name: 'read', args: { path } } });
+      const open = (path: string): MockReply => ({ content: 'I read the file first.', toolCall: CALLS[id].read(path) });
       if (/You review a merge request|You check the findings/.test(all)) {
         const user = req.messages.map((m) => m.role).lastIndexOf('user');
         const asked = String(req.messages[user]?.content ?? '');
@@ -73,7 +69,7 @@ export function agentSmallWindow(id: AgentId): void {
       }
       if (!all.includes('MARKER-7788')) return { content: 'I do not see a task. What should I do?' };
       if (read < FILES) return open(join(work, `part${read++}.txt`));
-      if (!existsSync(join(work, 'result.txt'))) return { toolCall: names.includes('write_file') ? { name: 'write_file', args: { file_path: join(work, 'result.txt'), content: 'MARKER-7788\n' } } : { name: 'write', args: { path: join(work, 'result.txt'), content: 'MARKER-7788\n' } } };
+      if (!existsSync(join(work, 'result.txt'))) return { toolCall: CALLS[id].write(join(work, 'result.txt'), 'MARKER-7788\n') };
       return { content: 'All of them are read, and result.txt has the word.' };
     };
 
@@ -125,7 +121,7 @@ export function agentSmallWindow(id: AgentId): void {
     };
 
     // (OpenCode's always did: its first request takes 8,000 tokens, Qwen Code's took 23,000)
-    if (id === 'qwen') it('a review of a small merge request comes to its findings', async () => {
+    if (id !== 'opencode') it('a review of a small merge request comes to its findings', async () => {
       await svc.call('reviews.list', { refresh: true });
       await svc.call('reviews.start', { id: gl.id(1) });
       const r = await until(async () => {
@@ -155,10 +151,10 @@ export function agentSmallWindow(id: AgentId): void {
     });
 
     // (OpenCode gets by there: its first request fits into 8K)
-    if (id === 'qwen') it('… and when the server alone knows how small its window is (the settings say more), in words, too', async () => {
+    if (id !== 'opencode') it('… and when the server alone knows how small its window is (the settings say more), in words, too', async () => {
       models({ tiny: 32_768 });
       const t = await session();
-      assert.match(t.result?.error ?? '', /^The model's context window is 8K tokens, Qwen Code needs about \d+K for this: choose a model with a larger window\.$/);
+      assert.match(t.result?.error ?? '', /^The model's context window is 8K tokens, .* needs about \d+K for this: choose a model with a larger window\.$/);
       assert.equal(t.result?.status, 'failed');
     });
   });

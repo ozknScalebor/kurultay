@@ -14,25 +14,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { AgentRuntime } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import { agentHomeFor } from '../../src/agents/host.js';
-import { AGENTS } from '../../src/agents/specs.js';
+import { AGENTS, AGENT_IDS } from '../../src/agents/specs.js';
 import { LlmGateway } from '../../src/agents/gateway.js';
 import { kurultayHome } from '../../src/config.js';
 import { startMockServer, type MockServerHandle, type Msg } from '../../src/mock/server.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { CALLS, agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-
-for (const agent of ['opencode', 'qwen'] as const) {
+for (const agent of AGENT_IDS) {
 const title = AGENTS[agent].title;
-const installDir = join(process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents'), agent);
-let installed = false;
-try { installed = existsSync(join(installDir, AGENTS[agent].bin())); } catch { installed = false; }
+const installDir = join(agentsDir, agent);
 
-describe(`${title} in a Jira work tree: every step stays quick`, { skip: installed ? false : `${title} is not installed – run: node scripts/fetch-agents.mjs ${agent}`, timeout: 110_000 }, () => {
+describe(`${title} in a Jira work tree: every step stays quick`, { skip: missing(agent), timeout: 110_000 }, () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-oc-steps-')));
   const work = join(base, 'tree');
   const homeBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
@@ -54,11 +50,8 @@ describe(`${title} in a Jira work tree: every step stays quick`, { skip: install
       id: 'm-strong', quality: 'good' as const, tools: true, ctx: 200_000,
       handler: (r: { tools?: unknown[]; messages: Msg[] }) => {
         if (!r.tools?.length) return { content: 'Steps' };
-        // the agent's own shell tool (bash, run_shell_command)
-        const names = (r.tools as Array<{ function?: { name: string }; name?: string }>).map((t) => t.function?.name ?? t.name ?? '');
-        const shell = names.find((x) => /^(bash|run_shell_command|shell)$/i.test(x)) ?? 'bash';
         const n = r.messages.slice(lastUser(r.messages) + 1).filter((m) => m.role === 'tool').length;
-        return n < 6 ? { toolCall: { name: shell, args: { command: `echo ${round}-${n} > f${round}-${n}.txt`, description: 'write a file', is_background: false } } } : { content: 'DONE' };
+        return n < 6 ? { toolCall: CALLS[agent].run(`echo ${round}-${n} > f${round}-${n}.txt`) } : { content: 'DONE' };
       },
     };
     mock = await startMockServer([model, { ...model, id: 'm-quick' }]);

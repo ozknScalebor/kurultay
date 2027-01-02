@@ -5,17 +5,16 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { DesktopService } from '../../src/desktop/service.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
+import { agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
 type Line = { kind: string; what: string };
 type View = {
@@ -36,10 +35,7 @@ async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Pro
 
 export function agentIdleResume(id: AgentId): void {
   const spec = AGENTS[id];
-  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
-  let installed = false;
-  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const skip = missing(id);
 
   describe(`${spec.title}: a session's agent ended while it waited goes on with its conversation`, { skip, timeout: 600_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-idle-${id}-`)));

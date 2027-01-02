@@ -1,0 +1,424 @@
+{
+  "agent": "claude",
+  "version": "2.1.358",
+  "source": "the settings its makers document (https://code.claude.com/docs/en/settings), in the words of Kurultay: written by hand, the program is not part of the package",
+  "settings": [
+    {
+      "key": "language",
+      "group": "Model",
+      "type": "text",
+      "description": "The language Claude Code answers in, by its name (for example \"turkish\"). Empty: the language of your message."
+    },
+    {
+      "key": "outputStyle",
+      "group": "Model",
+      "type": "text",
+      "description": "The name of an output style: another role, tone or form for its answers (for example \"Explanatory\", or one of the project in .claude/output-styles)."
+    },
+    {
+      "key": "autoCompactEnabled",
+      "group": "Context",
+      "type": "boolean",
+      "description": "Shortens a conversation that gets too long for the window of the model. Off: the turn ends there, and you start a new session.",
+      "default": true
+    },
+    {
+      "key": "bashOutputMaxChars",
+      "group": "Context",
+      "type": "number",
+      "description": "How many characters of what a command prints the model gets at once; the rest is kept in a file it can read. Kurultay sets it by the window of the model.",
+      "min": 4000
+    },
+    {
+      "key": "claudeMdExcludes",
+      "group": "Context",
+      "type": "list",
+      "description": "CLAUDE.md files that are not read: a path or a pattern on each line (for a large repository with the rules of other teams).",
+      "default": []
+    },
+    {
+      "key": "skillListingBudgetFraction",
+      "group": "Context",
+      "type": "number",
+      "description": "The part of the window the list of skills may take, as a fraction (0.01 is one percent).",
+      "min": 0,
+      "default": 0.01
+    },
+    {
+      "key": "skillListingMaxDescChars",
+      "group": "Context",
+      "type": "number",
+      "description": "How many characters of the description of each skill stand in that list.",
+      "min": 1,
+      "default": 1536
+    },
+    {
+      "key": "skillOverrides",
+      "group": "Context",
+      "type": "json",
+      "description": "Skills that are left out of the list or shortened to their name, by the name of the skill, without a change to its file."
+    },
+    {
+      "key": "hooks",
+      "group": "Hooks",
+      "type": "json",
+      "description": "Your own commands at fixed points of its work (before a tool, after an edit, …), as its settings file has them. They run on this computer, also in Jira works and reviews. What Kurultay asks you about is still asked."
+    },
+    {
+      "key": "theme",
+      "group": "Terminal (kurultay tui)",
+      "type": "text",
+      "description": "The colours of its terminal interface (for example \"dark\", \"light\", \"dark-daltonized\")."
+    },
+    {
+      "key": "editorMode",
+      "group": "Terminal (kurultay tui)",
+      "type": "enum",
+      "description": "The keys of its input line.",
+      "options": [
+        "normal",
+        "vim"
+      ],
+      "default": "normal"
+    },
+    {
+      "key": "tui",
+      "group": "Terminal (kurultay tui)",
+      "type": "enum",
+      "description": "How it draws the terminal.",
+      "options": [
+        "default",
+        "fullscreen"
+      ]
+    },
+    {
+      "key": "viewMode",
+      "group": "Terminal (kurultay tui)",
+      "type": "enum",
+      "description": "How much of its steps is shown when a session begins.",
+      "options": [
+        "default",
+        "verbose",
+        "focus"
+      ],
+      "default": "default"
+    },
+    {
+      "key": "statusLine",
+      "group": "Terminal (kurultay tui)",
+      "type": "json",
+      "description": "A command of yours that writes the line below the input, as its settings file has it."
+    },
+    {
+      "key": "spinnerTipsEnabled",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Shows tips while it works.",
+      "default": true
+    },
+    {
+      "key": "showTurnDuration",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Says how long an answer took.",
+      "default": true
+    },
+    {
+      "key": "prefersReducedMotion",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Draws less that moves.",
+      "default": false
+    },
+    {
+      "key": "syntaxHighlightingDisabled",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Shows code and changes without colours.",
+      "default": false
+    },
+    {
+      "key": "terminalProgressBarEnabled",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Shows the progress in the tab of a terminal that can.",
+      "default": true
+    },
+    {
+      "key": "autoScrollEnabled",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Follows new text to the end in full screen.",
+      "default": true
+    },
+    {
+      "key": "axScreenReader",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Writes in a way a screen reader can follow.",
+      "default": false
+    },
+    {
+      "key": "respectGitignore",
+      "group": "Terminal (kurultay tui)",
+      "type": "boolean",
+      "description": "Leaves files git ignores out of the list behind \"@\".",
+      "default": true
+    },
+    {
+      "key": "model",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "The model it starts with."
+    },
+    {
+      "key": "modelOverrides",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "Other names for models."
+    },
+    {
+      "key": "availableModels",
+      "group": "Set by Kurultay",
+      "type": "list",
+      "description": "The models its list offers."
+    },
+    {
+      "key": "fallbackModel",
+      "group": "Set by Kurultay",
+      "type": "list",
+      "description": "The models that take over."
+    },
+    {
+      "key": "modelSettings",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "What it keeps for each model."
+    },
+    {
+      "key": "autoCompactWindow",
+      "group": "Set by Kurultay",
+      "type": "number",
+      "description": "How full the window gets before the conversation is shortened."
+    },
+    {
+      "key": "env",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "Variables for the agent and its commands."
+    },
+    {
+      "key": "apiKeyHelper",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "A command that gives the key of the model server."
+    },
+    {
+      "key": "customHeadersHelper",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "A command that gives headers for it."
+    },
+    {
+      "key": "proxyAuthHelper",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "A command that signs in at a proxy."
+    },
+    {
+      "key": "awsAuthRefresh",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Sign-in of a cloud."
+    },
+    {
+      "key": "awsCredentialExport",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Sign-in of a cloud."
+    },
+    {
+      "key": "gcpAuthRefresh",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Sign-in of a cloud."
+    },
+    {
+      "key": "otelHeadersHelper",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "A command for its telemetry."
+    },
+    {
+      "key": "autoUpdatesChannel",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Where it takes its updates from."
+    },
+    {
+      "key": "minimumVersion",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "The oldest version an update may bring."
+    },
+    {
+      "key": "enabledPlugins",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "Plugins of a marketplace."
+    },
+    {
+      "key": "extraKnownMarketplaces",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "Marketplaces of plugins."
+    },
+    {
+      "key": "disableClaudeAiConnectors",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Connectors of an account."
+    },
+    {
+      "key": "disableDeepLinkRegistration",
+      "group": "Set by Kurultay",
+      "type": "enum",
+      "description": "Do not make Claude Code the program that opens its own links (claude-cli://) on this computer.",
+      "options": [
+        "disable"
+      ]
+    },
+    {
+      "key": "disableRemoteControl",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Work on it from another device."
+    },
+    {
+      "key": "skipWebFetchPreflight",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Asks the internet before it fetches a page."
+    },
+    {
+      "key": "crossSessionInbound",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Messages of other sessions."
+    },
+    {
+      "key": "permissions",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "What is allowed, asked and refused."
+    },
+    {
+      "key": "sandbox",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "A sandbox around its commands."
+    },
+    {
+      "key": "disableAutoMode",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "A model that decides what is asked."
+    },
+    {
+      "key": "disableSkillShellExecution",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Commands a skill runs while it is read."
+    },
+    {
+      "key": "enableAllProjectMcpServers",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "MCP servers of a project."
+    },
+    {
+      "key": "enabledMcpjsonServers",
+      "group": "Set by Kurultay",
+      "type": "list",
+      "description": "MCP servers of a project."
+    },
+    {
+      "key": "disabledMcpjsonServers",
+      "group": "Set by Kurultay",
+      "type": "list",
+      "description": "MCP servers of a project."
+    },
+    {
+      "key": "autoMemoryEnabled",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Notes it keeps for itself."
+    },
+    {
+      "key": "idleCompaction",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Shortens a conversation nobody is in."
+    },
+    {
+      "key": "precomputeCompactionEnabled",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Writes a summary before one is needed."
+    },
+    {
+      "key": "disableAllHooks",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Turns every hook off."
+    },
+    {
+      "key": "disableWorkflows",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Many agents at once, in the background."
+    },
+    {
+      "key": "workflowKeywordTriggerEnabled",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "A word in a message that starts them."
+    },
+    {
+      "key": "fileCheckpointingEnabled",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "Its own record of the files before each edit."
+    },
+    {
+      "key": "plansDirectory",
+      "group": "Set by Kurultay",
+      "type": "text",
+      "description": "Where a plan is written."
+    },
+    {
+      "key": "cleanupPeriodDays",
+      "group": "Set by Kurultay",
+      "type": "number",
+      "description": "How long it keeps a conversation."
+    },
+    {
+      "key": "attribution",
+      "group": "Set by Kurultay",
+      "type": "json",
+      "description": "What it adds to commits and merge requests."
+    },
+    {
+      "key": "includeCoAuthoredBy",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "What it adds to commits."
+    },
+    {
+      "key": "includeGitInstructions",
+      "group": "Set by Kurultay",
+      "type": "boolean",
+      "description": "What it is told about commits."
+    }
+  ]
+}

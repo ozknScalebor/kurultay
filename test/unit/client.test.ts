@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { after, describe, it } from 'node:test';
-import { OpenAICompatClient, toLlmError } from '../../src/llm/client.js';
+import { OpenAICompatClient, streamedError, toLlmError } from '../../src/llm/client.js';
 import { LlmError } from '../../src/llm/types.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 
@@ -54,6 +54,33 @@ describe('OpenAICompatClient', () => {
     const s = await startMockServer([{ id: 'oom', quality: 'good', tools: true, ctx: 8192, handler: () => ({ raw }) }]);
     servers.push(s);
     await assert.rejects(client(s.url).chat('oom', { messages: [{ role: 'user', content: 'x' }] }), (e: unknown) => e instanceof LlmError && e.kind === 'server' && /CUDA/.test(e.message));
+  });
+
+  it('an error said in an answer that began well is the one it names', () => {
+    const of = (text: string): unknown[] | undefined => {
+      const e = streamedError(text, 'm@a');
+      return e && [e.kind, e.status, e.message];
+    };
+    assert.deepEqual(of('data: {"error":{"message":"Invalid schema for function","code":400}}\n\n'), ['bad_request', 400, 'stream error (m@a): Invalid schema for function']);
+    assert.deepEqual(of('data: {"error":{"message":"The tool choice is not supported","code":"x","status":"422"}}\n\n')!.slice(0, 2), ['bad_request', 422]);
+    assert.deepEqual(of('data: {"error":{"message":"no","status":429}}\n\n'), ['rate_limit', 429, 'stream error (m@a): no']);
+    assert.deepEqual(of('data: {"error":{"message":"no","code":"invalid","type":"x"}}\n\n'), ['server', undefined, 'stream error (m@a): no']);
+    assert.deepEqual(of('data: {"error":{"message":"no","code":200}}\n\n'), ['server', undefined, 'stream error (m@a): no'], 'no status of an error');
+    for (const text of ['data: {"error":"no"}', '{"error":"no"}\n', '{\n  "error": "no"\n}', 'error: {"message":"no"}\n\n', 'data: {"object":"error","message":"no"}\n\n', ': ping\n\ndata:{"error": {"message": "no"}}\r\n\r\n']) assert.deepEqual(of(text), ['server', undefined, 'stream error (m@a): no'], text);
+    assert.match(String(of('data: {"error":{"message":{"detail":"no"}}}')![2]), /\{"detail":"no"\}/);
+    assert.equal(of('data: {"object":"error","message":"maximum context length is 10 tokens","code":400}')![0], 'context_length');
+    for (const none of ['', 'data: [DONE]', 'data: {"choices":[{"delta":{"content":"\\"error\\": {}"}}]}', 'data: {"error":null,"choices":[]}', 'data: {"error": {"mess', 'error: no JSON', 'the "error" is here']) assert.equal(of(none), undefined, none);
+  });
+
+  it('… but a 400 there says nothing by itself: SGLang, and vLLM for many errors, names it for whatever failed while it wrote', () => {
+    const of = (message: string, code = 400): unknown[] => { const e = streamedError(`data: ${JSON.stringify({ error: { object: 'error', message, type: 'BadRequestError', param: null, code } })}\n\n`, 'm@a')!; return [e.kind, e.status]; };
+    for (const its of ['no', 'EngineCore encountered an issue. See stack trace (above) for the root cause.', 'CUDA out of memory. Tried to allocate 2.00 GiB', 'Background loop has errored already.', 'list index out of range', 'Request timed out in the queue', 'The request was aborted', 'CUDA error: invalid device ordinal', "'NoneType' object has no attribute 'content'", 'probability tensor contains either `inf`, `nan` or element < 0', 'Internal server error', '']) {
+      assert.deepEqual(of(its), ['server', undefined], its);
+      assert.deepEqual(of(its, 500), ['server', 500], its);
+    }
+    for (const asked of ['Conversation roles must alternate user/assistant/user/assistant/...', 'Error rendering prompt with jinja template: "No user query found in messages."', 'Grammar error: Unimplemented keys: ["uniqueItems"]', 'Failed to parse the JSON schema of a tool', 'This model does not support image input', "Invalid 'tools' in payload", 'max_tokens must be at least 1, got -5', 'temperature must be non-negative, got -1.0']) assert.deepEqual(of(asked), ['bad_request', 400], asked);
+    // (too long is too long, whoever says it with which number)
+    for (const code of [400, 500]) assert.equal(of("This model's maximum context length is 32768 tokens. However, your prompt contains 40000 input tokens", code)[0], 'context_length');
   });
 
   it('classifies HTTP errors', async () => {

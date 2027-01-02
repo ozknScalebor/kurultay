@@ -7,6 +7,7 @@ type Audit = {
   diffFiles: (diff: string) => string[];
   auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string) => Finding[];
   auditExpect: (sc: unknown) => Finding[];
+  timesShortened: (ev: unknown[]) => number;
   auditAll: (out: string, title?: string) => { summary: string; results: Array<{ id: string; verdict: string }> };
 };
 const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
@@ -115,6 +116,20 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual([levels(f, 'asked'), levels(f, 'steps')], [['ok', 'fail'], ['ok', 'fail']]);
   });
 
+  it('a conversation that was shortened: seen from the length of its requests, whichever agent it is', async () => {
+    const a = await load();
+    const ask = (prompt: number, more: object = {}) => ev('llm.request', 'm1@a', { purpose: 'agent.session', talk: 'one', prompt, ...more });
+    assert.equal(a.timesShortened([ask(11_000), ask(30_000), ask(58_000), ask(9000), ask(14_000)]), 1);
+    // (the request for the summary is a short one already: still once)
+    assert.equal(a.timesShortened([ask(58_000), ask(28_000), ask(9000), ask(31_000), ask(12_000)]), 2);
+    // other conversations, and what goes to the helper beside it, say nothing of it; nor does a short one
+    assert.equal(a.timesShortened([ask(58_000), ask(9000, { talk: 'sub' }), ask(900, { asked: 'fast' }), ask(2000, { purpose: 'probe' }), ev('llm.response', 'm1@a', { in: 5 }), ask(59_000)]), 0);
+    assert.equal(a.timesShortened([ask(11_000), ask(5000)]), 0);
+    const expect = { shortened: true };
+    assert.deepEqual(levels(a.auditExpect({ expect, turns: [{ shortened: 0 }, { shortened: 1 }] }), 'shortened'), ['ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect, turns: [{ shortened: 0 }] }), 'shortened'), ['warn']);
+  });
+
   it('skills asked for: enough of them in Kurultay\'s skills, one with its files, none left in the project', async () => {
     const a = await load();
     const x = { skills: { min: 2, withFiles: 1 } };
@@ -173,6 +188,11 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(loop, 'repeated commands'), []);
     const stuck = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(check, check, edit, check), '', 'r', 'linux');
     assert.deepEqual(levels(stuck, 'repeated commands'), ['warn'], 'twice in a row without a change');
+    // a small program written into a command: another one, or run in another way, is another command
+    const probe = (text: string, then: string): string => `0:01 RUN running \`cat\`\n    $ cat > P.java <<'EOF' && echo ok\n    ${text}\n    EOF\n    ${then}\n    its output\n`;
+    const probes = (...all: string[]) => levels(a.auditTurn({ text: 'x', result: { status: 'done' } }, [], all.join(''), '', 'r', 'linux'), 'repeated commands');
+    assert.deepEqual(probes(probe('one', 'java P'), probe('two', 'java P'), probe('two', 'java -cp out P')), []);
+    assert.deepEqual(probes(probe('one', 'java P'), probe('one', 'java P'), probe('one', 'java P')), ['fail']);
   });
 
   it('a conversation: which turns may change the project', async () => {
