@@ -42,6 +42,7 @@
 - **A git server that takes no push options gets the push without them.** With no access token Kurultay asks GitLab with them to open the merge request; a server that takes none refused the whole push, and a Jira work failed at its last step. The branch is pushed now, and the request is opened on the server.
 - **What you write in place of *Allow* or *Reject* reaches the agent.** Words of your own under a question about a step, or about a plan, ended the turn and were lost. The step is not done, and your words are the next message. After *Keep planning* the turn no longer reads *The agent ended without an answer*.
 - **The log of a work says more of a step.** The whole command stands in its detail and in the *Full log*, above what it printed; an edit that was refused or failed is *not done*, with the reason, and is no green change; the agent's list of things to do is a step that names them.
+- **A very tall or wide picture is still one a model can look at.** The agent makes it smaller once more before it goes to the model, and its short side could end thinner than the model's server takes.
 - **What Kurultay knows of your issues is not lost while another program has that file open** (an antivirus, a backup). On Windows it was taken for a broken file then, and the next step of a work wrote over it.
 
 ## v0.6.7

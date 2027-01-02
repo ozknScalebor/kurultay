@@ -742,7 +742,7 @@ test('every kind of picture as the model gets it: a camera\'s turn, see-through,
     [made('screen.png', png(1920, 1080)), (p, same) => assert.ok(same, 'a full screen as it is')],
     [made('large.png', png(8000, 6000, { stripe: true })), (p) => { assert.ok(p.w * p.h <= 1920 * 1200 * 1.001 && Math.abs(p.w / p.h - 4 / 3) < 0.01 && p.w > 1700, `${p.w} x ${p.h}`); assert.ok(p.corner[0] > 200 && p.topRight[0] < 60); }],
     [made('dot.png', png(1, 1)), (p) => assert.deepEqual([p.w, p.h], [32, 32])],
-    [made('tall.png', png(40, 12_000)), (p) => assert.ok(p.h / p.w <= 100 && p.w >= 32, `${p.w} x ${p.h}`)],
+    [made('tall.png', png(40, 12_000)), (p) => assert.ok((p.w * 2000) / p.h >= 32, `${p.w} x ${p.h}: an agent that brings the long side to 2000 leaves too little of the short one for a model`)],
   ];
   for (let i = 0; i < cases.length; i += 7) {
     const part = cases.slice(i, i + 7);
