@@ -388,6 +388,8 @@ interface LiveTurn {
   next?: { text: string; mode: Turn['mode']; parts: string[]; /** which of them the agent is only to weigh */ weigh?: boolean[] };
   /** what was written after Stop was pressed, while the turn still ends: that is meant to be sent – it is the next turn */
   after?: LiveTurn['next'];
+  /** the next turn begins with what stood below the command of this one ("/clear") */
+  below?: boolean;
   /** the agent's answer so far (its text) */
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
@@ -1083,7 +1085,8 @@ export class DesktopService extends EventEmitter {
       case 'sessions.send': {
         // (a turn that runs: what waits for it is looked at when it begins)
         if (!this.running.has(s('id'))) this.windowHolds('session', s('agent') || this.get(s('id')).agent?.id || '', typeof p.model === 'string' ? p.model : this.get(s('id')).model);
-        const [first, ...later] = asWritten(fewFiles(s('text')), this.get(s('id')).wrote ?? [], (x) => this.mayEndTalk(this.get(s('id')), x));
+        const [first, ...later] = asWritten(s('text'), this.get(s('id')).wrote ?? [], (x) => this.mayEndTalk(this.get(s('id')), x));
+        [first, ...later].forEach(fewFiles);
         const r = this.sendWritten(s('id'), first, modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
         for (const text of later) this.sendWritten(s('id'), text, modeOf(s('mode')));
         this.setBox(s('id'), '');
@@ -3560,7 +3563,7 @@ export class DesktopService extends EventEmitter {
     }
     live.over = this.runTurn(s, t, live).finally(() => {
       const [next, ...later] = live.next && !ctl.signal.aborted ? this.waiting(s, live.next) : [];
-      if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${titleOf(next.text).split('\n')[0].slice(0, 160)}`);
+      if (next) log.step('info', `${live.below ? 'what stood below the command is the next turn' : 'you wrote while this turn ended – it is the next turn'}: ${titleOf(next.text).split('\n')[0].slice(0, 160)}`);
       // stopped: what waited is not sent – it goes back into the box, as it was written
       else if (live.next) this.intoBox(s.id, live.next.parts);
       t.log = log.snapshot();
@@ -4039,6 +4042,7 @@ export class DesktopService extends EventEmitter {
           t.text = command;
           const { next } = live;
           live.next = undefined;
+          live.below = true;
           for (const [i, part] of [rest, ...(next?.parts ?? [])].entries()) DesktopService.wait(live, 'next', part, next?.mode ?? t.mode, i ? !!next?.weigh?.[i - 1] : !!t.weigh);
         }
         log.step('info', 'the conversation starts anew: the agent is told nothing of what was said until here', [], { stage: 'agent' });

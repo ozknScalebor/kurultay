@@ -159,6 +159,8 @@ describe('a message that begins the agent\'s conversation anew', () => {
       await svc.call('sessions.send', { id, text });
       const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === length + 2 ? x : undefined; }, 60_000, 'the turn below the command');
       assert.deepEqual(s.turns.slice(length).map((t) => [t.text, !!t.anew]), [[command, true], [rest, false]]);
+      const lines = s.turns[length].log.stages.flatMap((x) => x.lines).map((l) => l.what);
+      assert.ok(lines.some((l) => l.startsWith('what stood below the command is the next turn: ')) && !lines.some((l) => l.startsWith('you wrote while')), lines.join('\n'));
       assert.equal(heard.length, 1, 'the conversation is a new one');
       assert.ok(heard[0].startsWith(told(project)) && heard[0].includes(rest.replace(pic.mark, '').trim()), heard[0]);
       if (rest.includes(pic.mark)) assert.match(heard[0], /picture\.png/);
@@ -212,6 +214,29 @@ describe('a message that begins the agent\'s conversation anew', () => {
         assert.deepEqual(s.turns.slice(1).map((t) => t.text), turns, String(closed));
         assert.deepEqual(s.turns.slice(1).map((t) => !!t.anew), turns.map((t) => /^\/(clear|new)$/.test(t)));
       }
+    } finally { kit.script = script; }
+  });
+
+  it('… also when they have more files together than one message may have: each is counted for itself', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const marks: string[] = [];
+    for (let i = 0; i < 12; i++) marks.push(((await svc.call('files.add', { name: `n${i}.txt`, data: Buffer.from(`file ${i}\n`) })) as { mark: string }).mark);
+    const go = join(project, 'go');
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    const written = [`These six\n\n${marks.slice(0, 6).join(' ')}`, '/clear', `And these\n\n${marks.slice(6).join(' ')}`];
+    try {
+      const id = await start(project, 'Begin');
+      await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+      for (const text of written) await svc.call('sessions.send', { id, text });
+      await svc.call('sessions.stop', { id });
+      await kit.ended(svc, id);
+      const { text } = (await svc.call('sessions.takeUnsent', { id })) as { text: string };
+      const box = `${wordsOf(text)}\n\n${marks.join(' ')}`;
+      await assert.rejects(svc.call('sessions.send', { id, text: box.replace('/clear', '') }), /12 files are attached, and a message takes 10 at most – remove 2$/, 'in one message they are too many');
+      await svc.call('sessions.send', { id, text: box });
+      const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 4 ? x : undefined; }, 60_000, 'the turns of the box');
+      assert.deepEqual(s.turns.slice(1).map((t) => t.text), written);
     } finally { kit.script = script; }
   });
 
