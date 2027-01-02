@@ -1,0 +1,292 @@
+## Work – 14 steps (0:47) [done]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting Qwen Code
+0:01 MODEL Qwen Code 0.36.0 works on it
+0:05 SEARCH searching: Grep: 'Size' in pdfsam-tools
+    Tool output was too large and has been truncated.
+    The full output has been saved to: /home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/agents/qwen/qwen/tmp/688f009e0072b84ed1919cee45106984cedc3cf734801083ad4feb18cf69d396/grep_search_6c376d8fd9ef.output
+    Total characters: 25143; total lines: 124.
+    Full output sha256: c5e7a3a7e681832dee35283397df07c5ed5bf9e96c499d9a5040a74366f8fc7a
+    Page in with read_file using the absolute file_path above, offset (zero-based line) and limit (line count).
+    The truncated output below shows the beginning and end of the content. The marker '... [CONTENT TRUNCATED] ...' indicates where content was removed.
+    
+    Truncated part of the output:
+    Found 127 matches for pattern "Size" in path "/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools":
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-backpages/src/test/java/org/pdfsam/tools/backpages/AddBackpagesParametersBuilderTest.java:62:        assertEquals(1, params.getSourceList().size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeOptionsPane.java:85:                "Set whether pages should be resized to all have the same width as the first one");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java:50:        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java:49:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java:109:        assertEquals(2, input.getValue().getPageSelection().size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java:102:        assertEquals(2, ranges.getValue().size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/test/java/org/pdfsam/tools/splitbybookmarks/SplitOptionsPaneTest.java:142:        assertEquals(6, levelCombo.getItems().size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java:73:        assertEquals(1, inputs.size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java:78:        assertEquals(3, input.getPages(5).size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java:91:        assertEquals(1, inputs.size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java:94:        assertEquals(4, input.getPages(5).size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java:107:        assertEquals(2, inputs.size());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/pom.xml:4:	<description>PDFsam split by size tool</description>
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/pom.xml:13:	<artifactId>pdfsam-split-by-size</artifactId>
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/pom.xml:15:	<name>PDFsam split by size tool</name>
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/pom.xml:25:							<Automatic-Module-Name>org.pdfsam.tools.splitbysize</Automatic-Module-Name>
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractToolPanel.java:92:            data.put("input.size", "1");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:46:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeTool.java:19:package org.pdfsam.tools.splitbysize;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeTool.j...
+    
+    ---
+    ... [CONTENT TRUNCATED] ...
+    ---
+    
+    .../pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SizeUnit.java:46:    SizeUnit(String name, String symbol) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:19:package org.pdfsam.tools.splitbysize;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:37:import org.sejda.model.parameter.SplitBySizeParameters;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:44:import static org.pdfsam.tools.splitbysize.SplitBySizeTool.TOOL_ID;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:49:public class SplitBySizeToolPanel extends BaseToolPanel {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:58:    public SplitBySizeToolPanel(@Named(TOOL_ID + "field") BrowsableOutputDirectoryField destinationDirectoryField,
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:89:    protected Builder<SplitBySizeParameters> getBuilder(Consumer<String> onError) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java:90:        SplitBySizeParametersBuilder builder = new SplitBySizeParametersBuilder();
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:19:package org.pdfsam.tools.splitbysize;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:48:        implements TaskParametersBuildStep<SplitBySizeParametersBuilder>, RestorableView, ResettableView {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:56:        this.field.setPromptText(i18n().tr("Set the size to split at"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:58:        this.field.setErrorMessage(i18n().tr("Size must be a number"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:59:        this.field.setId("sizeField");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:60:        this.field.setAccessibleText(i18n().tr("Split at this size"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:61:        this.field.setAccessibleHelp(i18n().tr("Enter a positive integer for the maximum file size"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:64:        var sizeLabel = new Label(i18n().tr("Split at this size") + ":");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:65:        sizeLabel.setLabelFor(this.field);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:66:        getChildren().addAll(sizeLabel, this.field);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:67:        Arrays.stream(SizeUnit.values()).map(SizeUnitRadio::new).forEach(r -> {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:75:    public void apply(SplitBySizeParametersBuilder builder, Consumer<String> onError) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:78:            builder.size(
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:79:                    ((SizeUnitRadio) group.getSelectedToggle()).unit().toBytes(Integer.parseInt(this.field.getText())));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:81:            onError.accept(i18n().tr("Invalid split size"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:87:        data.put("size", defaultString(field.getText()));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java:88:        group.getToggles().stream().map(t -> (SizeUnitRadio) t).forEach(s -> s.saveStateTo(data));
+0:06 SEARCH searching: Glob: 'pdfsam-tools/**/*.java'
+    Found 80 file(s) matching "pdfsam-tools/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/test/java/org/pdfsam/tools/splitbysize/SizeUnitTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/test/java/org/pdfsam/tools/splitbysize/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/test/java/org/pdfsam/tools/splitbysize/SplitOptionsPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/test/java/org/pdfsam/tools/splitbysize/SplitBySizeParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/test/java/org/pdfsam/tools/splitbysize/SizeUnitRadioTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SizeUnitRadio.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeParametersBuilder.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitBySizeToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SplitOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/org/pdfsam/tools/splitbysize/SizeUnit.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-size/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/test/java/org/pdfsam/tools/splitbybookmarks/SplitByOutlineLevelParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/test/java/org/pdfsam/tools/splitbybookmarks/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/test/java/org/pdfsam/tools/splitbybookmarks/SplitOptionsPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/test/java/org/pdfsam/tools/splitbybookmarks/BookmarksLevelComboBoxTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/org/pdfsam/tools/splitbybookmarks/SplitByBookmarksTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/org/pdfsam/tools/splitbybookmarks/SplitByOutlineLevelParametersBuilder.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/org/pdfsam/tools/splitbybookmarks/SplitOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/org/pdfsam/tools/splitbybookmarks/SplitByBookmarksToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/org/pdfsam/tools/splitbybookmarks/BookmarksLevelComboBox.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-split-by-bookmarks/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/test/java/org/pdfsam/tools/split/SplitAfterRadioButtonTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/test/java/org/pdfsam/tools/split/SplitByEveryRadioButtonTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/test/java/org/pdfsam/tools/split/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/test/java/org/pdfsam/tools/split/SplitAfterPredefinedSetOfPagesRadioButtonTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitAfterRadioButton.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitByEveryRadioButton.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitParametersBuilderCreator.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/org/pdfsam/tools/split/SplitAfterPredefinedSetOfPagesRadioButton.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-simple-split/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateSelectionPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/test/java/org/pdfsam/tools/rotate/RotateOptionsPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateParametersBuilder.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-rotate/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeSelectionPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeOptionsPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeParametersBuilder.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+0:13 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+                }
+            } catch (ConversionException e) {
+                LOG.error(e.getMessage());
+                onError.accept(e.getMessage());
+            }
+0:13 READ reading pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.junit.jupiter.api.BeforeEach;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    
+    import java.io.File;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.util.function.Consumer;
+    
+    import static org.mockito.ArgumentMatchers.any;
+    import static org.mockito.ArgumentMatchers.anyString;
+    import static org.mockito.ArgumentMatchers.eq;
+    import static org.mockito.Mockito.doThrow;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.never;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(JavaFxThreadInitializeExtension.class)
+    public class ExtractSelectionPaneTest {
+    
+        private static final String TOOL = "TOOLD";
+    
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(TOOL);
+        @TempDir
+        private Path folder;
+        private ExtractParametersBuilder builder;
+        private Consumer<String> onError;
+0:19 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,1 +46,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+0:32 RUN running `which mvn java 2>/dev/null; java -version 2>&1 | head -1; ls -d ~/.m2/repository 2>/dev/null && du -sh ~/.m2/repository 2>/dev/null`
+    Directory: (root)
+    Output (stdout and stderr combined): /usr/bin/mvn
+    /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64/bin/java
+    openjdk version "17.0.21.1" 2026-11-17
+    Execution Error: (none)
+    Exit Code: 2
+    Signal: (none)
+    Process Group PGID: 2888
+    ! failed
+0:32 WAIT the agent asks: The agent wants to run: which mvn java 2>/dev/null; java -version 2>&1 | head -1; ls -d ~/.m2/repository 2>/dev/null && du -sh ~/.m2/repository 2>/dev/null (Check Maven/JDK availability and local repository cache)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: which mvn java 2>/dev/null; java -version 2>&1 | head -1; ls -d ~/.m2/repository 2>/dev/null && du -sh ~/.m2/repository 2>/dev/null (Check Maven/JDK availability and local repository cache)
+0:41 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Showing lines 37-50 of 63 total lines.
+    
+    ---
+    
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+0:47 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-1
+0:47 INFO you wrote while this turn ended – it is the next turn: Last modified sütununu da kaldır

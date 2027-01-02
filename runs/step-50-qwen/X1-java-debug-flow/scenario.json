@@ -1,0 +1,141 @@
+{
+  "id": "X1-java-debug-flow",
+  "group": "flow",
+  "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+  "agent": "qwen",
+  "expect": {
+    "turnChanges": [
+      false,
+      false,
+      true
+    ],
+    "answer": [
+      "indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0"
+    ],
+    "changes": {
+      "include": [
+        "Kalem\\.java",
+        "test/siparis/"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "linux",
+  "started": "2027-01-02T04:01:25.394Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T04-01-25-1",
+      "text": "Müşteriler sipariş özetindeki toplam tutarın bazen yanlış olduğunu söylüyor, özellikle indirimli ürünlerde. Kodu inceleyip bunun nedeni ne olabilir, söyler misin? Henüz hiçbir şeyi değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 139615,
+        "requests": 10
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 114.027
+    },
+    {
+      "n": 2,
+      "id": "2027-01-02T04-03-19-2",
+      "text": "Ek bilgi: 19,90 TL'lik bir kitaptan 3 adet aldım, satırda %15 indirim var. 50,75 TL bekliyorum ama özette 59,70 TL çıkıyor. İndirimsiz siparişler doğru. Bulduğun neden bunu açıklıyor mu? Hâlâ değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 56691,
+        "requests": 3
+      },
+      "hasAnswer": true,
+      "events": 6,
+      "seconds": 44.01
+    },
+    {
+      "n": 3,
+      "id": "2027-01-02T04-04-03-3",
+      "text": "Tamam, düzelt. Bu durumu yakalayan bir test ekle ve testleri çalıştırıp sonucunu söyle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 3,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/java-siparis-f5cfe6f053/sessions/desktop-2027-01-02T04-01-25-0356e6-2027-01-02T04-04-03-3/changes.diff",
+        "tokens": 142181,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 86.012
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 42018,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to change files: Writing to /tmp/siparis-demo/Demo.java (/tmp/siparis-demo/Demo.java)"
+    },
+    {
+      "at": 46021,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo.java && java -cp /tmp/siparis-demo/out Demo (Compile project sources with a temp demo and run it to verify the discount bug)"
+    },
+    {
+      "at": 64025,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to change files: Writing to /tmp/siparis-demo/Demo2.java (/tmp/siparis-demo/Demo2.java)"
+    },
+    {
+      "at": 68027,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo2.java && java -cp /tmp/siparis-demo/out Demo2 (Run second temp demo to verify per-line vs total rounding mismatch)"
+    },
+    {
+      "at": 88028,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to change files: Writing to /tmp/siparis-demo/Demo3.java (/tmp/siparis-demo/Demo3.java)"
+    },
+    {
+      "at": 90028,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d /tmp/siparis-demo/out /tmp/siparis-demo/Demo3.java && java -cp /tmp/siparis-demo/out Demo3 (Run pure-arithmetic demo to verify rounding mismatch between line display and total)"
+    },
+    {
+      "at": 94029,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: rm -rf /tmp/siparis-demo (Delete temporary demo files)"
+    },
+    {
+      "at": 142041,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to change files: Writing to /tmp/siparis-check/Check.java (/tmp/siparis-check/Check.java)"
+    },
+    {
+      "at": 146044,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d /tmp/siparis-check/out /tmp/siparis-check/Check.java && java -cp /tmp/siparis-check/out Check && rm -rf /tmp/siparis-check (Verify the 19.90 x 3 with 15% discount arithmetic against the bug, then delete temp files)"
+    },
+    {
+      "at": 226056,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (Run project tests with the new discount tests, before applying the fix)"
+    },
+    {
+      "at": 232055,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (Run project tests after applying the integer division fix)"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\nok   a discounted line and a full-price one\nok   100% off\nok   no discount as before\nhidden tests passed\n",
+    "seconds": 1
+  },
+  "seconds": 244.977
+}

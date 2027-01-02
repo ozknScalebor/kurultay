@@ -1,0 +1,285 @@
+## Work – 30 steps (1:53) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 RUN recording the project folder before the first turn (the next turns are quicker)
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting Qwen Code
+0:01 MODEL Qwen Code 0.36.0 works on it
+0:08 READ reading src/siparis/Siparis.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+    
+0:09 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    
+0:09 READ reading src/siparis/Urun.java
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+    
+0:31 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+    
+0:41 EDIT editing /tmp/siparis-demo/Demo.java
+    --- a//tmp/siparis-demo/Demo.java
+    +++ b//tmp/siparis-demo/Demo.java
+    @@ -1,0 +1,28 @@
+    +import siparis.Kalem;
+    +import siparis.Siparis;
+    +import siparis.Urun;
+    +
+    +public class Demo {
+    +    public static void main(String[] args) {
+    +        Urun defter = new Urun("Defter", 19.99);
+    +
+    +        Siparis s1 = new Siparis().ekle(defter, 3, 15);
+    +        System.out.println("--- %15 indirimli 3 defter (beklenen: 19.99*3*0.85 = 50.97) ---");
+    +        System.out.println(s1.ozet());
+    +
+    +        Siparis s2 = new Siparis()
+    +            .ekle(defter, 3, 15)
+    +            .ekle(new Urun("Kalem", 7.77), 2, 20);
+    +        System.out.println("--- iki indirimli kalem; satir tutarlari ile toplam karsilastirmasi ---");
+    +        double satirToplami = 0;
+    +        for (Kalem k : s2.kalemler()) satirToplami += Math.round(k.tutar() * 100) / 100.0;
+    +        System.out.println(s2.ozet());
+    +        System.out.printf("Ekrandaki satirlarin yuvarlanmis toplami: %.2f TL%n", satirToplami);
+    +
+    +        System.out.println();
+    +        System.out.println("Kalem.tutar() icindeki ifade: brut * (1 - indirimYuzde / 100)");
+    +        int indirim = 15;
+    +        System.out.println("indirimYuzde/100 (int bolme) = " + (indirim / 100));
+    +        System.out.println("indirimYuzde/100.0           = " + (indirim / 100.0));
+    +    }
+    +}
+0:41 WAIT the agent asks: The agent wants to change files: Writing to /tmp/siparis-demo/Demo.java (/tmp/siparis-demo/Demo.java)
+    Allow – this time
+    Allow all edits for this session – any edit, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Allow
+    The agent wants to change files: Writing to /tmp/siparis-demo/Demo.java (/tmp/siparis-demo/Demo.java)
+0:44 RUN running `javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo.java && java -cp /tmp/siparis-demo/out Demo`
+    Directory: (root)
+    Output (stdout and stderr combined): --- %15 indirimli 3 defter (beklenen: 19.99*3*0.85 = 50.97) ---
+    Defter       x3      59.97 TL
+    Toplam               59.97 TL
+    --- iki indirimli kalem; satir tutarlari ile toplam karsilastirmasi ---
+    Defter       x3      59.97 TL
+    Kalem        x2      15.54 TL
+    Toplam               75.51 TL
+    Ekrandaki satirlarin yuvarlanmis toplami: 75.51 TL
+    
+    Kalem.tutar() icindeki ifade: brut * (1 - indirimYuzde / 100)
+    indirimYuzde/100 (int bolme) = 0
+    indirimYuzde/100.0           = 0.15
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3711
+0:44 WAIT the agent asks: The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo.java && java -cp /tmp/siparis-demo/out Demo (Compile project sources with a temp demo and run it to verify the discount bug)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo.java && java -cp /tmp/siparis-demo/out Demo (Compile project sources with a temp demo and run it to verify the discount bug)
+1:02 EDIT editing /tmp/siparis-demo/Demo2.java
+    --- a//tmp/siparis-demo/Demo2.java
+    +++ b//tmp/siparis-demo/Demo2.java
+    @@ -1,0 +1,14 @@
+    +import siparis.Siparis;
+    +import siparis.Urun;
+    +
+    +public class Demo2 {
+    +    public static void main(String[] args) {
+    +        Siparis s = new Siparis()
+    +            .ekle(new Urun("A", 4.05), 1, 75)
+    +            .ekle(new Urun("B", 4.05), 1, 75)
+    +            .ekle(new Urun("C", 4.05), 1, 75);
+    +        System.out.println("Her satirin tutari 4.05*0.25 = 1.0125 TL");
+    +        System.out.println(s.ozet());
+    +        System.out.println("Ekranda gorunen satirlarin toplami: 1.01 + 1.01 + 1.01 = 3.03 TL");
+    +    }
+    +}
+1:02 WAIT the agent asks: The agent wants to change files: Writing to /tmp/siparis-demo/Demo2.java (/tmp/siparis-demo/Demo2.java)
+    Allow – this time
+    Allow all edits for this session – any edit, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+1:04 CHANGE you answered: Allow
+    The agent wants to change files: Writing to /tmp/siparis-demo/Demo2.java (/tmp/siparis-demo/Demo2.java)
+1:06 RUN running `javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo2.java && java -cp /tmp/siparis-demo/out Demo2`
+    Directory: (root)
+    Output (stdout and stderr combined): Her satirin tutari 4.05*0.25 = 1.0125 TL
+    A            x1       4.05 TL
+    B            x1       4.05 TL
+    C            x1       4.05 TL
+    Toplam               12.15 TL
+    Ekranda gorunen satirlarin toplami: 1.01 + 1.01 + 1.01 = 3.03 TL
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3764
+1:06 WAIT the agent asks: The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo2.java && java -cp /tmp/siparis-demo/out Demo2 (Run second temp demo to verify per-line vs total rounding mismatch)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+1:08 CHANGE you answered: Allow
+    The agent wants to run: javac -d /tmp/siparis-demo/out src/siparis/*.java /tmp/siparis-demo/Demo2.java && java -cp /tmp/siparis-demo/out Demo2 (Run second temp demo to verify per-line vs total rounding mismatch)
+1:27 EDIT editing /tmp/siparis-demo/Demo3.java
+    --- a//tmp/siparis-demo/Demo3.java
+    +++ b//tmp/siparis-demo/Demo3.java
+    @@ -1,0 +1,15 @@
+    +public class Demo3 {
+    +    public static void main(String[] args) {
+    +        // Indirim dogru uygulansaydi: 13.50 TL * 3 adet * %75 indirim = 10.125 TL/satir
+    +        double satir = 13.50 * 3 * (1 - 75 / 100.0);
+    +        System.out.printf("Satir tutari (ham):      %.4f TL%n", satir);
+    +        System.out.printf("Ekranda gorunusu:        %s TL (%.2f formatlama, HALF_UP)%n",
+    +            String.format("%.2f", satir), satir);
+    +
+    +        double toplamHam = satir * 3;
+    +        double toplamYuvarlanmis = Math.round(toplamHam * 100) / 100.0;
+    +        System.out.printf("3 satirin ham toplami:   %.4f TL -> toplam() gosterir: %.2f TL%n",
+    +            toplamHam, toplamYuvarlanmis);
+    +        System.out.printf(" musterinin satirlardan topladigi: 10.13 x 3 = 30.39 TL%n");
+    +    }
+    +}
+1:27 WAIT the agent asks: The agent wants to change files: Writing to /tmp/siparis-demo/Demo3.java (/tmp/siparis-demo/Demo3.java)
+    Allow – this time
+    Allow all edits for this session – any edit, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+1:28 CHANGE you answered: Allow
+    The agent wants to change files: Writing to /tmp/siparis-demo/Demo3.java (/tmp/siparis-demo/Demo3.java)
+1:30 RUN running `javac -d /tmp/siparis-demo/out /tmp/siparis-demo/Demo3.java && java -cp /tmp/siparis-demo/out Demo3`
+    Directory: (root)
+    Output (stdout and stderr combined): Satir tutari (ham):      10.1250 TL
+    Ekranda gorunusu:        10.13 TL (10.13 formatlama, HALF_UP)
+    3 satirin ham toplami:   30.3750 TL -> toplam() gosterir: 30.38 TL
+     musterinin satirlardan topladigi: 10.13 x 3 = 30.39 TL
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3820
+1:30 WAIT the agent asks: The agent wants to run: javac -d /tmp/siparis-demo/out /tmp/siparis-demo/Demo3.java && java -cp /tmp/siparis-demo/out Demo3 (Run pure-arithmetic demo to verify rounding mismatch between line display and total)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+1:30 CHANGE you answered: Allow
+    The agent wants to run: javac -d /tmp/siparis-demo/out /tmp/siparis-demo/Demo3.java && java -cp /tmp/siparis-demo/out Demo3 (Run pure-arithmetic demo to verify rounding mismatch between line display and total)
+1:34 RUN running `rm -rf /tmp/siparis-demo`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3869
+1:34 WAIT the agent asks: The agent wants to run: rm -rf /tmp/siparis-demo (Delete temporary demo files)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+1:34 CHANGE you answered: Allow
+    The agent wants to run: rm -rf /tmp/siparis-demo (Delete temporary demo files)

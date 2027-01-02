@@ -1,0 +1,11 @@
+--- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
++++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+@@ -43,7 +43,7 @@
+     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+ 
+     public ExtractSelectionPane(String ownerModule) {
+-        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
++        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+     }
+ 

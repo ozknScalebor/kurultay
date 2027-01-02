@@ -1,0 +1,342 @@
+## Work – 13 steps (0:32) [failed]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting Qwen Code
+0:01 MODEL Qwen Code 0.36.0 works on it
+0:07 SEARCH searching: Grep: 'Pace' in .
+    Tool output was too large and has been truncated.
+    The full output has been saved to: /home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/agents/qwen/qwen/tmp/688f009e0072b84ed1919cee45106984cedc3cf734801083ad4feb18cf69d396/grep_search_b6ce2401e4c7.output
+    Total characters: 25142; total lines: 130.
+    Full output sha256: 75f64374db252198c84a3720986da2716acccef8bda8255ff91373cc4933ee46
+    Page in with read_file using the absolute file_path above, offset (zero-based line) and limit (line count).
+    The truncated output below shows the beginning and end of the content. The marker '... [CONTENT TRUNCATED] ...' indicates where content was removed.
+    
+    Truncated part of the output:
+    Found 2569 matches for pattern "Pace" in path "/home/runner/work/_temp/run-work/pdfsam/pdfsam":
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:58:import org.pdfsam.model.ui.workspace.LoadWorkspaceRequest;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:59:import org.pdfsam.model.ui.workspace.SaveWorkspaceRequest;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:60:import org.pdfsam.model.ui.workspace.WorkspaceCloseEvent;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:125:        loadWorkspaceIfRequired();
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:228:    private void loadWorkspaceIfRequired() {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:231:        ofNullable(getParameters().getNamed().get("workspace")).or(
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:233:                .or(() -> app().persistentSettings().get(StringPersistentProperty.WORKSPACE_PATH))
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:235:                .map(p -> new LoadWorkspaceRequest(p.toFile())).ifPresent(eventStudio()::broadcast);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:244:        saveWorkspaceIfRequired();
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:249:    private void saveWorkspaceIfRequired() {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:250:        boolean saveOnExit = app().persistentSettings().get(BooleanPersistentProperty.SAVE_WORKSPACE_ON_EXIT);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:251:        Path workspacePath = app().persistentSettings().get(StringPersistentProperty.WORKSPACE_PATH)
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:253:        if (saveOnExit && workspacePath != null && Files.exists(workspacePath)) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:254:            eventStudio().broadcast(new SaveWorkspaceRequest(workspacePath.toFile()));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/PdfsamApp.java:256:            eventStudio().broadcast(new WorkspaceCloseEvent());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:27:import org.pdfsam.gui.components.content.workspace.WorkspaceMenu;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:32: * Button to open the workspace menu.
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:36:public class WorkspaceButton extends SidebarButton {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:39:    public WorkspaceButton(WorkspaceMenu workspaceMenu) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:40:        super(i18n().tr("Workspace"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:45:        setTooltip(new Tooltip(i18n().tr("Manage your workspaces")));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/sidebar/WorkspaceButton.java:46:        setOnAction...
+    
+    ---
+    ... [CONTENT TRUNCATED] ...
+    ---
+    
+    ...eType.JSON);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:76:        latestWorkspace.ifPresentOrElse(f -> {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:79:        }, () -> fileChooser.setInitialFileName("PDFsam_workspace.json"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:82:            latestWorkspace = of(p);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:83:            eventStudio().broadcast(new SaveWorkspaceRequest(p.toFile()));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:88:    public void loadWorkspace() {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:89:        var fileChooser = Choosers.fileChooser(i18n().tr("Select the workspace to load"), FileType.JSON);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:90:        latestWorkspace.ifPresent(f -> {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:95:                p -> eventStudio().broadcast(new LoadWorkspaceRequest(p.toFile())));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:98:    public void clearWorkspaces() {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:104:    public void onWorkspaceLoaded(WorkspaceLoadedEvent e) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:106:        service.getRecentlyUsedWorkspaces().stream().map(WorkspaceMenuItem::new).forEach(recent.getItems()::add);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenu.java:107:        latestWorkspace = of(e.workspace().toPath());
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:19:package org.pdfsam.gui.components.content.workspace;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:23:import org.pdfsam.model.ui.workspace.LoadWorkspaceRequest;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:31: * Menu item for the recent workspaces menu
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:35:class WorkspaceMenuItem extends MenuItem {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:37:    WorkspaceMenuItem(String path) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:38:        requireNotBlank(path, "Workspace item cannot be blank");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/workspace/WorkspaceMenuItem.java:40:        this.setOnAction(a -> eventStudio().broadcast(new LoadWorkspaceRequest(new File(path))));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/home/HomePane.java:53:        getStyleClass().addAll("spaced-container");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/about/AboutPane.java:70:        getStyleClass().add("spaced-container");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/gui/components/content/preference/PreferenceWorkspacePane.java:37: * Preference pane displaying the workspace section
+0:07 SEARCH searching: Glob: '**/*alternatemix*/**/*.java' in .
+    Found 7 file(s) matching "**/*alternatemix*/**/*.java" within /home/runner/work/_temp/run-work/pdfsam/pdfsam, sorted by modification time (newest first):
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/TestCycles.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixParametersBuilder.java
+0:10 READ reading pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 30 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.alternatemix;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PaceColumn;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.ReverseColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableRowData;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMixInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.defaultIfBlank;
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public class AlternateMixSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<AlternateMixParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(AlternateMixSelectionPane.class);
+    
+        public AlternateMixSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+0:17 SEARCH searching: Grep: '[Pp]ace' in pdfsam-tools/pdfsam-alternate-mix
+    Found 11 matches for pattern "[Pp]ace" in path "/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix":
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixToolPanel.java:60:    public void onSaveWorkspace(Map<String, String> data) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixToolPanel.java:67:    public void onLoadWorkspace(Map<String, String> data) {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:27:import org.pdfsam.ui.components.selection.multiple.PaceColumn;
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:69:                    String step = defaultIfBlank(row.pace.get(), "1").trim();
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java:76:                        onError.accept(i18n().tr("Select a positive integer number as pace"));
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:91:    public void invalidPace() throws Exception {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:93:        victim.table().getItems().get(0).pace.set("Chuck");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:100:    public void zeroPace() throws Exception {
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:102:        victim.table().getItems().get(0).pace.set("0");
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java:122:        victim.table().getItems().get(0).pace.set("3");
+0:18 SEARCH searching: Grep
+    Path does not exist: /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/main/java/org/pdfsam/ui/components/selection/multiple
+    ! failed
+0:21 SEARCH searching: Glob: '**/selection/multiple/{PaceColumn,SelectionTableRowData}.java' in .
+    Found 2 file(s) matching "**/selection/multiple/{PaceColumn,SelectionTableRowData}.java" within /home/runner/work/_temp/run-work/pdfsam/pdfsam, sorted by modification time (newest first):
+    ---
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java
+0:21 READ reading pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 31 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.alternatemix;
+    
+    import org.junit.jupiter.api.BeforeEach;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMixInput;
+    
+    import java.io.File;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.util.function.Consumer;
+    
+    import static org.assertj.core.api.Assertions.assertThat;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.ArgumentMatchers.any;
+    import static org.mockito.ArgumentMatchers.anyString;
+    import static org.mockito.ArgumentMatchers.eq;
+    import static org.mockito.Mockito.doThrow;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.never;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(JavaFxThreadInitializeExtension.class)
+    public class AlternateMixSelectionPaneTest {
+        private static final String TOOL = "TOOL";
+    
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(TOOL);
+0:26 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/PaceColumn.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 30 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.value.ObservableValue;
+    import javafx.scene.control.TableCell;
+    import javafx.scene.control.TableColumn;
+    import javafx.util.Callback;
+    
+    import java.util.Comparator;
+    import java.util.Objects;
+    
+    import static org.apache.commons.lang3.StringUtils.defaultIfBlank;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Definition of the pace column of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public class PaceColumn implements SelectionTableColumn<String> {
+    
+        public PaceColumn() {
+            // nothing
+        }
+    
+        @Override
+        public String getColumnTitle() {
+            return i18n().tr("Pace");
+        }
+    
+        @Override
+        public ObservableValue<String> getObservableValue(SelectionTableRowData data) {
+            return data.pace;
+        }
+    
+        @Override
+        public String getTextValue(String item) {
+            return Objects.toString(item, "1");
+        }
+    
+        @Override
+        public Comparator<String> comparator() {
+            return Comparator.naturalOrder();
+0:26 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 15/giu/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.beans.property.SimpleBooleanProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.beans.property.SimpleStringProperty;
+    import org.apache.commons.lang3.StringUtils;
+    import org.pdfsam.core.support.params.ConversionUtils;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.pdf.page.PageRange;
+    
+    import java.util.Set;
+    
+    import static org.apache.commons.lang3.StringUtils.isBlank;
+    
+    /**
+     * Model for a row of the selection table
+     *
+     * @author Andrea Vacondio
+     */
+    public final class SelectionTableRowData {
+    
+        private final PdfDocumentDescriptor descriptor;
+    
+        public final SimpleStringProperty pageSelection = new SimpleStringProperty(StringUtils.EMPTY);
+        public final SimpleStringProperty pace = new SimpleStringProperty("1");
+        public final SimpleBooleanProperty reverse = new SimpleBooleanProperty(false);
+        public final SimpleIntegerProperty selectedPages = new SimpleIntegerProperty(0);
+    
+        public SelectionTableRowData(PdfDocumentDescriptor descriptor) {
+            this.descriptor = descriptor;
+            pageSelection.addListener(v -> selectedPages.set(calculateSelectedPages()));
+            descriptor.pages().addListener(v -> selectedPages.set(calculateSelectedPages()));
+        }
+    
+        public SelectionTableRowData duplicate() {
+            descriptor.retain();
+            var dupe = new SelectionTableRowData(descriptor);
+            dupe.pageSelection.set(pageSelection.get());
+            dupe.reverse.set(reverse.get());
+            dupe.pace.set(pace.get());
+            dupe.selectedPages.set(selectedPages.get());
+0:32 WARN stopped by you
