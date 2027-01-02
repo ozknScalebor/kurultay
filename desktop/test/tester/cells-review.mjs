@@ -1563,7 +1563,7 @@ function screens() {
       await r.show(n, title);
       await r.talk.locator('.rvd').nth(2).waitFor({ timeout: 20_000 });
       await check('a removed line, a line with an answer, the whole – each where it stands', async () => { const t = await r.talk.locator('.rvd .rvloc').allInnerTexts(); return two(t.join('|') === 'src/fiyat.js:3 (old)|src/fiyat.js:4|General', t); });
-      await check('the code around them, the removed one from the old side', async () => { const h = await r.talk.locator('.rvd').evaluateAll((l) => l.map((e) => { const x = e.querySelector('.rvhunk .dl:last-child'); return x ? `${x.querySelector('.dm').textContent}${x.lastElementChild.textContent.trim()}` : ''; })); return two(/^-\s*return adet \* birim;/.test(h[0]) && /^\+\s*return ara \+ ara \* kdv;/.test(h[1]) && !h[2], h); });
+      await check('the code around them, the removed one from the old side', async () => { const h = await r.talk.locator('.rvd').evaluateAll((l) => l.map((e) => { const x = e.querySelector('.rvhunk .dl:last-child'); return x ? x.textContent.replace(/^[\s\d]*/, '') : ''; })); return two(/^-\s*return adet \* birim;/.test(h[0]) && /^\+\s*return ara \+ ara \* kdv;/.test(h[1]) && !h[2], h); });
       await check('the answer is under its comment, Markdown is shown as such', async () => { const d = r.talk.locator('.rvd').nth(1); return two(await d.locator('.rvnote.reply').count() === 1 && await d.locator('.rvbody b, .rvbody strong').first().innerText() === 'lazım', flat(await d.innerText())); });
       // a comment made before a push is of an earlier commit
       await r.push(n, { 'src/fiyat.js': '// fiyat\n// kdv ile\nexport function fiyat(adet, birim, kdv) {\n  const ara = adet * birim;\n  return ara + ara * kdv;\n}\n' });
