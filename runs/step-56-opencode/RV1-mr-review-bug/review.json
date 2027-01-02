@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`data_` tam olarak N elemanlı (`std::array<double, N>`, geçerli indeksler 0..N−1) ama `% (N + 1)` head_'i N değerine taşır. Ring dolduktan sonraki ilk push `data_[N]`'e yazıp out-of-bounds / UB olur (N=4 için tests/test_ring.cpp:23'teki 5. push); yazılan örnek `data_`'ye düşmediğinden o andan sonra `average()` ve `last()` da yanlış değer döner (test \"the oldest sample is pushed out\" başarısız çıkar). Satır 29'daki `last()` hâlâ `% N` ile head_ < N varsaydığından head_ 0..N−1 aralığında kalmalı. Modulo'yu gerçekten atlamak istersen önerideki yerine `if (++head_ == N) head_ = 0;` da tek satırlık bir alternatif.",
+      "suggestion": "    head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "Değişiklik, `Ring::push` içindeki `head_` ilerletmesini `% N` yerine `% (N + 1)` ile yapmayı deniyor; bu yüzden `head_` `data_`'nin boyutunun dışına, N değerine taşabiliyor. Mevcut testler (`tests/test_ring.cpp`) tam bu yolu çalıştırıyor, yani değişiklikle birlikte iki test başarısız olur; `src/filter.hpp` tarafında `head_`e (private) doğrudan bağlı ek bir kullanım yok, ancak `Filter::add` her çağrıda `push` yaptığından hata gerçek kullanımda hemen çıkar. Projeyi burada derleyip çalıştıramadığım için test çıktısını doğrudan göremedim; davranışı N=4 üzerinden elle iz sürerek doğruladım — görmedeğim tek şey, derleyicinin verdiği herhangi bir uyarı.",
+  "posts": 0
+}

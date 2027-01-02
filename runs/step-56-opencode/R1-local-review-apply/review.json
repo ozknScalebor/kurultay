@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "OpenCode 2.7.0",
+  "summary": "İnceleme tamamlandı. Değişiklik tek bir yeni yardımcı fonksiyon (`limit`) ekliyor; `value > high` dalındaki yanlış dönüş, yukarıda kaydedilen tek bulgu. Projede henüz bu modülü çağıran kod olmadığı için çağıran tarafları kontrol edemedim; modül projeye bağlandığında fonksiyonun davranışını kapsayan bir testin (özellikle iki sınır durumu için) eklenmesi iyi olur.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` durumunda `low` döndürülüyor; fonksiyon upper bound'a kelepçelemek yerine değeri `low`'a düşürüyor. Örneğin `limit(10, 0, 5)` beklenen `5` yerine `0` döndürür — bu, fonksiyonun temel amacını bozan yanlış sonuçtur. 6. satır `high` döndürmeli.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

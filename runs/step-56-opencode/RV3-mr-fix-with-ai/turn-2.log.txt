@@ -1,0 +1,70 @@
+## Work – 11 steps (0:37) [done]
+0:05 WAIT still working
+0:21 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -11,0 +11,1 @@
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must not exceed 1000");
+0:22 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -30,0 +30,1 @@
+    +    /** The discount amount of the line, in lira. */
+0:24 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    
+0:24 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:29 RUN running `Remove-Item -Recurse -Force out`
+    (no output, exit code 0)
+0:29 READ reading src/siparis/Kalem.java
+    Read file D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-e46f7d7478-0d6a9556d5-1\app\src\siparis\Kalem.java, lines 1-34
+    1: package siparis;
+    2: 
+    3: /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    4: public final class Kalem {
+    5:     private final Urun urun;
+    6:     private final int adet;
+    7:     private final int indirimYuzde;
+    8: 
+    9:     public Kalem(Urun urun, int adet, int indirimYuzde) {
+    10:         if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    11:         if (adet > 1000) throw new IllegalArgumentException("quantity must not exceed 1000");
+    12:         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+    13:         this.urun = urun;
+    14:         this.adet = adet;
+    15:         this.indirimYuzde = indirimYuzde;
+    16:     }
+    17: 
+    18:     public Urun urun() { return urun; }
+    19: 
+    20:     public int adet() { return adet; }
+    21: 
+    22:     public int indirimYuzde() { return indirimYuzde; }
+    23: 
+    24:     /** The amount of the line after its discount, in lira. */
+    25:     public double tutar() {
+    26:         double brut = urun.birimFiyat() * adet;
+    27:         return brut * (1 - indirimYuzde / 100.0);
+    28:     }
+    29: 
+    30:     /** The discount amount of the line, in lira. */
+    31:     public double indirimTutari() {
+    32:         return urun.birimFiyat() * adet - tutar();
+    33:     }
+    34: }
+0:29 WAIT the agent asks: The agent wants to run: Remove-Item -Recurse -Force out
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -Recurse -Force out
+0:37 CHANGE 1 file changed in the work tree – Discard puts it back
+    src/siparis/Kalem.java +2/-0

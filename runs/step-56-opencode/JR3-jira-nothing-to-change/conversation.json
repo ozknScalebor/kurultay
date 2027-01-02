@@ -1,0 +1,10 @@
+[
+  {
+    "text": "KUR-3: Sipariş toplamı kuruşa yuvarlanmalı\n\nSipariş toplamı (Siparis.toplam) iki ondalık basamağa, yani kuruşa yuvarlanmalı; 10,005 gibi ara değerler ekranda üç basamakla görünmemeli. Kod zaten böyleyse değişiklik yapmayın, durumu yazın.",
+    "result": {
+      "status": "answered",
+      "files": [],
+      "applied": false
+    }
+  }
+]

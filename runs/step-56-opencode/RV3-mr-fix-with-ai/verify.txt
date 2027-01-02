@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "seconds": 2
+}
+
+ok   3 x 19.90 with 15% off
+ok   no discount as before
+ok   more than 1000 pieces is refused (the review comment)
+ok   1000 pieces still allowed
+hidden tests passed

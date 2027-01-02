@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "OpenCode 2.7.0",
+  "summary": "Kayıt tamamlandı. `src/humanize/bounds.py` dosyasına eklenen `limit()` fonksiyonu, değeri verilen aralığa kısaltmayı amaçlıyor; ancak `value > high` durumunda `high` yerine `low` döndürüyor — tek satırlık net bir düzeltmeyle (satır 6: `return high`) çözülür. Değişikliğin gerisi temiz; fonksiyon henüz hiçbir yerden çağrılmadığı için caller etkisini doğrulayamadım, diğer kontrol ettiğim kısımlarda sorun yok.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` dalı yanlışlıkla `low` döndürüyor (satır 4'teki kopyala-yapıştır). Fonksiyonun amacı değeri [low, high] aralığına kısaltmak olduğu için `limit(10, 0, 5)` beklenen 5 yerine 0 döndürür — her `high` üstü değer için sonuç yanlış.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2027-01-02T11-31-12-32ee5f"
+  },
+  "final": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  }
+}

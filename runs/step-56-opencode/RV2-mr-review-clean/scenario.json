@@ -1,0 +1,52 @@
+{
+  "id": "RV2-mr-review-clean",
+  "group": "review",
+  "title": "A correct merge request: the review raises no serious problem (no false alarm)",
+  "agent": "opencode",
+  "expect": {
+    "mr": {
+      "maxSerious": 0,
+      "maxFindings": 3
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T11:33:33.944Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "7!1",
+      "review": true,
+      "text": "Ring: en küçük örnek (min)",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 135.793
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1134,
+      "what": "merge request !1: Ring: en küçük örnek (min)"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum",
+  "mr": {
+    "status": "draft",
+    "findings": [
+      {
+        "path": "tests/test_ring.cpp",
+        "line": 28,
+        "severity": "nit",
+        "body": "min() için testler kısmi dolu ve boş halkayı kapsıyor; ama en küçük örneğin push edilip dışarı atıldığı wrap olmuş full ring case'i yok. Bu, ring-buffer min implementasyonlarının klasik hatasıdır (örn. min'i cache'leyen bir yaklaşım mevcut testlerden geçerdi); bu case'in de kapsanmasını öneririm.",
+        "suggestion": "  eq(1.0, m.min(), \"the smallest sample\");\n  olcum::Ring<4> w;\n  for (double v : {1.0, 7.0, 8.0, 9.0}) w.push(v);\n  w.push(9.0);  // 1.0, the old minimum, is pushed out\n  eq(7.0, w.min(), \"the pushed-out minimum is not remembered\");"
+      }
+    ],
+    "summary": "Değişiklik, `Ring` şablonuna saklanan örneklerin en küçüğünü döndüren `min()` metodunu ekliyor (boş halka için 0.0 konvansiyonu `average()` ile aynı) ve buna iki test katıyor. Kodun kendisini tüm erişilebilir durumlar için satır satır izledim: `count_ < N` iken `head_ == count_` invariant'ı sayesinde `data_[0..count_-1]` taraması saklanan örnekleri tam kapsıyor, dolu halkada da tüm slotlar geçerli — `min()` doğru çalışıyor. Eklenen testler de beklenen sonuçları üretir durumda. Ayrıca `Ring`'in diğer kullanıcısı `src/filter.hpp` yalnızca imzası değişmeyen `push`/`average`'ı kullandığından etkilenmiyor. Tek bulgu, en küçük örneğin dışarı atıldığı wrap olmuş full-ring case'inin test kapsamı dışında kalması (nit). Projeyi burada derleyip test çalıştıramadığım için (read-only ortam) davranışı yalnızca kod okuyarak doğruladım; C++ standardı build dosyalarında belirtilmediğinden onu da teyit edemedim.",
+    "posts": 0
+  },
+  "seconds": 136.378
+}

@@ -1,0 +1,72 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T11:08:51.061Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T11-08-51-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 11,
+            "removed": 2
+          },
+          {
+            "path": "test.js",
+            "added": 5,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2027-01-02T11-08-51-08f2d8-2027-01-02T11-08-51-1\\changes.diff",
+        "tokens": 72079,
+        "requests": 11
+      },
+      "hasAnswer": true,
+      "events": 24,
+      "seconds": 651.656
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 16,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 613615,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js"
+    },
+    {
+      "at": 629644,
+      "what": "the agent asked 1 question(s) – answered: stats.js'i düzelt (Önerilen) – [Mevcut hata] test.js'te 6. satırdaki mevcut test başarısız: average([]) NaN döndürüyor ama test 0 bekliyor. Ne yapayım?"
+    },
+    {
+      "at": 643671,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "hang",
+    "after": 2
+  },
+  "seconds": 651.696
+}

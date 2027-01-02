@@ -1,0 +1,109 @@
+{
+  "id": "JM3-git-manual",
+  "group": "jira",
+  "title": "Run's window, Git and Manual: a conversation – the person answers, writes more, then Create merge request",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "merge-request",
+      "turns": 2,
+      "comment": "merge|birleştirme|http"
+    },
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2027-01-02T11:26:27.366Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-3",
+      "jira": true,
+      "text": "Sipariş toplamında satır indirimi uygulanmıyor\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 204.467
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 326,
+      "what": "Jira issue KUR-3: Sipariş toplamında satır indirimi uygulanmıyor"
+    },
+    {
+      "at": 108791,
+      "what": "the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest → Allow"
+    },
+    {
+      "at": 120843,
+      "what": "the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest → Allow"
+    },
+    {
+      "at": 128879,
+      "what": "the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest → Allow"
+    },
+    {
+      "at": 144952,
+      "what": "the person writes: Bu durumu yakalayan bir birim testi de ekle ve testleri çalıştır."
+    },
+    {
+      "at": 185186,
+      "what": "the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest → Allow"
+    },
+    {
+      "at": 191216,
+      "what": "the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest → Allow"
+    },
+    {
+      "at": 201250,
+      "what": "Commit, Create merge request"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verifyDir": "D:\\a\\_temp\\run-work\\JM3-git-manual-result",
+  "jira": {
+    "status": "merge-request",
+    "branch": "kurultay/KUR-3",
+    "log": "## Prepare – fetch · work tree · submodules (0:01) [done]\n0:00 GIT repo: file:///D:/a/_temp/run-work/JM3-git-manual-remote.git\n0:01 CHANGE request: Önce nedeni kısaca açıkla, sonra düzelt.\n\n## Project – skills · rules (0:00) [done]\n0:00 INFO work tree: on main, no branch yet: you choose it at the first commit (kurultay/KUR-3 is ready)\n0:01 INFO project: D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\_D__a__temp_run-work_JM3-git-manual-remote\n\n## Agent (3:24) [done]\n0:01 AGENT you work on it with the agent in the conversation – commit in its Git tab, then Push or Create merge request\n0:35 WAIT still working\n3:24 INFO committed in the work tree 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept\n3:24 INFO the commits made in the work tree go to the merge request\n\n## Deliver – commit · push · merge request · comment on the issue (0:00) [done]\n3:24 OK merge request opened\n    http://gitlab.local/team/app/-/merge_requests/1\n",
+    "turns": 2,
+    "mrs": [
+      {
+        "title": "feat: Sipariş toplamında satır indirimi uygulanmıyor",
+        "source": "kurultay/KUR-3",
+        "target": "main"
+      }
+    ],
+    "comments": [
+      "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nDone on request: Önce nedeni kısaca açıkla, sonra düzelt.\nBranch: {{kurultay/KUR-3}} → {{main}}\nBuild/tests: not run – worked on with you in the conversation · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+    ],
+    "commits": [
+      "feat: Sipariş toplamında satır indirimi uygulanmıyor"
+    ]
+  },
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 206.343
+}

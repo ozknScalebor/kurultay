@@ -1,0 +1,13 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: D:\a\_temp\run-work\T1-all-at-once-mine (remote file:///C:/Users/RUNNER%7E1/AppData/Local/Temp/k-fake-gitlab-1Vv6D1/app.git)
+0:00 GIT branch: kurultay/KUR-82 (goes on) – in a work tree of your repository (D:\a\_temp\run-work\T1-all-at-once-jira-work\local\T1-all-at-once-mine-84ef91fa\KUR-82); your folder stays as it is
+
+## Project – skills · rules (0:00) [done]
+0:00 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\T1-all-at-once-mine-920089a986
+
+## Agent (0:00) [done]
+0:01 AGENT the conversation goes on
+0:01 INFO the work tree let go of kurultay/KUR-82: you can check it out in your folder (an IDE) – a later run of KUR-82 takes it again
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:01 OK finished	the merge request stands as it was
