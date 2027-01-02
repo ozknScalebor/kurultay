@@ -6,16 +6,22 @@
  * cases, not a sandbox: the network fence and the work tree stay the real limits.
  */
 import { posix } from 'node:path';
-import { asSystem, realPlace } from './places.js';
+import { copiedInto, editsInPlace, filesWritten, onlyLooks, placesOf, programOf, runByFind, runByXargs } from './command-words.js';
+import { asSystem, leadsTo, realPlace } from './places.js';
 
 /** verbs that delete, change or take away what any of their arguments name (mv: its source is gone too) */
-const ANY_ARG = /^(rm|rmdir|del|erase|rd|unlink|shred|rimraf|remove-item|ri|mv|move|move-item|set-content|out-file|add-content|clear-content|truncate|chmod|chown|icacls|takeown|attrib|tee|mkdir|md|touch|new-item|ni)$/i;
+const ANY_ARG = /^(rm|rmdir|del|erase|rd|unlink|shred|rimraf|remove-item|ri|mv|move|move-item|mi|set-content|out-file|add-content|clear-content|clc|truncate|chmod|chown|icacls|takeown|attrib|tee|tee-object|rename-item|rni|ren|mkdir|md|touch|new-item|ni)$/i;
 /** verbs that write to their last argument (reading from elsewhere is fine) */
-const LAST_ARG = /^(cp|copy|copy-item|xcopy|ln|mklink)$/i;
-/** what may run in a folder outside the work tree (after a cd): commands that only look */
-const LOOKS = /^(ls|dir|ll|cat|type|head|tail|less|more|grep|egrep|rg|findstr|wc|sort|uniq|cut|tree|stat|file|du|pwd|echo|printf|test|\[|\[\[|true|false|which|where|exit|fi|done|esac|get-childitem|gci|get-content|gc|get-location|select-string|sls|write-output|write-host)(\s|$)/i;
+const LAST_ARG = /^(cp|copy|copy-item|cpi|xcopy|ln|install)$/i;
 /** Windows commands whose options start with "/" */
 const WIN_VERB = /^(del|erase|rd|rmdir|copy|xcopy|robocopy|move|attrib|icacls|takeown|mklink)$/i;
+/** … also a few of them written together, and the long ones */
+const WIN_OPTION = /^((\/[a-z])+|\/(grant|deny|remove|reset|setowner|inheritance|exclude|findsid|verify|restore|save)(:\S*)?)$/i;
+/** PowerShell's commands that write a text into a file: it stands in the line beside the file */
+const WRITES_TEXT = /^((set|add)-content|new-item|ni|out-file)$/i;
+/** … those that give another one files and folders, and those that change or delete what they are given so */
+const GIVES = /^(get-childitem|gci|ls|dir|get-item|gi)$/i;
+const TAKES_GIVEN = /^(remove-item|ri|rm|rmdir|rd|del|erase|move-item|mi|mv|move|rename-item|rni|ren|set-content|clear-content|clc)$/i;
 /** commands that change the computer itself or reach other machines – whatever their arguments (judged from their own name on) */
 const NEVER: Array<[RegExp, string]> = [
   [/^(shutdown|reboot|halt|poweroff|init\s+0|stop-computer|restart-computer)\b/i, 'shuts the computer down'],
@@ -30,7 +36,9 @@ const NEVER: Array<[RegExp, string]> = [
 /** another coding agent: started by a command it has nobody's rules, and can be told to do everything without asking */
 const AGENT = /^(claude|claude-code|codex|gemini|gemini-cli|opencode|opencode-ai|qwen|qwen-code)(@\S+)?(?!\s+(-v|--version|-h|--help)$)(\s|$)/i;
 /** words of the shell before a command, and what is set for it */
-const BEFORE = /^(\{|!|then|do|else|elif|if|while|until|\w+\+?=.*)$/is;
+const BEFORE = /^([{}!]|then|do|else|elif|if|while|until|\w+\+?=.*)$/is;
+/** … and PowerShell's own, where a `}` ends no command by itself (`try { … } catch { … }`) */
+const BEFORE_WIN = /^(try|catch|finally|begin|process|end)$/i;
 /**
  * Commands that run the one after them, as a command line names them: which of their options take the next word (the letters
  * of the short ones, the long ones), how many words of their own stand before the command; `line`: an option with a whole
@@ -53,7 +61,7 @@ const STARTERS: Starter[] = [
   { name: /^(start-process|saps|start)$/, long: /^-(argumentlist|workingdirectory|verb|windowstyle|credential|redirectstandard\w+)$/i },
 ];
 /** commands that run the command line they are given */
-const SHELL = /^(powershell|pwsh|cmd|bash|sh|zsh|dash|eval)$/i;
+const SHELL = /^(powershell|pwsh|cmd|bash|sh|zsh|dash|eval|invoke-expression|iex)$/i;
 /** the bit bucket and the command's own output */
 const NO_FILE = /^(nul|\$null|\/dev\/(null|stdout|stderr|tty))$/i;
 
@@ -89,7 +97,11 @@ function partsOf(cmd: string, win: boolean): Part[] {
     if (next === 'into') part.into.push(word);
     else if (next === 'doc') docs.push({ end: word, part });
     else if (next === 'text') part.doc = word;
-    else if (next !== 'from') part.words.push(word);
+    else if (next !== 'from') {
+      // (PowerShell: behind the `}` of a block comes the next command, without a sign between them: `try { a } catch { b }`)
+      if (win && part.words.length > 1 && part.words.at(-1) === '}' && !word.startsWith('-')) { parts.push(part); part = fresh(); }
+      part.words.push(word);
+    }
     word = next = undefined;
     const said = part.words.slice(Math.max(0, part.words.findIndex((x) => !BEFORE.test(x))));
     if (cases.length && said[0] === 'esac') cases.pop();
@@ -115,6 +127,16 @@ function partsOf(cmd: string, win: boolean): Part[] {
     const c = cmd[i];
     const ran = inPlace(i);
     if (ran >= 0) { i = ran; continue; }
+    // PowerShell's text over lines: @' … '@
+    const text = win && c === '@' && word === undefined ? /^@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/.exec(cmd.slice(i)) : null;
+    if (text) {
+      const [whole, quote, said] = text;
+      for (let n = quote === '"' ? said.indexOf('$(') : -1; n >= 0; n = said.indexOf('$(', n + 2)) if (closing(said, n + 2) > 0) part.inner.push(said.slice(n + 2, closing(said, n + 2)));
+      // (at the start of a command it is what that one gives, and no name of a program)
+      if (part.words.length || next) word = said; else [word, part.doc] = ['@', said];
+      i += whole.length - 1;
+      continue;
+    }
     if (c === "'" && cmd.indexOf("'", i + 1) > 0) {
       const e = cmd.indexOf("'", i + 1);
       word = (word ?? '') + cmd.slice(i + 1, e);
@@ -128,7 +150,7 @@ function partsOf(cmd: string, win: boolean): Part[] {
         if (cmd[i] === '\\' && /["\\$`]/.test(cmd[i + 1] ?? '') && !(win && (cmd[i + 1] !== '"' || /^(\s|$)/.test(cmd.slice(i + 2))))) i++;
         word += cmd[i];
       }
-    } else if (c === '\\' && /^\r?\n/.test(cmd.slice(i + 1))) {
+    } else if ((c === '\\' || (win && (c === '`' || c === '^'))) && /^\r?\n/.test(cmd.slice(i + 1))) {
       endWord();
       i = cmd.indexOf('\n', i);
     } else if (c === '\\' && !win && i + 1 < cmd.length) word = (word ?? '') + cmd[++i];
@@ -167,7 +189,7 @@ function partsOf(cmd: string, win: boolean): Part[] {
       const op = /^<(<<|<-?)?/.exec(cmd.slice(i))![0];
       i += op.length - 1;
       next = op === '<<<' ? 'text' : op === '<' ? 'from' : 'doc';
-    } else if (cases.at(-1) === 'patterns' && /[()|]/.test(c)) {
+    } else if (cases.at(-1) === 'patterns' && word !== 'esac' && /[()|]/.test(c)) {
       endWord();
       part.words = [];
       if (c === ')') cases[cases.length - 1] = 'commands';
@@ -212,6 +234,7 @@ function textOf(part: Part | undefined): string {
   if (part?.of) return part.of.map(textOf).filter(Boolean).join('\n');
   if (part?.words[0] === '{') return textOf({ ...part, words: part.words.slice(1) });
   const verb = part?.words[0] ?? '';
+  if (part && verb === '@') return part.doc;
   if (part && /^(cat|tee|type|get-content)$/i.test(verb)) return part.doc || textOf(part.from);
   if (!part || !/^(echo|printf|write-output|write-host)$/i.test(verb)) return '';
   const words = part.words.slice(1).filter((w, i) => i || !/^-[neE]+$/.test(w));
@@ -233,8 +256,15 @@ function spelledOut(line: string, vars: Map<string, string>, win: boolean): stri
 const HOME = /^(~|\$\{?HOME\b|\$env:(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|SystemRoot|windir)|%(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|SystemRoot|windir)%)/i;
 const slash = (p: string): string => p.replace(/\\/g, '/');
 
-/** a word of a command line as the name of a program: without its folder and its ending */
-const programOf = (word: string): string => (word.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|ps1)$/i, '');
+/** the commands at the head of a pipe: what they name is what the ones behind them are given */
+const headsOf = (part: Part | undefined): Part[] => (!part ? [] : part.of ? part.of.flatMap(headsOf) : part.from ? headsOf(part.from) : [part]);
+
+/** an `if` of cmd.exe without its condition (`if not exist x`, `if /i "%a%"=="b"`, `if %n% neq 0`) */
+function behindIf(words: string[]): string[] {
+  let rest = words.slice(1);
+  while (/^(\/i|not)$/i.test(rest[0] ?? '')) rest = rest.slice(1);
+  return rest.slice(/^(exist|errorlevel|defined)$/i.test(rest[0] ?? '') ? 2 : /==/.test(rest[0] ?? '') ? 1 : /^(==|equ|neq|lss|leq|gtr|geq)$/i.test(rest[1] ?? '') ? 3 : 0);
+}
 
 /**
  * A command without what only starts it (`sudo -u bob`, `env X=1`, `timeout 600`, `npx -y`): the words it runs, the folder
@@ -245,7 +275,10 @@ function started(all: string[], win: boolean): { words: string[]; dir?: string; 
   let dir: string | undefined;
   const lines: string[] = [];
   for (;;) {
-    while (words.length && BEFORE.test(words[0])) words = words.slice(1);
+    while (words.length && (BEFORE.test(words[0]) || (win && BEFORE_WIN.test(words[0])))) words = win && /^if$/i.test(words[0]) ? behindIf(words) : words.slice(1);
+    // (PowerShell: what it does with each of them stands in the same command, and a `{` may be written to the word beside it)
+    const block = win ? /^(?:(?:foreach-object|foreach|%|try|finally|else|do)\s*)?\{\s*(.*)$/is.exec(/^(foreach-object|foreach|%)$/i.test(words[0] ?? '') ? words.slice(0, 2).join(' ') : words[0] ?? '') : null;
+    if (block) { words = [block[1], ...words.slice(/^(foreach-object|foreach|%)$/i.test(words[0]) ? 2 : 1)].filter(Boolean); continue; }
     if (words[0] === 'function') { words = words.slice(2); continue; }
     const names = [programOf(words[0] ?? ''), `${programOf(words[0] ?? '')} ${words[1] ?? ''}`].map((n) => n.toLowerCase());
     const by = STARTERS.find((x) => names.some((n) => x.name.test(n)));
@@ -280,7 +313,9 @@ function inFull(word: string, cwd: string): string {
   if (/--git-common-dir/.test(word)) return '~';
   const w = slash(word).replace(/^(\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)/, '.');
   if (HOME.test(w)) return `~/${w}`;
-  return /^([a-zA-Z]:)?\//.test(w) ? w : `${cwd}/${w}`;
+  if (!/^([a-zA-Z]:)?\//.test(w)) return `${cwd}/${w}`;
+  // (a bash on Windows writes C:\work as /c/work)
+  return /^[a-zA-Z]:/.test(cwd) ? w.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : w;
 }
 
 /** a word that names a place outside the work tree (an absolute path elsewhere, the home folder, a parent) */
@@ -291,8 +326,12 @@ function outside(word: string, roots: string[], cwd: string): boolean {
   const text = (p: string): string => posix.normalize(slash(p)).replace(/\/+$/, '').toLowerCase();
   // (a work folder opened through a link has two names; and "link/.." is the folder above the one the link leads to)
   const names = roots.flatMap((root) => [root, realPlace(root) ?? root]).map(text);
+  const within = (p: string): boolean => { const t = text(p); return names.some((n) => t === n || t.startsWith(`${n}/`)); };
   const target = inFull(w, cwd);
-  return [target, asSystem(target)].map(text).some((t) => !names.some((n) => t === n || t.startsWith(`${n}/`)));
+  if ([target, asSystem(target)].every(within)) return false;
+  // … or a third one, by another link. (A link itself lies where it is, not where it leads to: deleted, it is gone from there.)
+  const at = (p: string): string => (/(^|\/)\.{0,2}$/.test(target) ? leadsTo(p) : posix.join(slash(leadsTo(posix.dirname(p))), posix.basename(p)));
+  return ![target, posix.normalize(target)].map(at).every(within);
 }
 
 /** git commands that only look, also at another repository */
@@ -319,7 +358,7 @@ function gitRisk(words: string[], roots: string[], cwd: string): string | undefi
   const rest = words.slice(i + 1);
   const args = rest.filter((a) => !a.startsWith('-'));
   const has = (re: RegExp): boolean => rest.some((a) => re.test(a));
-  const into = rest.flatMap((a, n) => (/^(-o|--output|--output-directory)$/.test(a) ? [rest[n + 1] ?? ''] : /^--output(-directory)?=/.test(a) ? [a.slice(a.indexOf('=') + 1)] : []));
+  const into = rest.flatMap((a, n) => ((a === '-o' ? /^(format-patch|archive)$/.test(cmd) : /^--output(-directory)?$/.test(a)) ? [rest[n + 1] ?? ''] : /^--output(-directory)?=/.test(a) ? [a.slice(a.indexOf('=') + 1)] : []));
   if (into.some((f) => outside(f, roots, at))) return 'writes a file outside the work folder';
   if (cmd === 'push' || (cmd === 'remote' && /^(add|set-url|remove|rm|rename|set-head|set-branches|prune|update)$/.test(args[0] ?? ''))) return 'pushes or changes where the repository goes';
   const looks = GIT_LOOKS.test(cmd) || !cmd
@@ -330,7 +369,7 @@ function gitRisk(words: string[], roots: string[], cwd: string): string | undefi
     || (cmd === 'reflog' && !/^(expire|delete)$/.test(args[0] ?? ''))
     || (cmd === 'config' && !has(/^(-e|--(add|unset|unset-all|replace-all|rename-section|remove-section|edit))$/) && (/^(get|list)$/.test(args[0] ?? '') || has(/^(-l|--(list|get|get-all|get-regexp|get-urlmatch))$/) || (args.length < 2 && !/^(set|unset|edit|rename-section|remove-section)$/.test(args[0] ?? ''))));
   if (looks) return undefined;
-  if ([at, ...places.map((p) => placeOf(p, at))].some((p) => outside(p, roots, roots[0])) || places.some((p) => /[$`]/.test(p.replace(/^\$(PWD|\{PWD\}|\(pwd\))/, '')))) return 'changes a repository or files outside the work folder';
+  if ([`${at}/.`, ...places.map((p) => placeOf(p, at))].some((p) => outside(p, roots, roots[0])) || places.some((p) => /[$`]/.test(p.replace(/^\$(PWD|\{PWD\}|\(pwd\))/, '')))) return 'changes a repository or files outside the work folder';
   if (cmd === 'config') return 'changes the settings of git, which are the person\'s too (who commits is named in the command itself: git -c user.name=… -c user.email=… commit)';
   if (cmd === 'worktree') return 'changes the work trees, which are not only this work\'s';
   if (cmd === 'stash') return 'uses the stash, which is not only this work\'s (a commit on this branch keeps changes too)';
@@ -348,38 +387,53 @@ function gitRisk(words: string[], roots: string[], cwd: string): string | undefi
  * to it: what a link in it leads to); `cwd`: the folder it runs in (default: the work folder) – a `cd` in it is followed.
  */
 export function unattendedCommandRisk(command: string, root: string | string[], cwd?: string): string | undefined {
-  const roots = [root].flat();
-  const win = /^[a-zA-Z]:/.test(roots[0]);
+  return riskOf(command, [root].flat(), cwd, 0);
+}
+
+/** `depth`: in how many others it stands (each is read twice, `bash -c "… $(bash -c "…")"`: twenty of them took half a minute) */
+function riskOf(command: string, roots: string[], cwd: string | undefined, depth: number): string | undefined {
+  if (depth > 10) return 'has too many commands in one another';
+  // (a folder of another computer, too: \\server\share)
+  const win = /^([a-zA-Z]:|[\\/]{2})/.test(roots[0]);
   const left: string[] = [];
   let at = slash(cwd ?? roots[0]);
   const vars = new Map<string, string>();
   const lists = new Map<string, string[]>();
   const spelled = (x: string): string => spelledOut(x, vars, win);
-  /** why one command of it may not run */
-  const judge = (part: Part): string | undefined => {
+  /** a variable or a list that is set, or goes on with more */
+  const keep = (x: string): void => {
+    const [, name, more, value] = /^(\w+)(\+?)=(.*)$/s.exec(x) ?? [];
+    if (!name) return;
+    vars.set(name, (more ? vars.get(name) ?? '' : '') + spelled(value));
+    if (/^\(.*\)$/s.test(value)) lists.set(name, [...(more ? lists.get(name) ?? [] : []), ...partsOf(value.slice(1, -1), win).flatMap((p) => p.words)]);
+  };
+  /** the folders a `popd` goes back to */
+  const before: string[] = [];
+  /** why one command of it may not run; `from`: the folder it is started in, `put`: a variable before it is already put in */
+  const judge = (part: Part, from = at, put = false): string | undefined => {
     // a redirection that writes a file outside: `echo x > C:\Windows\x`, `> ~/.bashrc`
     if (part.into.some((f) => outside(spelled(f), roots, at))) return 'writes a file outside the work folder';
     // (`"${LIST[@]}"`: the words of a list it made before)
     const { words, dir, lines } = started(part.words.flatMap((x) => lists.get(/^\$\{(\w+)\[[@*]\]\}$/.exec(x)?.[1] ?? '') ?? [x]), win);
     // the folder this one runs in
-    const here = dir === undefined ? at : asSystem(inFull(spelled(dir), at));
+    const here = dir === undefined ? from : asSystem(inFull(spelled(dir), from));
     /** the risk of a command line that a command makes or is given */
     const made = (line: string): string | undefined => {
       const all = spelled(line);
-      return all.trim() && all !== command ? unattendedCommandRisk(all, roots, here) : undefined;
+      return all.trim() && all !== command ? riskOf(all, roots, here, depth + 1) : undefined;
     };
     const given = lines.map(made).find(Boolean);
     if (given) return given;
-    if (!words.length) {
-      for (const x of part.words) {
-        const [, name, value] = /^(\w+)\+?=(.*)$/s.exec(x) ?? [];
-        if (name) vars.set(name, spelled(value));
-        if (name && /^\(.*\)$/s.test(value)) lists.set(name, partsOf(value.slice(1, -1), win).flatMap((p) => p.words));
-      }
-      return undefined;
+    if (!words.length) { part.words.forEach(keep); return undefined; }
+    if (/^(export|local|declare|typeset|readonly)$/.test(words[0])) { words.slice(1).forEach(keep); return undefined; }
+    // (PowerShell's: $x = "…"; what a command gives is not known here, and that command is judged: $null = mkdir …)
+    if (win && /^\$\w+$/.test(words[0]) && /^\+?=$/.test(words[1] ?? '')) {
+      if (words.length === 3) keep(`${words[0].slice(1)}${words[1]}${words[2]}`);
+      else if (words[1] === '=') vars.delete(words[0].slice(1));
+      return words.length > 3 ? judge({ ...part, words: words.slice(2), into: [], inner: [] }, here) : undefined;
     }
-    // a command whose name the shell puts in: `$(echo rm) -rf ~`, X=rm; $X -rf ~
-    if (/^(\$|`)/.test(words[0]) && spelled(words[0]) !== words[0]) return made(words.join(' '));
+    // a command whose name the shell puts in: `$(echo rm) -rf ~`, X=rm; $X -rf ~ (what is in it is words, and read once)
+    if (!put && /^(\$|`)/.test(words[0]) && spelled(words[0]) !== words[0]) return judge({ ...part, words: [...spelled(words[0]).trim().split(/\s+/), ...words.slice(1)], into: [], inner: [] }, here, true);
     const w = words.map(spelled);
     // (of what a loop goes through, the one that reaches outside)
     if (w[0] === 'for' && w[2] === 'in' && w.length > 3) vars.set(w[1], w.slice(3).find((x) => outside(x, roots, at)) ?? w[3]);
@@ -393,9 +447,12 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
       const other = part.words.find((x) => /^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=/.test(x) && outside(x.slice(x.indexOf('=') + 1), roots, here));
       return other ? 'changes a repository or files outside the work folder' : gitRisk(w.slice(1), roots, here);
     }
-    // the places it names: no options ("-r", and "/s" of a Windows command)
-    const args = w.slice(1).filter((a) => !/^-/.test(a) && !(WIN_VERB.test(verb) && /^\/[A-Za-z?]{1,4}(:\S*)?$/.test(a)));
-    if (/^(cd|chdir|pushd|set-location|sl)$/i.test(verb)) {
+    // the places it names: no options ("-r", and "/s" of a Windows command), nor the text for a file
+    const args = WRITES_TEXT.test(verb) ? filesWritten(w)
+      : w.slice(1).filter((a) => !a.startsWith('-') && !(WIN_VERB.test(verb) && (/^\/[A-Za-z?]{1,4}(:\S*)?$/.test(a) || (win && WIN_OPTION.test(a)))));
+    if (/^(popd|pop-location)$/i.test(verb)) { at = before.pop() ?? at; return undefined; }
+    if (/^(pushd|push-location)$/i.test(verb)) before.push(at);
+    if (/^(cd|chdir|pushd|push-location|set-location|sl)$/i.test(verb)) {
       const to = args.find((a) => !/^\/d$/i.test(a));
       if (to) at = placeOf(to, at);
       // alone: home (Windows only says where it is); `cd -` goes back
@@ -404,18 +461,27 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
       return undefined;
     }
     if (ANY_ARG.test(verb) && args.some((a) => outside(a, roots, here))) return `${verb} on something outside the work folder`;
-    if (LAST_ARG.test(verb) && args.length > 1 && outside(args[args.length - 1], roots, here)) return `${verb} into a place outside the work folder`;
+    // (PowerShell gives what it finds on to the next one: `Get-ChildItem ../x | Remove-Item`)
+    if (win && TAKES_GIVEN.test(verb) && !(WRITES_TEXT.test(verb) && args.length) && headsOf(part.from).some((p) => GIVES.test(programOf(spelled(p.words[0] ?? ''))) && placesOf(p.words.map(spelled)).some((a) => outside(a, roots, here)))) return `${verb} on something outside the work folder`;
+    const into = copiedInto(w);
+    if (into.length ? into.some((a) => outside(a, roots, here)) : LAST_ARG.test(verb) && args.length > 1 && outside(args[args.length - 1], roots, here)) return `${verb} into a place outside the work folder`;
     if (/^robocopy$/i.test(verb) && args.length > 1 && outside(args[1], roots, here)) return 'robocopy into a place outside the work folder';
+    // (the link it makes comes first)
+    if (/^mklink$/i.test(verb) && args.length && outside(args[0], roots, here)) return 'mklink in a place outside the work folder';
+    if (editsInPlace([verb, ...w.slice(1)]) && placesOf([verb, ...w.slice(1)]).some((a) => outside(a, roots, here))) return `${verb} changes files outside the work folder`;
     // a build, a script or the like in a folder outside: it changes that folder
-    if (outside('.', roots, here) && !SHELL.test(verb) && !LOOKS.test(line)) return 'runs in a folder outside the work folder';
+    if (outside('.', roots, here) && !SHELL.test(verb) && !onlyLooks([verb, ...w.slice(1)])) return 'runs in a folder outside the work folder';
     // a command run for each file that is found, or for each line it reads
     if (/^(find|xargs)$/.test(verb)) {
-      const exec = verb === 'find' ? w.findIndex((a) => /^-(exec|ok)(dir)?$/.test(a)) : w.findIndex((a, i) => i > 0 && !a.startsWith('-') && !/^-[nIPdLsaE]$/.test(w[i - 1])) - 1;
-      const run = exec < 0 ? '' : w.slice(exec + 1).join(' ');
-      const places = verb === 'find' ? args : (part.from?.words ?? []).slice(1).map(spelled);
-      if ((run ? !LOOKS.test(run) : w.includes('-delete')) && places.some((a) => !a.startsWith('-') && outside(a, roots, here))) return `${verb} changes files outside the work folder`;
-      const why = made(run);
+      const runs = (verb === 'find' ? runByFind(w) : [runByXargs(w)]).filter((run) => run.length);
+      const changes = runs.some((run) => !onlyLooks(run)) || (verb === 'find' && w.includes('-delete'));
+      const places = verb === 'find' ? placesOf(w) : headsOf(part.from).flatMap((p) => placesOf(p.words.map(spelled)));
+      if (changes && places.some((a) => outside(a, roots, here))) return `${verb} changes files outside the work folder`;
+      const stands = at;
+      const why = runs.map((run) => judge({ words: run, into: [], inner: [], doc: '' }, here, true)).find(Boolean);
       if (why) return why;
+      // (a cd it runs does not move the shell)
+      at = stands;
     }
     // a command line given to another shell
     if (/^(source|\.)$/.test(w[0]) && !args.length) return made(textOf(part.from));
@@ -423,7 +489,7 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
       const flag = w.findIndex((a, i) => i > 0 && /^(-\w*c|-command|\/[ck])$/i.test(a));
       // … or one it reads: a text, what another command writes into it (one that runs a file reads none)
       const reads = part.doc || (args.length && !w.includes('-s') ? '' : textOf(part.from));
-      return made(flag > 0 && w[flag + 1] !== '-' ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval)$/i.test(verb) && args.length && flag < 0 ? args.join(' ') : reads);
+      return made(flag > 0 && w[flag + 1] !== '-' ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval|invoke-expression|iex)$/i.test(verb) && args.length && flag < 0 ? args.join(' ') : reads);
     }
     return undefined;
   };
@@ -431,7 +497,7 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
   for (const part of partsOf(command, win)) {
     if (part.group === '(') left.push(at);
     if (part.group === ')') at = left.pop() ?? at;
-    const why = part.inner.map((c) => unattendedCommandRisk(c, roots, at)).find(Boolean) ?? judge(part);
+    const why = part.inner.map((c) => riskOf(c, roots, at, depth + 1)).find(Boolean) ?? judge(part);
     if (why) return why;
   }
   return undefined;

@@ -231,6 +231,18 @@ describe('commands nobody watches', () => {
     for (const c of ['rm -rf ../x', 'cd .. && make']) assert.ok(unattendedCommandRisk(c, [posix, '/data/shared'], '/data/shared'), c);
   });
 
+  it('Windows: a work folder on another computer, and the paths as Git Bash writes them', () => {
+    const far = '\\\\server\\share\\app';
+    for (const c of ['Remove-Item -Recurse -Force ..\\other', 'del C:\\Windows\\x', 'echo x > C:\\Users\\me\\x', 'copy a.txt C:\\Users\\me\\a.txt', 'cd C:\\Users\\me\\other; rm -r -fo build', `del ${far}2\\x`, 'mkdir \\\\server\\share\\other', 'del \\x', 'rd /s /q \\\\other\\share\\app']) assert.ok(unattendedCommandRisk(c, far), c);
+    for (const c of [`mkdir ${far}\\src\\new`, 'del src\\x', 'rd /s /q build', `cd ${far}\\src; npm test`, `Remove-Item -Recurse "${far}\\dist"`, 'echo x > made.txt']) assert.equal(unattendedCommandRisk(c, far), undefined, c);
+    const drive = 'C:\\Users\\me\\.kurultay\\work\\ABC-1';
+    for (const c of ['cd /c/Users/me/.kurultay/work/ABC-1 && npm test', 'mkdir -p /c/Users/me/.kurultay/work/ABC-1/src/new', 'rm -rf /C/Users/me/.kurultay/work/ABC-1/dist', 'echo x > /c/Users/me/.kurultay/work/ABC-1/made.txt', 'git -C /c/Users/me/.kurultay/work/ABC-1 add -A', 'cd /c/Users/me/.kurultay/work/ABC-1/src && rm -rf ../dist']) assert.equal(unattendedCommandRisk(c, drive), undefined, c);
+    for (const c of ['rm -rf /c/Users/me/x', 'rm -rf /d/Users/me/.kurultay/work/ABC-1/dist', 'cd /c/Users/me && rm -rf x', 'rm -rf /c', 'rm -rf /c/Users/me/.kurultay/work/ABC-1/../ABC-2', 'rm -rf /etc/x']) assert.ok(unattendedCommandRisk(c, drive), c);
+    // (elsewhere /c is a folder like any other)
+    assert.equal(unattendedCommandRisk('rm -rf /c/work/x', '/c/work'), undefined);
+    assert.ok(unattendedCommandRisk('rm -rf /c/other/x', '/c/work'));
+  });
+
   it('a harmful command is found where a shell would run it: behind sudo or then, in $(…), in quotes given to a shell, over lines', () => {
     for (const c of [
       'sudo rm -rf /opt/x',
@@ -280,6 +292,172 @@ describe('commands nobody watches', () => {
       'ls | xargs -I {} mv {} ../other',
     ]) assert.ok(unattendedCommandRisk(c, posix), c);
     for (const c of ['powershell -ExecutionPolicy Bypass -Command "Remove-Item -Recurse C:\\Users\\dev"', 'curl.exe http://x', 'cmd /c "cd .. && del /q x.txt"', 'echo "Remove-Item -Recurse C:\\Users\\dev" | powershell -Command -']) assert.ok(unattendedCommandRisk(c, win), c);
+  });
+
+  it('a change of many files: what is looked for, the program of a sed or an awk and a ">" in it are no places', () => {
+    for (const c of [
+      'find . -name "*.java" -exec sed -i \'/^import java.util.List;$/d\' {} +',
+      'find src -name "*.java" -exec awk \'/class/ {print FILENAME}\' {} +',
+      'git ls-files | grep \'\\.py$\' | xargs black',
+      'ls -d ../other/* | xargs -I{} find {} -name a -exec grep -l b {} \\;',
+      'grep -rl \'/api/v1\' src | xargs sed -i \'s#/api/v1#/api/v2#g\'',
+      'grep -rl -e \'/api/v1\' --include \'/x\' src | xargs sed -i \'s/a/b/\'',
+      'git grep -l \'/api/v1\' | xargs sed -i \'s#/api/v1#/api/v2#g\'',
+      'rg -l -g \'/src/**\' \'/api/v1\' src | xargs sed -i \'s/a/b/\'',
+      'git ls-files | awk \'/\\.ts$/\' | xargs prettier --write',
+      'find . -name "*.java" -exec sed -i \'s/List<Foo>/List<Bar>/g\' {} +',
+      'git ls-files "*.html" | xargs sed -i \'s/<b>/<strong>/g\'',
+      'NODE=$(which node); $NODE -e "console.log([1].filter(x => /a/.test(x)))"',
+      'NODE=$(echo node); $NODE -e "console.log([1].filter(x => /a/.test(x)))"',
+      'MVN="$MVN -q"; $MVN test',
+      'sed -i \'\' \'/^x/d\' src/a.ts',
+      'sed -i .bak \'/^x/d\' src/a.ts',
+      'sed -i -e \'/a/d\' -e \'/b/d\' src/a.ts',
+      'perl -pi -e \'/x/ and s/a/b/\' src/a.ts',
+      'git grep -o \'/api/[a-z]*\' -- src',
+    ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    for (const c of [
+      'find . -type f -exec sed -i s/a/b/ ~/.bashrc \\;',
+      'find . -name a -exec chmod 644 {} \\; -exec mv {} ~/x \\;',
+      'find -L ../other -name a -exec sed -i s/a/b/ {} +',
+      'find . -exec sh -c \'rm -rf ~/x\' \\;',
+      'grep -rl foo ../other | xargs sed -i s/a/b/',
+      'grep -rl foo ../other | sort | xargs sed -i s/a/b/',
+      'rg --files ../other | xargs rm',
+      'ls -d ../other/* | xargs -I{} find {} -name a -exec rm {} \\;',
+      'sed -i s/a/b/ ~/.bashrc',
+      'sed -n -i.bak -e s/a/b/ ../other/a.ts',
+      'sed --in-place s/a/b/ ../other/a.ts',
+      'perl -pi -e s/a/b/ ~/.bashrc',
+      'X="rm -rf other"; env -C .. $X',
+      'ls | xargs cd src; rm -rf ../other',
+      'git format-patch -1 -o ../main',
+    ]) assert.ok(unattendedCommandRisk(c, posix), c);
+  });
+
+  it('a variable that goes on with +=, is exported or declared; the folder a popd goes back to; the one a copy is told to go into', () => {
+    for (const c of [
+      'OUT=build; OUT+=/classes; mkdir -p "$OUT"',
+      'DIR=build; for s in a b; do DIR+=/$s; done; mkdir -p "$DIR"',
+      'export OUT=build; OUT+=/classes; mkdir -p "$OUT"',
+      'export JAVA_HOME=/usr/lib/jvm/x; mvn test',
+      'pushd ../other && git log -1 && popd && npm test',
+      'cp -t out /usr/share/a',
+      'cp --target-directory=out /usr/share/a /usr/share/b',
+      '(cd ../other && ls; case $X in a) ls;; esac); npm test',
+    ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    for (const c of [
+      'D=~/x; D+=.bak; rm -rf "$D"',
+      'A=(build ~/x); A+=(dist); rm -rf "${A[@]}"',
+      'export D=../other; rm -rf "$D"',
+      'f() { local D=~/x; rm -rf "$D"; }; f',
+      'pushd src && npm test && popd && rm -rf ../other',
+      'cp -t ~/x a b',
+      'cp -rt ~/x a',
+      'cp a b -t/etc',
+      'ln -s --target-directory=/etc a b',
+      'install -m 755 a /usr/local/bin/a',
+      '(cd src && case $X in a) make;; esac); rm -rf ../build',
+    ]) assert.ok(unattendedCommandRisk(c, posix), c);
+  });
+
+  it('in a folder outside every command that only looks may run, and none that changes it', () => {
+    for (const c of [
+      'cd ~/.m2/repository && find . -name "guava*.jar"',
+      'cd ../other && sed -n 1,40p pom.xml',
+      'cd ~/.m2/repository && unzip -l a.jar | grep Foo',
+      'cd /usr/include && grep -rn foo . | awk \'{print $1}\'',
+      'cd ../other && jq .version package.json && diff a b && tar tf a.tar',
+      'find ~/.m2/repository -name "*.jar" -exec jar tf {} \\;',
+    ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    for (const c of ['find . -delete', 'find . -name a -fprint b', 'find . -name a -exec rm {} +', 'sed -i s/a/b/ a', 'unzip a.jar', 'jar xf a.jar', 'tar --totals -xf a.tar', 'awk \'{print > "x"}\' a', 'awk \'{system("rm " $1)}\' a']) assert.ok(unattendedCommandRisk(`cd ../other && ${c}`, posix), c);
+  });
+
+  it('Windows: a text over lines, and the one for a file, is no command and no place', () => {
+    const root = 'C:\\work\\x';
+    for (const c of [
+      '@\'\n// Don\'t accept an empty name\nexport const ok = (s) => /^[a-z]+$/.test(s);\n\'@ | Set-Content -Path src\\ok.ts',
+      'git commit -m @\'\nfix: don\'t lose the last line\n\nqwen and opencode read it the same way now.\n\'@',
+      'git commit -m @"\r\nfix: don\'t lose it\r\n\r\nformat and lint pass.\r\n"@',
+      '@\'\nformat x\n\'@ | python -',
+      'Set-Content -Path src\\A.java -Value "// generated"',
+      'Set-Content -Path src\\A.java -Value @\'\n// Copyright\n\'@',
+      'Add-Content .gitignore "/dist"',
+      'Set-Content "// x" -Path src\\a.ts',
+      'New-Item -ItemType File -Path a.html -Value "/x"',
+      'New-Item -ItemType Junction -Path node_modules -Target C:\\main\\node_modules',
+      'Get-ChildItem C:\\other | Select-Object -ExpandProperty Name | Set-Content list.txt',
+    ]) assert.equal(unattendedCommandRisk(c, root), undefined, c);
+    for (const c of [
+      '@\'\nx\n\'@ | Set-Content -Path C:\\other\\ok.ts',
+      'git commit -m @"\nx $(Remove-Item -Recurse C:\\other)\n"@',
+      '@\'\nRemove-Item -Recurse C:\\other\n\'@ | powershell -Command -',
+      'Set-Content C:\\other\\a.txt x',
+      'Set-Content -Path a.txt, C:\\other\\b.txt -Value x',
+      'Set-Content x -LiteralPath C:\\other\\b.txt',
+      'New-Item -Name ..\\..\\other\\x -ItemType File',
+    ]) assert.ok(unattendedCommandRisk(c, root), c);
+  });
+
+  it('Windows: the options of cmd.exe written together, its if, and what PowerShell runs with a variable, in a block, over lines or for what it is given', () => {
+    const root = 'C:\\work\\x';
+    for (const c of [
+      'rd /s/q out',
+      'cmd /c "rd /s/q out 2>nul"',
+      'icacls gradlew.bat /grant Everyone:RX',
+      'xcopy src out /E /EXCLUDE:ex.txt',
+      'mklink /J node_modules C:\\main\\node_modules',
+      'if exist out rmdir /s /q out',
+      'if exist "C:\\Program Files\\x" del out\\a.txt',
+      '$p = "out"; Remove-Item -Recurse $p',
+      '$root = (Get-Location).Path; Remove-Item "$root\\out" -Recurse -Force',
+      '$p = "C:\\other"; $p = Get-Location; Remove-Item -Recurse $p\\out',
+      '$p = "C:\\other"; $p = Join-Path out a; Remove-Item -Recurse $p',
+      'Push-Location C:\\other; git log -1; Pop-Location; npm test',
+      'Get-ChildItem out -Recurse -Filter \\x | Remove-Item -Force',
+      'Get-ChildItem C:\\other | Copy-Item -Destination out',
+      'Copy-Item -Destination out -Path C:\\Shared\\a.txt',
+      'try { npm test } catch { Write-Host "failed" }',
+      'Get-ChildItem src | ForEach-Object { Remove-Item $_ }',
+    ]) assert.equal(unattendedCommandRisk(c, root), undefined, c);
+    for (const c of [
+      'rd /s/q C:\\other',
+      'icacls C:\\other /grant Everyone:F',
+      'mklink /J C:\\Users\\dev\\x out',
+      'if exist C:\\other rmdir /s /q C:\\other',
+      'if not exist C:\\other mkdir C:\\other',
+      'if "%X%"=="" del /q C:\\other\\a.txt',
+      'if /i "%X%" neq "a" del /q C:\\other\\a.txt',
+      'if exist a if exist b del C:\\other\\x',
+      'cmd /c "if exist C:\\other rmdir /s /q C:\\other"',
+      'if [ -d C:/other ]; then rm -rf C:/other; fi',
+      '$p = "C:\\other"; Remove-Item -Recurse -Force $p',
+      '$p = "C:"; $p += "\\other"; Remove-Item -Recurse -Force $p',
+      '$null = New-Item -ItemType Directory -Force C:\\other\\out',
+      'Rename-Item C:\\other\\a.txt b.txt',
+      'npm test | Tee-Object -FilePath C:\\other\\a.txt',
+      'Push-Location C:\\Users\\dev; Remove-Item -Recurse data; Pop-Location',
+      'Push-Location src; Pop-Location; Remove-Item -Recurse ..\\other',
+      'Get-ChildItem C:\\other -Recurse | Remove-Item -Force',
+      'Get-ChildItem C:\\other | Where-Object { $_.Name -like "a*" } | Remove-Item',
+      'Get-ChildItem C:\\other | Set-Content -Value x',
+      'Remove-Item -Recurse `\n  -Path C:\\other',
+      'del /q ^\r\n  C:\\other\\a.txt',
+      'Copy-Item -Path src -Destination C:\\Shared -Recurse -Exclude node_modules',
+      'Move-Item -Path C:\\Shared\\a -Destination out',
+      'try { Remove-Item -Recurse C:\\other } catch { }',
+      'try { npm test } catch { Remove-Item -Recurse C:\\other }',
+      'Get-ChildItem src | ForEach-Object { Remove-Item C:\\other\\a }',
+      'if (Test-Path a) { npm test } else { Remove-Item -Recurse C:\\other }',
+      'Get-ChildItem C:\\other | %{ Remove-Item $_ }',
+      'iex "Remove-Item -Recurse C:\\other"',
+    ]) assert.ok(unattendedCommandRisk(c, root), c);
+  });
+
+  it('commands in one another beyond all sense are refused at once (each level was read twice: twenty took half a minute)', () => {
+    const nested = (n: number): string => `${'bash -c "echo $('.repeat(n)}ls${')"'.repeat(n)}`;
+    assert.equal(unattendedCommandRisk(nested(3), posix), undefined);
+    assert.ok(unattendedCommandRisk(nested(300), posix));
   });
 
   it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
