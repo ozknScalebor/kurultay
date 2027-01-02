@@ -1068,7 +1068,7 @@ cell('Jira: Auto paused, gone on with in Manual – one work tree, one branch, o
   await k.issueIn(key, ['yours'], 60_000);
   await k.sideTab('Git');
   await j.stage();
-  const c = await j.commit();
+  const c = await j.commit('new');
   const made = await j.press_(k, 'git.request');
   await check('Commit and Create go through', () => !made.error && !made.asked || [c, made]);
   const r = await k.issueIn(key, ['mr', 'done', 'failed', 'paused', ...(k.plain ? ['yours'] : [])], 60_000);
@@ -1340,6 +1340,13 @@ cell('Jira: a reviewer writes on the merge request – the badge on the row, in 
   const goes = w.locator('aside.details [data-goes]', { hasText: '2 comments to answer' });
   await check('the Git tab says it, and leads to Review', async () => { await goes.waitFor({ timeout: 20_000 }); await goes.locator('a').click(); await w.waitForFunction(() => location.hash.startsWith('#/review/'), undefined, { timeout: 10_000 }); return true; });
   const talk = w.locator('section[aria-label="Comments on the merge request"], section[aria-label="Comments on the pull request"]').first();
+  if (!(await k.hash()).startsWith('#/review/')) {
+    // (Review's list is from before the merge request: read anew it has it)
+    await k.call('reviews.list', { refresh: true });
+    await j.page(key);
+    await k.sideTab('Git');
+    await goes.locator('a').click({ timeout: 20_000 });
+  }
   await talk.waitFor({ timeout: 30_000 });
   await check('Review says whose work it is', async () => { await talk.locator(`[data-jira-of="${key}"]`).waitFor({ timeout: 20_000 }); return true; });
   const mark = k.asked.length;
@@ -1831,7 +1838,7 @@ cell('Jira Manual In project: my change beside the work\'s, the folder on anothe
   await j.gpanel().locator('.gfile[data-path="src/math.js"]').waitFor({ timeout: 20_000 });
   await check('both changes stand in the panel', async () => (await j.gpanel().locator('.gfile[data-path="README.md"]').count()) >= 1);
   await j.stage(['src/math.js']);
-  const c = await j.commit();
+  const c = await j.commit('new');
   await check('the first Commit asks on which branch', () => c.asked || c);
   const branch = git(k.project, 'rev-parse', '--abbrev-ref', 'HEAD');
   await check('the folder is on the issue\'s branch, my change is there, not committed', () => (branch.includes(key) && git(k.project, 'status', '--porcelain') === 'M README.md') || git(k.project, 'status', '-b', '--porcelain'));
@@ -1872,7 +1879,7 @@ cell('Jira Manual: Finish with a commit that is not pushed is refused and says w
   await k.sideTab('Git');
   await j.gpanel().locator('.gfile').first().waitFor({ timeout: 20_000 });
   await j.stage();
-  await j.commit();
+  await j.commit('new');
   await check('Finish is refused: the commit is not on the server yet', async () => {
     await j.finish(key);
     const says = async () => (await w.locator('[data-git] [role=alert], .toast').allInnerTexts()).join(' ');

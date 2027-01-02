@@ -319,6 +319,7 @@ export const swaps = [
 
   // ---- the Jira work
   ['integration/desktop.test.js', "call('ask_user', { question: 'Should clamp swap min and max?' }),", (agent) => `{ content: '', toolCall: { raw: true, name: '${{ opencode: 'question', qwen: 'ask_user_question', claude: 'AskUserQuestion' }[agent]}', args: { questions: [{ question: 'Should clamp swap min and max?', header: 'Clamp', multiSelect: false, options: [{ label: 'Yes', description: 'swap them' }, { label: 'No', description: 'leave them' }] }] } } },`, "the agent's own question, which it is not given in this work"],
+  ['integration/desktop.test.js', "assert.equal(answers[0], 'the user said no', 'the question was refused by Kurultay – nobody was asked');", "assert.match(answers[0], /No such tool available: AskUserQuestion\\. AskUserQuestion is disabled for this session/, 'the question was refused – nobody was asked');", 'the tool is taken away from it in this work: what it says of it itself', { agents: ['claude'] }],
   ['integration/desktop.test.js', "x.body.messages[0]?.content === 'You are the test agent.'", 'globalThis.__sessions.isAgent(x.body)', "the agent's own requests"],
   ['integration/desktop.test.js', '/Test agent \\(Qwen Code\\) 1\\.0\\.0 works on it/', '/Qwen Code [\\d.]+ works on it/', ITS_NAME],
 ];

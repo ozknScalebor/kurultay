@@ -27,6 +27,14 @@ const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const word = (k) => (k.host.kind === 'azure' ? 'pull request' : 'merge request');
 const other = (k) => (k.host.kind === 'azure' ? /merge request|gitlab/i : /pull request|azure/i);
 const same = (got, want) => JSON.stringify(got) === JSON.stringify(want) || `${JSON.stringify(got)} – not ${JSON.stringify(want)}`;
+/** once it is so (a tick is seen at once, git is done a moment later) – else what it is */
+const soon = async (fn, want, ms = 6000) => {
+  let got;
+  for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 100))) {
+    got = same(await fn(), want);
+    if (got === true || Date.now() > end) return got;
+  }
+};
 const has = (text, re) => re.test(text ?? '') || `"${text}"`;
 const put = (dir, files) => {
   for (const [p, c] of Object.entries(files)) {
@@ -279,13 +287,13 @@ cell('The agent writes files: the panel lists exactly them, one and all are stag
   await k.ended(id);
   await check('free again by itself once the turn is over', () => shows(k, (s) => !s.warns.length && s.files.every((f) => !f.off)));
   await check('the files are those the agent wrote, and none of its own', async () => same((await seen(k)).files.map((f) => `${f.st} ${f.path}`).sort(), ['M src/math.js', `? ${T}`].sort()));
-  await check('as git says', () => same(changed(dir).map((x) => x.replace(/^"|"$/g, '')), ['src/math.js', T].sort()));
+  await check('as git says', () => same(changed(dir).map((x) => x.replace(/^"|"$/g, '')).sort(), ['src/math.js', T].sort()));
   // one on, off; then all
   await tick(k, T);
-  await check('ticked: staged, only this one', () => same(staged(dir), [T]));
+  await check('ticked: staged, only this one', () => soon(() => staged(dir), [T]));
   await panel(k).getByLabel(`Stage ${T}`, { exact: true }).click();
   await shows(k, (s) => s.files.every((f) => !f.on));
-  await check('the tick taken away: not staged any more, the file is still there', () => same([staged(dir), existsSync(join(dir, T))], [[], true]));
+  await check('the tick taken away: not staged any more, the file is still there', () => soon(() => [staged(dir), existsSync(join(dir, T))], [[], true]));
   await panel(k).getByRole('button', { name: 'Stage all' }).click();
   await check('Stage all: both staged, the button goes', () => shows(k, (s) => s.files.every((f) => f.on) && s.commit.text === 'Commit 2 files' && !/Stage all/.test(s.text)));
   // the message by a model, then as the person writes it
@@ -385,7 +393,11 @@ cell('The agent makes a branch and commits by itself: the panel follows, Push as
   await check('pushed under its own name', () => same([p.error, tip(k.host.bare, b)], ['', git(dir, 'rev-parse', 'HEAD')]));
   const r = await press(k, 'git.request');
   await check('Create asks nothing any more', () => !r.asked || r.words);
-  if (!k.plain) await check(`the ${W} has the agent's commit as its name, the rest as its text`, () => same(requests(k, b).map((x) => [x.title, x.into, x.body.trim()]), [['feat: ajanın işi', 'main', 'Co-Authored-By: Agent <agent@corp.local>']]));
+  if (!k.plain) {
+    await check(`the ${W} has the agent's commit as its name, the rest as its text`, () => same(requests(k, b).map((x) => [x.title, x.into, x.body.trim().split('\n')[0]]), [['feat: ajanın işi', 'main', 'Co-Authored-By: Agent <agent@corp.local>']]));
+    // (Claude Code's own line is turned off in the settings Kurultay gives it)
+    await check('the agent\'s program does not sign the person\'s commit by itself', () => { const t = git(dir, 'log', '-1', '--format=%B'); const notes = git(dir, 'for-each-ref', '--format=%(refname)', 'refs/notes'); return (!/Qwen-Coder|noreply@anthropic|opencode\.ai/i.test(t) && !notes) || `${t} ${notes}`; });
+  }
   // a second turn that commits again on its branch: nothing is asked
   await k.sideTab('Session');
   plan(k, `Bir daha ${n}`, [write(`src/kendi-${n}.js`, 'export const k = 2;\n'), run('git commit -qam "fix: ajan yine"')]);
@@ -825,7 +837,7 @@ cell('A moved file: its tick taken away and given again takes both of its names'
   await shows(k, (s) => s.files.length === 1 && s.files[0].st === 'R' && s.files[0].on);
   await panel(k).getByLabel('Stage yeni.js', { exact: true }).click();
   await k.w.waitForTimeout(1000);
-  await check('taken away: neither of its names is staged', () => same(staged(dir), []));
+  await check('taken away: neither of its names is staged', () => soon(() => staged(dir), [], 3000));
   await panel(k).getByLabel('Stage yeni.js', { exact: true }).click();
   await k.w.waitForTimeout(1000);
   await check('given again: one moved file, as before', async () => same((await seen(k)).files.map((f) => `${f.st} ${f.path} ${f.on}`), ['R yeni.js true']));
@@ -913,7 +925,13 @@ cell('The branch window: names git does not take, taken here and on the server, 
   const go = () => press(k, () => panel(k).locator('.btn.primary', { hasText: /^Commit/ }).click());
   await go();
   const name = box(k).getByLabel('Branch', { exact: true });
-  const tried = async (b) => { await name.fill(b); await k.w.evaluate(() => (document.querySelector('.modal.ask').dataset.old = '1')); await name.press('Enter'); await k.w.waitForFunction(() => { const q = document.querySelector('.modal.ask'); return !q || (!q.dataset.old && q.querySelector('[role=alert]')); }, null, { timeout: 30_000 }); return (await box(k).getByRole('alert').textContent().catch(() => 'the window closed')); };
+  /** a name given: what the window says then (it goes, and comes again with the reason) */
+  const tried = async (b) => {
+    await name.fill(b);
+    await k.w.evaluate(() => (document.querySelector('.modal.ask').dataset.old = '1'));
+    await name.press('Enter');
+    return k.until(() => k.w.evaluate(() => { const q = document.querySelector('.modal.ask'); return q && !q.dataset.old ? q.querySelector('[role=alert]')?.textContent : document.querySelector('aside.details [data-goes]')?.textContent.startsWith('Goes into') ? 'it was taken' : undefined; }), 'the window again', 30_000).catch((e) => e.message);
+  };
   for (const [what, b, re] of [['not a name', 'kötü isim~1', /git does not take the branch name/], ['empty', '', /name/i], ['a branch here', `yerel/var-${n}`, /is there already|taken|exists/i], ['a branch of the server, as last fetched', taken, /server/i], ['one that came on the server since', after, /server/i], ['in the way of another', 'yerel', /cannot have|beside/i]]) {
     await check(`${what}: refused in the window, what was typed stays`, async () => { const t = await tried(b); const now = await name.inputValue().catch(() => undefined); return re.test(t) && now === b ? true : `"${t}" (typed: ${now})`; });
   }
@@ -952,15 +970,27 @@ cell('From a branch of its own back to main and to its own again: the commits co
   await shows(k, (s) => s.files.length === 1);
   await commits(k, null, 'feat: bir', { name: 'feat/bir' });
   const sha = git(dir, 'rev-parse', 'HEAD');
-  const change = async (o) => { await press(k, () => panel(k).locator('[data-goes]').getByRole('button', { name: 'Change' }).click()); const dlg = box(k); if (o.stay) await dlg.locator('[data-to="stay"]').check(); else { await dlg.locator('[data-to="branch"]').check(); await dlg.getByLabel('Branch', { exact: true }).fill(o.name); } await k.w.evaluate(() => (document.querySelector('.modal.ask').dataset.old = '1')); await dlg.locator('footer button').nth(1).click(); await k.w.waitForFunction(() => { const q = document.querySelector('.modal.ask'); return !q || (!q.dataset.old && q.querySelector('[role=alert]')); }, null, { timeout: 20_000 }); return (await box(k).count()) ? box(k).getByRole('alert').textContent() : ''; };
-  await check('back to main: the commit is on it, the branch goes', async () => { const e = await change({ stay: true }); const r = await shows(k, (s) => s.branch === 'main' && s.goes === 'Straight to main · Change'); return r === true ? same([e, git(dir, 'rev-parse', 'main'), git(dir, 'branch', '--list', 'feat/bir')], ['', sha, '']) : `${e} ${r}`; });
-  await check('and to a branch of its own once more', async () => { const e = await change({ name: 'feat/iki' }); const r = await shows(k, (s) => s.branch === 'feat/iki' && s.goes === 'Goes into main · Change'); return r === true ? same([e, git(dir, 'rev-parse', 'HEAD')], ['', sha]) : `${e} ${r}`; });
+  /** Change: the answer given; '' when it went, else what the window says (it goes, and comes again with the reason) */
+  const change = async (o, done) => {
+    await press(k, () => panel(k).locator('[data-goes]').getByRole('button', { name: 'Change' }).click());
+    const dlg = box(k);
+    if (o.stay) await dlg.locator('[data-to="stay"]').check();
+    else { await dlg.locator('[data-to="branch"]').check(); await dlg.getByLabel('Branch', { exact: true }).fill(o.name); }
+    await dlg.locator('footer button').nth(1).click();
+    for (const end = Date.now() + 15_000; Date.now() < end; await k.w.waitForTimeout(100)) {
+      if (await box(k).getByRole('alert').count()) return box(k).getByRole('alert').textContent();
+      if (git(dir, 'branch', '--show-current') === done && !(await box(k).count())) return '';
+    }
+    return 'nothing came';
+  };
+  await check('back to main: the commit is on it, the branch goes', async () => { const e = await change({ stay: true }, 'main'); const r = await shows(k, (s) => s.branch === 'main' && s.goes === 'Straight to main · Change'); return r === true ? same([e, git(dir, 'rev-parse', 'main'), git(dir, 'branch', '--list', 'feat/bir')], ['', sha, '']) : `${e} ${r}`; });
+  await check('and to a branch of its own once more', async () => { const e = await change({ name: 'feat/iki' }, 'feat/iki'); const r = await shows(k, (s) => s.branch === 'feat/iki' && s.goes === 'Goes into main · Change'); return r === true ? same([e, git(dir, 'rev-parse', 'HEAD')], ['', sha]) : `${e} ${r}`; });
   // main moved on here meanwhile
   git(dir, 'fetch', '-q');
   const other1 = mate(bare, 'main', { 'baska.js': '1\n' }, 'feat: başka');
   git(dir, 'fetch', '-q');
   git(dir, 'branch', '-f', 'main', 'origin/main');
-  await check('main has commits the branch does not have: refused in words, both are as they were', async () => { const e = await change({ stay: true }); return (/main has commits feat\/iki does not have/.test(e) && git(dir, 'rev-parse', 'main') === other1 && git(dir, 'rev-parse', 'feat/iki') === sha) || e || 'it went'; });
+  await check('main has commits the branch does not have: refused in words, both are as they were', async () => { const e = await change({ stay: true }, 'main'); return (/main has commits feat\/iki does not have/.test(e) && git(dir, 'rev-parse', 'main') === other1 && git(dir, 'rev-parse', 'feat/iki') === sha) || e || 'it went'; });
   if (await box(k).count()) await box(k).locator('footer button').first().click();
 });
 
@@ -1137,7 +1167,7 @@ cell('No repository, no commit, no server, no branch: the panel says each in wor
   await check('git init, Look again: the whole panel, no commit yet', () => shows(k, (s) => s.files.length === 2 && /No commit yet|no commit yet/.test(s.against)));
   await tick(k, 'b.md');
   await panel(k).getByLabel('Stage b.md', { exact: true }).click();
-  await check('before the first commit a tick can be taken away too', async () => { const r = await shows(k, (s) => s.files.every((f) => !f.on)); return r === true ? same(git(dir, 'ls-files'), '') : r; });
+  await check('before the first commit a tick can be taken away too', async () => { const r = await shows(k, (s) => s.files.every((f) => !f.on)); return r === true ? soon(() => git(dir, 'ls-files'), '') : r; });
   const c = await commits(k, null, 'feat: ilk');
   await check('the first commit of a repository: staying is chosen, and no word of a push or a request', async () => ((await box(k).locator('[data-to="stay"]').isChecked()) && /The repository has no remote, so nothing is pushed/.test(c.words) && !/merge request/.test(c.words)) || c.words);
   const a = await answer(k, { stay: true });
@@ -1176,9 +1206,7 @@ cell('A commit that git refuses: a hook\'s words, no name set, another git\'s lo
   const ok = await press(k, () => panel(k).locator('.btn.primary', { hasText: /^Commit/ }).click());
   await check('pressed again it goes, and nothing is asked twice', () => same([ok.asked ?? false, ok.error, git(dir, 'log', '-1', '--format=%s')], [false, '', 'feat: a']));
   // no identity
-  git(dir, 'config', 'user.useConfigOnly', 'true');
-  git(dir, 'config', '--unset', 'user.email');
-  git(dir, 'config', 'user.email', '');
+  git(dir, 'config', 'user.name', '');
   put(dir, { 'b.md': '1\n' });
   await shows(k, (s) => s.files.length === 1);
   const who = await commits(k, null, 'feat: b');
@@ -1218,11 +1246,13 @@ cell('Names with signs git reads as a pattern: one tick is one file', { agents: 
   await shows(k, (s) => s.files.length === 3);
   await panel(k).getByLabel('Stage pages/[id].js', { exact: true }).click();
   await shows(k, (s) => s.files.some((f) => f.on));
+  await k.w.waitForTimeout(700);
   await check('ticked [id].js: staged is only this file', () => same(staged(dir), ['pages/[id].js']));
   git(dir, 'add', 'pages/i.js');
   await shows(k, (s) => s.files.some((f) => f.path === 'pages/i.js' && f.on));
   await panel(k).getByLabel('Stage pages/[id].js', { exact: true }).click();
   await shows(k, (s) => s.files.some((f) => f.path === 'pages/[id].js' && !f.on));
+  await k.w.waitForTimeout(700);
   await check('its tick taken away: the other file stays staged', () => same(staged(dir).includes('pages/i.js'), true));
   git(dir, 'reset', '-q');
   put(dir, { 'yeni [1].txt': 'x\n', 'yeni 1.txt': 'x\n' });
@@ -1246,7 +1276,7 @@ cell('Staging by hand in between: part of a file, moved, deleted, a link, a file
   put(dir, { 'tırnak "iki".md': 'x\n' });
   await check('a file staged in part is not ticked; its counts are of both parts', async () => { const r = await shows(k, (s) => s.files.length === 5 && s.files.some((f) => f.path === 'parca.js' && !f.on)); return r === true ? has((await seen(k)).files.find((f) => f.path === 'parca.js').rest, /\+2 −0/) : r; });
   await tick(k, 'parca.js', 'sil.js', 'tırnak "iki".md');
-  await check('a tick takes the rest of it, a deleted file, one with quotes in its name', () => same([git(dir, 'show', ':parca.js'), git(dir, 'diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean).sort()], ['a\nb\nc', ['parca.js', 'sil.js', 'tırnak "iki".md', 'yeni.js', 'eski.js'].filter((x) => x !== 'eski.js').sort()]));
+  await check('a tick takes the rest of it, a deleted file, one with quotes in its name', () => soon(() => [git(dir, 'show', ':parca.js'), git(dir, 'diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean).sort()], ['a\nb\nc', ['parca.js', 'sil.js', 'tırnak "iki".md', 'yeni.js', 'eski.js'].filter((x) => x !== 'eski.js').sort()]));
   await panel(k).locator('.gfile[data-path="baglanti"] button.p').click();
   const d = k.w.getByRole('dialog', { name: /^Changes/ });
   await check('a link opens as what it names', () => d.locator('.dvfile[data-file="baglanti"]').getByText('README.md').first().waitFor({ timeout: 10_000 }).then(() => true));
@@ -1403,7 +1433,7 @@ cell('A Jira issue In project, the folder on another branch meanwhile: its panel
   await check('a change in the way: the agent does not begin, the change is kept, git\'s reason is said', async () => same([asked(k, t3).length, k.fileOf(file), git(k.project, 'branch', '--show-current'), /would be overwritten|could not switch/.test(JSON.stringify((await k.session(sid)).turns.at(-1)))], [0, 'benim taslağım\n', 'main', true]));
   await k.sideTab('Git');
   await away.getByRole('button', { name: 'Switch the folder to it' }).click({ timeout: 10_000 });
-  await check('the button is refused too, in words', () => away.getByRole('alert').filter({ hasText: new RegExp(file) }).waitFor({ timeout: 15_000 }).then(() => true));
+  await check('the button is refused too, in words', () => away.getByRole('alert').filter({ hasText: new RegExp(file) }).waitFor({ timeout: 15_000 }).then(() => true, async () => `"${await away.innerText()}"`));
   rmSync(join(k.project, file));
   await away.getByRole('button', { name: 'Switch the folder to it' }).click({ timeout: 10_000 });
   await check('with nothing in the way it goes, and the panel is whole again', () => shows(k, (s) => s.branch === `feat/${key}` && !!s.commit));

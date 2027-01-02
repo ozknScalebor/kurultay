@@ -138,7 +138,7 @@ export function realAgentRequest(r) {
   return fnsOf(r.tools).some((f) => REAL_TOOL.test(f.name)) || /^You are (Qwen Code|Claude Code|an AI agent running in OpenCode|a Claude agent)/.test(sys);
 }
 
-/** Claude Code's requests have all that was said since the model's last answer in one message: each text of it is a message of its own, with its pictures (where a picture lies, and which tool gave it, it says beside them) */
+/** Claude Code's and Qwen Code's requests have all that was said since the model's last answer in one message: each text of it is a message of its own, with its pictures (where a picture lies, and which tool gave it, it says beside them) */
 function pieces(m) {
   if (m.role !== 'user' || !Array.isArray(m.content)) return [m];
   const out = [];
@@ -157,7 +157,7 @@ export function asStandIn(r) {
   /** a write that was refused because the file was not read: read it, then the same call again */
   let again;
   const pend = [];
-  const msgs = agentOf(r) === 'claude' ? r.messages.flatMap(pieces) : r.messages;
+  const msgs = agentOf(r) === 'opencode' ? r.messages : r.messages.flatMap(pieces);
   for (let i = 1; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role === 'system') continue;

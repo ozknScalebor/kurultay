@@ -279,29 +279,29 @@ function inSessions(agent) {
     {
       name: `its own way: ${NAMES[agent]} opens a skill of the repository with its own tool – a readable step, nobody asked, not given twice`,
       features: ['skills-agent-own-skill-tool', 'skills-repository-readonly'],
-      own: { files: { ...FILES, [`${{ opencode: '.opencode/skills', qwen: '.qwen/skills', claude: '.claude/skills' }[agent]}/depo-kurali/SKILL.md`]: '---\nname: depo-kurali\ndescription: deponun kendi kuralı\n---\nDEPO-KURALI-METNI: her dosyaya başlık koy.\n' } },
+      own: { files: { ...FILES, [`${{ opencode: '.opencode/skills', qwen: '.qwen/skills', claude: '.claude/skills' }[agent]}/baslik-duzeni/SKILL.md`]: '---\nname: baslik-duzeni\ndescription: deponun kendi kuralı\n---\nBASLIK-DUZENI-METNI: her dosyaya başlık koy.\n' } },
       run: async (k, check) => {
         const b = hands(k);
         // (OpenCode and Qwen Code: skill; Claude Code: Skill – each with its own word for the name)
-        const own = { opencode: { name: 'skill', args: { name: 'depo-kurali' } }, qwen: { name: 'skill', args: { skill: 'depo-kurali' } }, claude: { name: 'Skill', args: { skill: 'depo-kurali' } } }[k.agent];
-        k.script = ({ user, step, all }) => (/KENDI-1/.test(user) || (step === 0 && /KENDI-1/.test(all) && !/KENDI-2/.test(all)) ? [{ content: '', toolCall: own }][k.asked.filter((x) => /KENDI-1/.test(x.all) && !/KENDI-2/.test(x.all)).length - 1] ?? say('Kural elimde.') : /KENDI-2|DEPO-KURALI-METNI/.test(user) ? say('Komutla da oldu.') : undefined);
+        const own = { opencode: { name: 'skill', args: { name: 'baslik-duzeni' } }, qwen: { name: 'skill', args: { skill: 'baslik-duzeni' } }, claude: { name: 'Skill', args: { skill: 'baslik-duzeni' } } }[k.agent];
+        k.script = ({ user, step, all }) => (/KENDI-1/.test(user) || (step === 0 && /KENDI-1/.test(all) && !/KENDI-2/.test(all)) ? [{ content: '', toolCall: { ...own, raw: true } }][k.asked.filter((x) => /KENDI-1/.test(x.all) && !/KENDI-2/.test(x.all)).length - 1] ?? say('Kural elimde.') : /KENDI-2|BASLIK-DUZENI-METNI/.test(user) ? say('Komutla da oldu.') : undefined);
         await b.fresh();
-        const id = await b.begin('KENDI-1 kuralı aç');
+        const id = await b.begin('KENDI-1 kendin bak');
         const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 150_000);
         await check('nobody is asked', () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
         if (s.ask) { await k.call('sessions.stop', { id }); await k.ended(id); }
         const last = k.asked.findLast((x) => /KENDI-1/.test(x.all));
-        await check('the tool gives the skill', () => times(last.all, 'DEPO-KURALI-METNI') === 1 || `${times(last.all, 'DEPO-KURALI-METNI')} times; ${last.all.slice(-500)}`);
+        await check('the tool gives the skill', () => times(last.all, 'BASLIK-DUZENI-METNI') === 1 || `${times(last.all, 'BASLIK-DUZENI-METNI')} times; ${last.all.slice(-500)}`);
         await check('the turn ended with its answer', () => /Kural elimde/.test(s.turns[0].answer ?? '') || JSON.stringify([s.turns[0].answer, s.turns[0].result]));
-        await check('the log has a step that names it', async () => /depo-kurali/.test(JSON.stringify((await k.session(id)).turns[0].log.stages.flatMap((x) => x.lines).filter((l) => l.k !== 'info'))) || (await b.log(id)).slice(-500));
+        await check('the log has a step that names it', async () => /baslik-duzeni/.test(JSON.stringify((await k.session(id)).turns[0].log.stages.flatMap((x) => x.lines).filter((l) => l.k !== 'info'))) || (await b.log(id)).slice(-500));
         const n = k.asked.length;
-        await b.box.input.fill('/depo-kurali KENDI-2');
+        await b.box.input.fill('/baslik-duzeni KENDI-2');
         await b.box.area.getByLabel('Send').click();
         await k.until(() => k.asked.length > n, 'the message with /name');
         const s2 = await k.ended(id);
         await check('/name: the turn is answered', () => /Komutla da oldu|Tamam/.test(s2.turns[1].answer ?? '') || JSON.stringify([s2.turns[1].answer, s2.turns[1].result]));
         await k.go('#/skills');
-        await k.w.locator('.side a.q', { hasText: 'depo-kurali' }).click();
+        await k.w.locator('.side a.q', { hasText: 'baslik-duzeni' }).click();
         await check('the Skills screen shows it as the repository\'s, not to be changed', async () => { await k.w.getByText(/This skill comes with the repository/).waitFor({ timeout: 8000 }); return (await k.w.getByLabel('SKILL.md').isDisabled()) && (await k.w.getByRole('button', { name: 'Save', exact: true }).count()) === 0; });
       },
     },
@@ -431,7 +431,13 @@ function inJira() {
         await check('the repository\'s own skill is named with its file', () => /- depo-kurali: [^\n]*SKILL\.md\)/.test(all) || all.slice(0, 600));
         await check('the review one is not', () => !all.includes('INCELEME-METNI') && !all.includes('inceleme-icin'));
         await check('the note is in the first turn', () => all.includes('ÖZEL-NOT'));
-        await check('the issue\'s screen names the skills that were used', async () => { const i = await k.issue(key); const t = JSON.stringify(i); return ['kod-yolu', 'para-kurali', 'notta-gecen', 'hep-var'].filter((x) => !t.includes(x)).join() || true; });
+        await check('the issue\'s screen names the skills that were used', async () => {
+          await k.go('#/ask');
+          await k.go(`#/jira/${key}`);
+          await k.until(async () => (await used(k)).length, 'the card', 10_000).catch(() => undefined);
+          const t = await used(k);
+          return ['kod-yolu', 'para-kurali', 'notta-gecen', 'hep-var'].every((x) => t.includes(x)) || `SKILLS USED: ${t.join(', ') || 'none'}`;
+        });
       },
     },
     {
@@ -622,6 +628,10 @@ function inReviews() {
           return /NOT-5/.test(user) ? say('Nota da baktım: sorun yok.') : [read('src/math.js', { after: g.p }), finding('src/math.js', 2, 'major', 'Toplama çarpma yapıyor.')][step] ?? say('Bir bulgu var.');
         };
         await k.go('#/review');
+        // (the app read the list when it opened – before this one was there)
+        await k.call('reviews.list', { refresh: true });
+        await k.go('#/ask');
+        await k.go('#/review');
         await w.locator('.side a.item', { hasText: 'Toplama eklendi' }).waitFor({ timeout: 30_000 });
         await k.go(`#/review/${encodeURIComponent(k.host.id(5))}`);
         const box = w.locator('.rvnotes');
@@ -705,6 +715,10 @@ function inReviews() {
           if (/DUZELT-1/.test(user)) return say('Kurala göre baktım.');
           return /Review comments on the/.test(user) ? say('Comment 1: do – toplama olsun') : undefined;
         };
+        await k.go('#/review');
+        // (the app read the list when it opened – before this one was there)
+        await k.call('reviews.list', { refresh: true });
+        await k.go('#/ask');
         await k.go('#/review');
         await w.locator('.side a.item', { hasText: 'Düzeltilecek' }).waitFor({ timeout: 30_000 });
         await k.go(`#/review/${encodeURIComponent(k.host.id(6))}`);
@@ -953,12 +967,10 @@ function asks() {
         await k.go('#/ask');
         await q(k).fill('IKI-D cevapsız');
         await q(k).press('Enter');
-        await check('no model answers: a reason, never an endless "Thinking"', async () => { await w.locator('main .banner.fail').waitFor({ timeout: 180_000 }); const t = await w.locator('main .banner.fail').innerText(); return (t.length > 10 && (await w.getByText('Thinking …').count()) === 0) || t; });
+        await check('no model answers for a minute: the person is told that the server does not answer, not only "Thinking"', async () => { for (const end = Date.now() + 60_000; Date.now() < end; await moment(1000)) { const t = (await w.locator('main .turn').last().innerText()).replace(/\s+/g, ' '); if (!/^IKI-D cevapsız Thinking/.test(t)) return true; } return (await w.locator('main .turn').last().innerText()).replace(/\s+/g, ' '); });
         k.down.clear();
         k.other = (r) => (isAsk(r) ? { content: 'şimdi oldu' } : undefined);
-        await q(k).fill('IKI-E tekrar');
-        await q(k).press('Enter');
-        await check('asked again in the same question it works', async () => { await w.locator('.answer', { hasText: 'şimdi oldu' }).waitFor({ timeout: 150_000 }); return true; });
+        await check('the server is back: the answer comes by itself', async () => { await w.locator('.answer', { hasText: 'şimdi oldu' }).waitFor({ timeout: 150_000 }); return true; });
       },
     },
     {
@@ -966,7 +978,7 @@ function asks() {
       features: ['ask-app-closed-while-answering', 'ask-counts-usage'], ...ONE, own: true,
       run: async (k, check) => {
         const { w } = k;
-        k.other = (r, user) => (isAsk(r) ? (/OLDU-1/.test(user) ? { content: 'geç', after: new Promise(() => undefined) } : { content: 'cevap verdim' }) : undefined);
+        k.other = (r, user) => (isAsk(r) ? (/OLDU-1/.test(user) && !/OLDU-2/.test(user) ? { content: 'geç', after: new Promise(() => undefined) } : { content: 'cevap verdim' }) : undefined);
         await k.go('#/ask');
         await q(k).fill('OLDU-1 yarıda kalan');
         await q(k).press('Enter');

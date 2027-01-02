@@ -842,6 +842,7 @@ function more({ host }) {
         const title = await w.locator('section.card.lrscope').getByRole('button', { name: /Review/ }).getAttribute('title').catch(() => '');
         await check('the person is told that the applied fix can no longer be put back', () => asked || /put back|Discard/.test(title ?? '') || 'no word: the review began, Discard is gone');
         if (asked) await w.getByRole('alertdialog').getByRole('button').last().click();
+        await k.until(async () => (await state(k, dir)).status !== 'running' && !/"applied":\{"/.test(JSON.stringify(await state(k, dir))), 'the end of the new review', 120_000);
         await ended(k);
         await check('the fixed file is looked at anew: its finding is gone', async () => is(await w.locator('.lrf .rvloc').allInnerTexts(), ['src/kdv.js:2']));
       },
@@ -860,6 +861,7 @@ function more({ host }) {
         git(dir, 'branch', '-D', 'zz-hedef');
         await k.go('#/home');
         await open(k, dir);
+        await w.waitForFunction(() => ![...document.querySelector('[aria-label="Compare with"]').options].some((o) => o.value === 'zz-hedef'), null, { timeout: 15_000 });
         await check('the usual target is offered again, or it says that the branch is gone', async () => { const v = await w.getByLabel('Compare with').inputValue(); return v === 'origin/main' || /zz-hedef/.test(await w.locator('section.card.lrscope').innerText()) || `offered without a word: ${v}`; });
         const r = await k.w.evaluate(([m, p]) => window.kurultay.call(m, p), ['local.start', { root: dir, scope: 'branch', target: 'zz-hedef' }]);
         await ended(k);
@@ -892,7 +894,7 @@ function more({ host }) {
         await check('a finding of another file changed: it is folded still', async () => !(await box('src/kdv.js').evaluate((e) => e.open)) || 'open again');
         await box('src/sepet.js').locator('summary').click();
         await k.call('local.skip', { root: dir, finding: 'f2' });
-        await new Promise((r) => setTimeout(r, 1000));
+        await w.waitForFunction(() => /Skipped/.test(document.querySelector('.lrf[data-finding="f2"]')?.textContent ?? ''), null, { timeout: 15_000 });
         await check('a finding of the file itself changed: it is folded still', async () => !(await box('src/sepet.js').evaluate((e) => e.open)) || 'open again');
       },
     },
@@ -1297,7 +1299,8 @@ function rest({ agent, host }) {
         await open(k, dir);
         await review(k, { ms: 240_000 });
         const box = w.locator('details.lrfilebox[data-file="src/uzun.js"]');
-        await check('it says how many lines are not shown', async () => has(await box.innerText(), /100 more lines of this file are not shown\./));
+        // (the line @@ is one of the 6000 that are shown)
+        await check('it says how many lines are not shown', async () => has(await box.innerText(), /101 more lines of this file are not shown\./));
         await check('the finding behind the cut stands under the file', async () => (await box.locator('.lrf', { hasText: 'src/uzun.js:6050' }).count()) === 1);
         const t0 = Date.now();
         await btn(F(k, 1), 'Skip').click();
