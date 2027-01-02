@@ -1,4 +1,5 @@
 import type { GitLabConfig } from '../config.js';
+import { readAgain, whole } from '../util/read-again.js';
 import { projectOf } from './gitlab.js';
 
 /**
@@ -43,7 +44,8 @@ export class GitLabCi {
   }
 
   private async get<T>(path: string, text = false): Promise<T> {
-    const r = await this.doFetch(`${this.api}${path}`, { headers: this.headers, signal: AbortSignal.timeout(60_000) });
+    const signal = AbortSignal.timeout(60_000);
+    const r = await readAgain('GET', signal, () => whole(this.doFetch(`${this.api}${path}`, { headers: this.headers, signal })));
     // no CI for this project, or the token may not read it
     if (r.status === 401 || r.status === 403 || r.status === 404) throw new CiUnavailable(`GitLab answered HTTP ${r.status} for ${path.split('?')[0]}`);
     if (!r.ok) throw new Error(`GitLab: HTTP ${r.status} for ${path.split('?')[0]}`);

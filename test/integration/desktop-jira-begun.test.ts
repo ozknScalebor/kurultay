@@ -19,7 +19,7 @@ const row = async (key: string) => (await list()).issues.find((i) => i.key === k
 const notes = async (key: string) => ((await svc.call('goals.list', { key })) as { goals: Array<{ text: string; state: string }> }).goals.map((g) => [g.text, g.state]);
 /** nothing of this issue is worked on any more */
 const over = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 30_000, `the end of ${key}`);
-const NOT_CONNECTED = /^Run ended before the work began: Not connected – the server does not answer/;
+const NOT_CONNECTED = /^Run ended before the work began: Not connected – the connection was closed before the whole answer came/;
 
 describe('Jira: a Run that ends before the work began', () => {
   /** how many of the next reads of Jira's list find their connection broken */

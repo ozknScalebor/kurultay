@@ -1,5 +1,5 @@
 import type { JiraConfig } from '../config.js';
-import { readAgain } from './gitlab-mr.js';
+import { readAgain } from '../util/read-again.js';
 
 /**
  * Minimal Jira REST client (no dependencies): finds the issues assigned to the user that hand
@@ -99,16 +99,16 @@ export class JiraClient {
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const signal = AbortSignal.timeout(60_000);
-    // a read whose connection was dropped before an answer (fetch failed: a kept-alive socket the server had closed) is asked once more
-    const r = await readAgain(method, signal, () =>
-      this.doFetch(`${this.base}${path}`, {
+    // a read whose connection broke (a kept-alive socket the server had closed, a network of the computer that changed), also in the middle of the answer, is asked again
+    const { r, text } = await readAgain(method, signal, async () => {
+      const r = await this.doFetch(`${this.base}${path}`, {
         method,
         headers: { authorization: this.authHeader(), accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
         signal,
-      }),
-    );
-    const text = await r.text();
+      });
+      return { r, text: await r.text() };
+    });
     if (!r.ok) {
       const hint = r.status === 401 ? ' (check the user name / password or token)' : r.status === 403 ? ' (the account may lack the permission, or a CAPTCHA blocks password logins – use a personal access token)' : '';
       throw new JiraError(`jira ${method} ${path}: HTTP ${r.status}${hint}: ${text.slice(0, 300)}`, r.status);

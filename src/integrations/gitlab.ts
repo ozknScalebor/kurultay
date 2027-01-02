@@ -11,6 +11,7 @@ import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
+import { brokeOff, readAgain, whole } from '../util/read-again.js';
 import { replaceFile } from '../util/replace-file.js';
 import { cutAt, unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
@@ -934,7 +935,8 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   // one of the branch that is open goes on, whatever branch it goes into: the push updated it. (The server itself refuses
   // – 409 – only a second one into the same branch.) Not one of a fork, whose branch may have the same name
   const open = async (): Promise<MergeRequest | undefined> => {
-    const q = await doFetch(`${api}?state=opened&source_branch=${encodeURIComponent(mr.branch)}`, { headers, signal: AbortSignal.timeout(60_000) });
+    const signal = AbortSignal.timeout(60_000);
+    const q = await readAgain('GET', signal, () => whole(doFetch(`${api}?state=opened&source_branch=${encodeURIComponent(mr.branch)}`, { headers, signal })));
     // (a server in trouble is not one that has none: a second one would be opened beside the one that is there)
     if (inTrouble(q.status)) throw new GitError(`gitlab: could not open the merge request: HTTP ${q.status} when asked which one of ${mr.branch} is open: ${(await q.text()).slice(0, 300)}`);
     const said = q.ok ? ((await q.json()) as unknown) : [];
@@ -945,11 +947,17 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   };
   const there = await open();
   if (there) return there;
-  const r = await doFetch(api, {
+  const ask = () => whole(doFetch(api, {
     method: 'POST',
     headers,
     body: JSON.stringify({ source_branch: mr.branch, target_branch: mr.target, title: mr.title, description: mr.description, remove_source_branch: true }),
     signal: AbortSignal.timeout(60_000),
+  }));
+  // a connection that broke says nothing of whether it was opened: asked once more, and the server refuses a second one
+  let twice = false;
+  const r = await ask().catch((e: unknown) => {
+    if (!(twice = brokeOff(e))) throw e;
+    return ask();
   });
   if (r.ok) {
     const j = (await r.json()) as { web_url: string; iid: number };
@@ -957,7 +965,7 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   }
   // (opened meanwhile)
   const now = r.status === 409 ? await open() : undefined;
-  if (now) return now;
+  if (now) return twice ? { ...now, existed: false } : now;
   throw new GitError(`gitlab: could not open the merge request: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
 }
 

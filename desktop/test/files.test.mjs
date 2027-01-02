@@ -95,11 +95,11 @@ async function fakeJira() {
   const files = jiraFiles();
   const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6', 'ABC-7', 'ABC-8'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
   const comments = [];
-  /** down: a read of the list finds its connection broken */
-  const say = { down: false };
+  /** down: every read of the list finds its connection broken; drop: so many of the next ones */
+  const say = { down: false, drop: 0 };
   const server = createServer((req, res) => {
     if (files.answer(req, res)) return;
-    if (say.down && req.url?.startsWith('/rest/api/2/search')) return req.socket.destroy();
+    if (req.url?.startsWith('/rest/api/2/search') && (say.down || (say.drop > 0 && say.drop--))) return req.socket.destroy();
     let raw = '';
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
@@ -454,20 +454,25 @@ test('Jira: Run, and Jira does not answer it – the issue says that it failed a
   const ids = await screen('run-broken', {
     area: run, input: run.getByLabel('First note'), skills: true, closes: true,
     send: async () => { await run.locator('[data-run]').click(); await run.waitFor({ state: 'detached' }); },
-    sent: () => w.locator('[data-issue-failed]', { hasText: 'Run ended before the work began: Not connected' }),
+    // (the note of the issue: no work has taken it)
+    sent: () => w.locator('aside .goal', { hasText: 'From run-broken' }),
   });
+  await w.locator('[data-issue-failed]', { hasText: 'Run ended before the work began: Not connected – the connection was closed' }).waitFor();
   await shot('run-not-begun');
   jira.say.down = false;
-  assert.equal(await w.locator('aside .goal', { hasText: 'From run-broken' }).count(), 1, 'the note is there');
   await go('#/jira');
   await w.locator('.tr', { hasText: 'Issue ABC-1' }).getByText('Failed').first().waitFor();
-  // pressed again, with Jira there: the work begins, and has the note
+  // pressed again, with Jira there: the work begins, and has the note – also when the connection breaks once more just then:
+  // it is asked again. (Chromium asks again by itself where it used a connection
+  // a second time: two of them. Its errors are others than Node's: nothing was asked again in the app, v0.6.7)
   await go('#/jira/ABC-1');
   await w.getByRole('button', { name: 'Retry', exact: true }).first().click();
   await run.waitFor();
+  jira.say.drop = 2;
   await run.locator('[data-run]').click();
   await run.waitFor({ state: 'detached' });
   assert.match((await asked(/From run-broken/)).text, /Toplam/);
+  assert.equal(jira.say.drop, 0);
   assert.equal(await w.locator('[data-issue-failed]').count(), 0);
   await until(async () => { const s = (await call('jira.issue', { key: 'ABC-1' })).session; return s && !(await call('sessions.get', { id: s })).running; }, 'the first turn of the issue');
   await call('jira.clean', { key: 'ABC-1' });

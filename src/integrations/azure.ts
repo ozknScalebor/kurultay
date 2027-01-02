@@ -2,9 +2,10 @@ import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
 import { azureWeb, remoteHost } from '../util/git-remote.js';
+import { brokeOff, readAgain, whole } from '../util/read-again.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { addressOf, GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabError, ofEach, readAgain, said, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
+import { GitLabError, ofEach, said, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -184,12 +185,12 @@ export class AzureDevOps {
   async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; accept?: string } = {}): Promise<Response> {
     const signal = abortAfter(init.signal, this.timeoutMs);
     const url = withVersion(/^https?:\/\//i.test(path) ? path : `${this.collection}${path}`);
-    const r = await readAgain(init.method, signal, () => this.doFetch(url, {
+    const r = await readAgain(init.method, signal, () => whole(this.doFetch(url, {
       method: init.method ?? 'GET',
       headers: { authorization: auth(this.cfg.token ?? ''), accept: init.accept ?? 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal,
-    }));
+    })));
     const what = path.split('?')[0];
     // a sign-in page instead of the answer (203, or 200 at the end of a redirect): the token was not taken
     if (r.status === 401 || (r.ok && /text\/html/i.test(r.headers.get('content-type') ?? ''))) throw new AzureError('Azure DevOps did not accept the token (HTTP 401) – Settings › Git › Azure DevOps', 401);
@@ -644,18 +645,24 @@ export async function openPullRequest(
   };
   const there = await active().catch((e: unknown) => {
     // (a server in trouble is not one that has none: a second one would be opened beside the one that is there)
-    if (e instanceof AzureError && inTrouble(e.status ?? 0)) throw new GitError(`azure: could not open the pull request: ${e.message}`);
+    if (brokeOff(e) || (e instanceof AzureError && inTrouble(e.status ?? 0))) throw new GitError(`azure: could not open the pull request: ${(e as Error).message}`);
     return undefined;
   });
   if (there) return there;
+  const ask = () => api.request(path, { method: 'POST', body: { sourceRefName: ref(pr.branch), targetRefName: ref(pr.target), title: pr.title.slice(0, 400), description: pr.description.slice(0, 4000) } });
+  // a connection that broke says nothing of whether it was opened: asked once more, and the server refuses a second one
+  let twice = false;
   try {
-    const r = await api.request(path, { method: 'POST', body: { sourceRefName: ref(pr.branch), targetRefName: ref(pr.target), title: pr.title.slice(0, 400), description: pr.description.slice(0, 4000) } });
+    const r = await ask().catch((e: unknown) => {
+      if (!(twice = brokeOff(e))) throw e;
+      return ask();
+    });
     return made(((await r.json()) as { pullRequestId: number }).pullRequestId);
   } catch (e) {
     // TF401179: opened meanwhile
     if (!(e instanceof AzureError) || (e.status !== 409 && !/TF401179/.test(e.message))) throw new GitError(`azure: could not open the pull request: ${(e as Error).message}`);
     const now = await active();
-    if (now) return now;
+    if (now) return twice ? { ...now, existed: false } : now;
     throw new GitError(`azure: could not open the pull request: ${e.message}`);
   }
 }

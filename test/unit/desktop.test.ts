@@ -1007,6 +1007,9 @@ describe('connection errors say why', () => {
     assert.match(connectionText('jira GET https://jira.local/rest/api/2/search: net::ERR_NAME_NOT_RESOLVED'), /^Not connected – the server name is not found/);
     assert.match(connectionText('net::ERR_NETWORK_CHANGED'), /^Not connected – the network changed/);
     assert.doesNotMatch(connectionText('net::ERR_CONNECTION_TIMED_OUT'), /ERR_/);
+    for (const m of ['EMPTY_RESPONSE', 'INCOMPLETE_CHUNKED_ENCODING', 'CONTENT_LENGTH_MISMATCH', 'HTTP2_PING_FAILED']) assert.match(connectionText(`net::ERR_${m}`), /^Not connected – the connection was closed before the whole answer came/);
+    assert.match(connectionText('net::ERR_NO_BUFFER_SPACE'), /^Not connected – this computer had no free port/);
+    for (const m of ['TIMED_OUT', 'CONNECTION_ABORTED']) assert.match(connectionText(`net::ERR_${m}`), /^Not connected – no connection – a firewall/);
     assert.equal(connectionText('HTTP 401: unauthorised'), 'HTTP 401: unauthorised', 'other errors stay as they are');
   });
 
