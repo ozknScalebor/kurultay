@@ -139,6 +139,8 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
     losesPictures: AGENTS[id].losesPictures,
     anew: AGENTS[id].anew,
     hasCommand: AGENTS[id].hasCommand,
+    folder: AGENTS[id].folder,
+    path: AGENTS[id].path,
     askPersonTool: AGENTS[id].askPersonTool,
     // what it says before it can start, and of earlier conversations it could not take over
     ready: async ({ home, say }) => {
@@ -314,7 +316,8 @@ export class AgentHost {
     const g = await this.gw();
     if (slot.ended) throw new Error(`${this.spec(agent).title} was stopped before it started`);
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label, cwd: o.cwd, ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
+    const alone = !!o.unattendedRoot || o.permissions === 'read-only';
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, cwd: o.cwd, ...(alone ? { alone } : {}), ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
     // somebody watches: a sub-agent's questions reach them too, with Kurultay's tool where the agent has none for it
     const asks = !!spec.askPersonTool && !!o.askPermission && !o.unattendedRoot && o.permissions !== 'read-only';
     const mcp = [...(o.tools?.length || asks ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
@@ -325,7 +328,7 @@ export class AgentHost {
       baseUrl: g.baseUrl, apiKey: key, models: g.models(leastWindow(agent, o.permissions === 'read-only' ? 'review' : 'session')), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,
-      unattended: !!o.unattendedRoot || o.permissions === 'read-only',
+      unattended: alone,
       askPermission: o.askPermission,
       onMessage: (session, more) => g.messageGoes(key, session, more),
       onDone: (session, step) => g.stepDone(key, session, step),

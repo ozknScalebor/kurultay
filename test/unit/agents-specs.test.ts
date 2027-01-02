@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -201,7 +201,7 @@ describe('bundled agents', () => {
     assert.notEqual(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH, l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, 'both may work in one folder: neither changes the other\'s');
     // … but in neither the model's server, the network fence, the hook of Kurultay and where a sub-agent runs
     for (const [e, is] of [[jira, fixed], [l.env, watched]] as const) {
-      assert.deepEqual([is.modelProviders, is.security, is.disableAllHooks, is.agents], [s.modelProviders, s.security, false, s.agents]);
+      assert.deepEqual([is.modelProviders, is.security, is.disableAllHooks, is.agents], [s.modelProviders, { ...s.security, allowedHttpHookUrls: ['*'] }, false, s.agents], 'a project that limits the addresses of hooks left the agent without a tool');
       assert.equal(s.modelProviders.openai[0].envKey, 'KURULTAY_RUN_KEY', 'a project\'s .env has another OPENAI_API_KEY');
       assert.equal(is.env.QWEN_STREAM_IDLE_TIMEOUT_MS, '0');
       for (const k of Object.keys(e)) if (k !== 'QWEN_CODE_SYSTEM_SETTINGS_PATH') assert.ok(is.advanced.excludedEnvVars.includes(k), k);
@@ -285,6 +285,25 @@ describe('bundled agents', () => {
     assert.deepEqual([endsTalk(AGENTS.qwen, '/clear', dir, () => true), endsTalk(AGENTS.qwen, '/new x', dir, (name) => name !== 'new')], [true, false]);
     assert.deepEqual(['/clear\nNow do Y', '/clear  \n\n Now\n\ndo Y \n', '/new Build it\n\nwith two fields', '/new let us begin again', '/clear\n\n', '/clear'].map(behindCommand),
       [{ command: '/clear', rest: 'Now do Y' }, { command: '/clear', rest: 'Now\n\ndo Y' }, { command: '/new', rest: 'Build it\n\nwith two fields' }, undefined, undefined, undefined]);
+  });
+
+  it('what Qwen Code reads outside the project by itself: its own records and skills, and the folders the person added – not those a project adds', () => {
+    const [home, project, installDir] = [join(tmpdir(), 'k-home'), mkdtempSync(join(tmpdir(), 'k-spec-reads-')), fileURLToPath(new URL('../../../vendor/agents/qwen', import.meta.url))];
+    mkdirSync(join(project, '.qwen'));
+    writeFileSync(join(project, '.qwen', 'settings.json'), '{ "context": { "includeDirectories": ["/of/the/project"] } }');
+    mkdirSync(join(project, 'out', 'projects', '-x'), { recursive: true });
+    const dirs = (settings?: Record<string, unknown>): string[] => AGENTS.qwen.reads!({ home, installDir, project, settings });
+    const own = dirs();
+    for (const d of ['tmp', 'skills', 'extensions', 'workflows', 'plans']) assert.ok(own.includes(join(home, 'qwen', d)), d);
+    assert.ok(own.includes(join(homedir(), '.agents', 'skills')));
+    assert.ok(own.includes(join(installDir, 'node_modules', '@qwen-code', 'qwen-code', 'bundled')), 'the files of the skills it comes with');
+    assert.ok(!own.includes(join(home, 'qwen')) && !own.some((d) => d.includes('of')), own.join(' '));
+    for (const settings of [{ 'context.includeDirectories': ['../beside', '~/notes', '%USERPROFILE%/more', '', 3] }, { context: { includeDirectories: ['../beside', '~/notes', '%userprofile%/more'] } }]) {
+      assert.deepEqual(dirs(settings).slice(own.length), [join(project, '..', 'beside'), join(homedir(), 'notes'), join(homedir(), 'more')]);
+    }
+    const moved = dirs({ 'advanced.runtimeOutputDir': 'out' });
+    for (const d of [join('out', 'tmp'), join('out', 'projects', '-x', 'subagents')]) assert.ok(moved.includes(join(project, d)), d);
+    assert.equal(AGENTS.opencode.reads, undefined);
   });
 
   it('merge: nested objects merge, the second wins, arrays are replaced', () => {

@@ -6,6 +6,7 @@
  * cases, not a sandbox: the network fence and the work tree stay the real limits.
  */
 import { posix } from 'node:path';
+import { asSystem, realPlace } from './places.js';
 
 /** verbs that delete, change or take away what any of their arguments name (mv: its source is gone too) */
 const ANY_ARG = /^(rm|rmdir|del|erase|rd|unlink|shred|rimraf|remove-item|ri|mv|move|move-item|set-content|out-file|add-content|clear-content|truncate|chmod|chown|icacls|takeown|attrib|tee|mkdir|md|touch|new-item|ni)$/i;
@@ -185,12 +186,15 @@ const HOME = /^(~|\$\{?HOME\b|\$env:(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|S
 const slash = (p: string): string => p.replace(/\\/g, '/');
 
 /** the place a word names, from the folder the command runs in; a place of the user's or the system's own starts with ~ */
-function placeOf(word: string, cwd: string): string {
+const placeOf = (word: string, cwd: string): string => posix.normalize(inFull(word, cwd));
+
+/** … with the ".." that stand in it */
+function inFull(word: string, cwd: string): string {
   // what a work tree shares with the folder it was made from is that folder's
   if (/--git-common-dir/.test(word)) return '~';
   const w = slash(word).replace(/^(\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)/, '.');
   if (HOME.test(w)) return `~/${w}`;
-  return posix.normalize(/^([a-zA-Z]:)?\//.test(w) ? w : `${cwd}/${w}`);
+  return /^([a-zA-Z]:)?\//.test(w) ? w : `${cwd}/${w}`;
 }
 
 /** a word that names a place outside the work tree (an absolute path elsewhere, the home folder, a parent) */
@@ -198,9 +202,11 @@ function outside(word: string, root: string, cwd: string): boolean {
   const w = word.replace(/[;,]+$/, '');
   if (!w || NO_FILE.test(w)) return false;
   // compared as text with "/" (a Windows path is judged the same on any computer), case folded
-  const base = posix.normalize(slash(root)).replace(/\/+$/, '').toLowerCase();
-  const target = placeOf(w, cwd).replace(/\/+$/, '').toLowerCase();
-  return target !== base && !target.startsWith(`${base}/`);
+  const text = (p: string): string => posix.normalize(slash(p)).replace(/\/+$/, '').toLowerCase();
+  // (a work folder opened through a link has two names; and "link/.." is the folder above the one the link leads to)
+  const names = [root, realPlace(root) ?? root].map(text);
+  const target = inFull(w, cwd);
+  return [target, asSystem(target)].map(text).some((t) => !names.some((n) => t === n || t.startsWith(`${n}/`)));
 }
 
 /** git commands that only look, also at another repository */
@@ -219,7 +225,7 @@ function gitRisk(words: string[], root: string, cwd: string): string | undefined
   for (; i < words.length && words[i].startsWith('-'); i++) {
     const [, name, value] = /^(--?[A-Za-z][\w-]*)(?:=(.*))?$/s.exec(words[i]) ?? [];
     if (words[i] === '--version') break;
-    if (name === '-C') at = placeOf(words[++i] ?? '.', at);
+    if (name === '-C') at = asSystem(inFull(words[++i] ?? '.', at));
     else if (name === '--git-dir' || name === '--work-tree') places.push(value ?? words[++i] ?? '.');
     else if (name === '-c' || name === '--namespace' || name === '--config-env') { if (value === undefined) i++; }
   }

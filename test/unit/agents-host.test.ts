@@ -18,7 +18,7 @@ class FakeHost extends AgentHost {
   readonly launches: LaunchContext[] = [];
   override spec(): AgentSpec {
     return {
-      id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, bin: () => FAKE, modelValue: (m) => m,
+      id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, folder: [], bin: () => FAKE, modelValue: (m) => m,
       prepare: (ctx) => { this.launches.push(ctx); return { command: process.execPath, args: [FAKE], env: {} }; },
       ...this.over,
     };

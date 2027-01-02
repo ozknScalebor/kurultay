@@ -7,6 +7,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix, resolve, win32 } from 'node:path';
+import { asSystem, realPlace } from './places.js';
 import { cmdletOf, cmdletReads, opensWhatComes, windowsParts, type WindowsPart } from './read-powershell.js';
 
 const LOOKS = /^(ls|cat|head|tail|wc|pwd|grep|egrep|fgrep)$/;
@@ -57,8 +58,11 @@ function inProject(word: string, root: string, win: boolean): boolean {
   if (win && /(^|[\\/:=])\s*\.[\s.]*\.\s*([\\/]|$)|(^|[\\/])\.\\\.([\\/]|$)|^[a-z](\\:|:(?![\\/]))/i.test(p)) return false;
   if (win && path.isAbsolute(p) && p.includes('/') && p.includes('\\')) return false;
   if (path.isAbsolute(p)) {
-    const rel = path.relative(root, path.resolve(p));
-    return rel === '' || (!/^\.\.([\\/]|$)/.test(rel) && !path.isAbsolute(rel));
+    // (also as the system goes there: "link/.." is the folder above the one the link leads to)
+    return [p, win ? p : asSystem(p)].every((at) => {
+      const rel = path.relative(root, path.resolve(at));
+      return rel === '' || (!/^\.\.([\\/]|$)/.test(rel) && !path.isAbsolute(rel));
+    });
   }
   return !p.split(/[\\/:=]/).includes('..');
 }
@@ -124,7 +128,8 @@ function startsAt(top: string, sub = false, git = join(top, '.git')): boolean {
 /** may a looking git command start a program here, by the settings or a hook of the repository? */
 function gitStartsPrograms(root: string): boolean {
   try {
-    for (let top = root; ; top = dirname(top)) {
+    // (the folders above it are those of its real place: a project may be opened through a link)
+    for (let top = realPlace(root) ?? root; ; top = dirname(top)) {
       // (git takes a folder with this file for a repository itself, and `config` in it for its settings)
       if (/^(?:ref:|[\da-f]{40})/i.test(readIf(join(top, 'HEAD')) ?? '')) return true;
       if (existsSync(join(top, '.git'))) return startsAt(top);

@@ -16,7 +16,7 @@ import { EventEmitter } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
 import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverFailed, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
 import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../llm/picture-search.js';
@@ -28,7 +28,7 @@ import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 import { partOf, Reading } from './long-read.js';
-import { inProject } from './places.js';
+import { asQwenReads, inProject } from './places.js';
 import { ForOpencode, isShortened, summaryAsked } from './opencode-answers.js';
 import { CallsIn, endless, enough, LookUps, withWord } from './look-ups.js';
 import { conversationOf, orderAgain, summaryEnding, Talks, WithEnding, withoutPlace, type Asked, type Conversation, type RunningTurn } from './summary.js';
@@ -125,6 +125,8 @@ export interface GatewayKey {
   cwd?: string;
   /** the agent has its own screen (kurultay tui): what the person writes there is not seen by Kurultay */
   ownScreen?: boolean;
+  /** nobody decides about its steps but Kurultay (a Jira work, a review): the project's own settings do not widen what the agent reads */
+  alone?: boolean;
   /** the model the user pinned for this run (a router key) */
   pinned?: string;
   /** the model the person went on with instead of the run's own, until the turn ends */
@@ -212,6 +214,12 @@ function bringsProgram(cwd: string, name: string): boolean {
   });
 }
 
+/** do the project's settings of Qwen Code name folders outside that are to belong to it (context.includeDirectories)? */
+function addsFolders(cwd: string): boolean {
+  // (by its words: the file may have comments, an older name of the key, and letters written as \u0049)
+  try { return /includeDirectories|\\u/i.test(readFileSync(join(cwd, '.qwen', 'settings.json'), 'utf8')); } catch { return false; }
+}
+
 /** the tools of Qwen Code that read at a place they name (`glob` is asked by rule: its pattern is a place, too) */
 const READS = new Set(['read_file', 'grep_search', 'list_directory', 'zoom_image']);
 
@@ -222,15 +230,22 @@ const READS = new Set(['read_file', 'grep_search', 'list_directory', 'zoom_image
  * So is one that is another program on this computer: Kurultay would neither hear it nor keep it off the network.
  * Also asked before an edit, a command or a reading: what no rule of Kurultay would see is asked.
  */
-export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }, /** in its own terminal interface: there it is woken */ ownScreen = false): Record<string, unknown> {
+export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }, { ownScreen = false, alone = false }: Pick<GatewayKey, /** there it is woken */ 'ownScreen' | 'alone'> = {}): Record<string, unknown> {
   const t = input.tool_input ?? {};
   const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
+  // a search that names no folder also goes through those the project's settings add to it: where nobody watches, through the project only
+  const everywhere = !t.path && (input.tool_name === 'grep_search' || (input.tool_name === 'glob' && !isAbsolute(String(t.pattern ?? ''))));
+  const here = alone && everywhere && input.cwd && addsFolders(input.cwd) ? { updatedInput: { ...t, path: input.cwd } } : undefined;
   if (input.tool_name && READS.has(input.tool_name)) {
     // a reading outside the project is asked about where the agent itself works. A sub-agent has another mode ("auto-edit"),
     // which allows that by itself: it read any file of the computer, with nobody asked, also where nobody watches
-    const place = t.file_path ?? t.path;
-    const free = ownScreen || /^(default|plan)$/.test(input.permission_mode ?? '') || (typeof place === 'string' ? !!input.cwd && inProject(place, input.cwd) : place === undefined);
-    return free ? {} : say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about what is read outside the project.' });
+    // – and so did the agent itself where the project's own settings allow it, which count for nothing where nobody watches,
+    // and with a ".." in the path, which it judges by the words: "link/.." is not in the project.
+    // (every place it names: a tool leaves out an argument it does not have)
+    const places = [t.file_path, t.path].filter((p) => p !== undefined && p !== null);
+    const decides = !alone && /^(default|plan)$/.test(input.permission_mode ?? '') && !places.some((p) => /(^|[\\/])\.\.([\\/]|$)/.test(String(p)));
+    const free = ownScreen || decides || places.every((p) => typeof p === 'string' && !!input.cwd && inProject(asQwenReads(p), input.cwd));
+    return free ? (here ? say(here) : {}) : say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about what is read outside the project.' });
   }
   // an edit, a command, a search by file name: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
   if (input.tool_name && input.tool_name !== 'agent') {
@@ -238,7 +253,7 @@ export function subAgentHook(input: { tool_name?: string; permission_mode?: stri
     // (Qwen Code tells the agent to end its turn while a command runs in the background, it would be woken: nobody
     // follows it then, and the work of a Jira issue is over)
     const behind = (input.tool_name === 'monitor' || (input.tool_name === 'run_shell_command' && t.is_background === true)) && !ownScreen ? { additionalContext: NOT_WOKEN } : undefined;
-    return asked || behind ? say({ ...asked, ...behind }) : {};
+    return asked || behind || here ? say({ ...asked, ...behind, ...here }) : {};
   }
   if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });
   if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
@@ -840,7 +855,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (url === SUB_AGENT_HOOK && req.method === 'POST') {
       let raw = '';
       for await (const c of req) raw += c;
-      try { return json(200, subAgentHook(JSON.parse(raw) as Parameters<typeof subAgentHook>[0], key.ownScreen)); } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
+      try { return json(200, subAgentHook(JSON.parse(raw) as Parameters<typeof subAgentHook>[0], key)); } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
     }
     if (req.method === 'GET' && /\/models\/?$/.test(url)) {
       return json(200, { object: 'list', data: this.models().map((m) => ({ id: m.id, object: 'model', owned_by: 'kurultay', name: m.name, context_length: m.context, max_model_len: m.context, max_output_tokens: m.output })) });

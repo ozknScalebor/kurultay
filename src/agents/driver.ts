@@ -23,7 +23,7 @@ import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
 import { childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
-import { commandDir, inProject, isInside, searchPlaces } from './places.js';
+import { commandDir, inProject, isInside, realPlace, searchPlaces } from './places.js';
 
 /** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
 const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
@@ -762,17 +762,25 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return reply;
   }
 
-  /** a command that only looks at the project, in its folder */
+  /** the folder the command of a step runs in */
+  private folderOf(step: ToolStep, known: ToolStep | undefined, cwd: string): string {
+    return commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd, this.spec.folder);
+  }
+
+  /** a command that only looks at the project, in its folder (one opened through a link has two names) */
   private looksOnly(step: ToolStep, known: ToolStep | undefined, cwd: string): boolean {
     const cmd = commandIn(step.input) ?? commandIn(known?.input);
-    const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
-    return !!cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd);
+    const dir = this.folderOf(step, known, cwd);
+    const real = realPlace(cwd) ?? cwd;
+    return !!cmd && (resolve(dir) === resolve(cwd) || realPlace(dir) === real) && [cwd, real].some((root) => onlyReads(cmd, root));
   }
 
   private async decide(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+    // (judged as the agent goes to it, which is not always as the model wrote it)
+    const asRead = (p: string): string => this.spec.path?.(p) ?? p;
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
-    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', ...(req.toolCall.name ? { tool: req.toolCall.name } : {}), title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
+    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', ...(req.toolCall.name ? { tool: req.toolCall.name } : {}), title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])].map(asRead))], input: req.toolCall.rawInput ?? known?.input };
     const pick = (kind: string): AcpPermissionOutcome => {
       const o = req.options.find((x) => x.kind === kind) ?? (kind.startsWith('allow') ? req.options.find((x) => x.kind.startsWith('allow')) : req.options.find((x) => x.kind.startsWith('reject')));
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
@@ -821,13 +829,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     let away = false;
     if (step.kind === 'search' && (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'glob') {
       const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
-      const outside = searchPlaces(step.input as { pattern?: unknown; path?: unknown } | undefined, root)?.filter((p) => !inProject(p, root));
+      const { pattern, path } = (step.input ?? {}) as { pattern?: unknown; path?: unknown };
+      const outside = searchPlaces({ pattern, path: typeof path === 'string' ? asRead(path) : path }, root)?.filter((p) => !inProject(p, root));
       if (outside && !outside.length) return pick('allow_once');
       [step.paths, away] = [outside ?? [], true];
     }
     // reading the skills Kurultay pointed the agent at, and what the agent itself keeps for reading (it does not ask about
     // these where it decides – a sub-agent's reading outside the project comes here whatever it is, see `subAgentHook`)
-    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? []), ...(this.spec.reads?.(this.opts.home) ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length) {
+      const free = [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? []), ...(this.spec.reads?.({ home: this.opts.home, installDir: this.opts.installDir, project: this.opts.cwd, settings: this.opts.settings }) ?? [])];
+      if (step.paths.every((p) => free.some((r) => inProject(p, r)))) return pick('allow_once');
+    }
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
     // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
     const reads = (k: string): boolean => k === 'read' || k === 'search';
@@ -838,7 +850,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
     if (policy === 'read-only') {
       const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
-      const inside = !away && step.paths.every((p) => isInside(p, cwd));
+      const inside = !away && step.paths.every((p) => inProject(p, cwd));
       if ((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside) return pick('allow_once');
       // (one turn of a session: a command that only looks is allowed as in any other turn)
       if (this.opts.permissions !== 'read-only' && step.kind === 'execute' && this.looksOnly(step, known, cwd)) return pick('allow_once');
@@ -848,14 +860,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (this.opts.unattendedRoot) {
       // the tools of the MCP servers the person set up (Settings › Agents) are there to be used (OpenCode does not ask about them)
       if (isMcpTool(req)) return pick('allow_once');
-      const inside = !away && step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
+      const inside = !away && step.paths.every((p) => inProject(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');
       // also OpenCode's question about a folder outside that a command names (external_directory): it takes every "cd .."
       // for one, also back from a folder of the project – the command itself is judged, once its step told where it runs
       if (step.kind === 'execute' || (step.kind === 'other' && commandIn(step.input) && commandIn(known?.input))) {
         // the task came from an issue anyone could write: what reaches outside the work tree is refused
         const cmd = commandIn(step.input) ?? commandIn(known?.input) ?? (step.tool ? '' : commandOf(step));
-        const risk = !cmd ? 'is not told' : unattendedCommandRisk(cmd, this.opts.unattendedRoot, commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, this.opts.unattendedRoot));
+        const risk = !cmd ? 'is not told' : unattendedCommandRisk(cmd, this.opts.unattendedRoot, this.folderOf(step, known, this.opts.unattendedRoot));
         if (risk) {
           this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
           return pick('reject_once');
@@ -868,14 +880,15 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (policy === 'auto') return pick('allow_once');
     // (what the agent has its own settings from counts from the moment it is written: the person sees that one first)
     const sets = step.kind === 'edit' && step.paths.some((p) => this.spec.sets?.test(p));
-    if (policy === 'ask-commands' && !sets && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && !away && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    if (policy === 'ask-commands' && !sets && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && !away && step.paths.every((p) => inProject(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
     // the agents ask about every command (Qwen Code by rule: a project's own settings must not switch that off, specs.ts),
     // also about the ones that only look: `git status` is not worth a question
     if (policy === 'ask-commands' && step.kind === 'execute' && this.looksOnly(step, known, this.cwds.get(req.sessionId) ?? this.opts.cwd)) return pick('allow_once');
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
     // (the folder OpenCode asks about first is none the step names: a later step on the same file is the same one)
-    const places = step.paths.filter((p) => !known || known.paths.includes(p) || !known.paths.some((q) => resolve(dirname(q)) === resolve(p)));
+    const named = known?.paths.map(asRead);
+    const places = step.paths.filter((p) => !named || named.includes(p) || !named.some((q) => resolve(dirname(q)) === resolve(p)));
     const [once, always] = [[step.id, step.input], [step.kind, commandIn(step.input) ?? (places.length ? places : mcpToolName(req) ?? step.tool ?? step.title)]].map((x) => `${req.sessionId}:${JSON.stringify(x)}`);
     if (this.allowed.has(once!) || this.always.has(always!)) return pick('allow_once');
     const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });

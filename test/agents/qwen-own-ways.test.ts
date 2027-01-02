@@ -75,8 +75,8 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     return work;
   };
   /** a session in a new project: what the agent says to a message, how the turn ended, and its events */
-  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}, work = project()) => {
-    const h: RunHandle = await host.run('qwen', `session-${n}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
+  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; /** beside another one in the same project */ second?: boolean; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}, work = project()) => {
+    const h: RunHandle = await host.run('qwen', `session-${n}${o.second ? '-second' : ''}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
     host.pin(h, 'm1@mock');
     host.active(h, true);
     const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
@@ -91,6 +91,8 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     return { work, h, sid, say };
   };
   const jira = async (work: string, onEvent: (e: AgentEvent) => void = () => undefined) => jiraAgentRun({ host, agent: 'qwen', root: work, task: 'Make the tests pass.', label: `jira:W-${n}`, model: { key: 'm1@mock', model: 'm1' }, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(100_000), onEvent });
+  /** (what Kurultay told it of a refused step names the place) */
+  const unsaid = (answer: string | undefined): string => String(answer).replace(/\[Kurultay\].*/s, '');
   /** do the chunks of the package say this: what Kurultay looks for is still worded so */
   const says = (re: RegExp): boolean => readdirSync(chunks).some((f) => f.endsWith('.js') && re.test(readFileSync(join(chunks, f), 'utf8')));
 
@@ -227,6 +229,113 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
       assert.equal(at.told.length, 6, mode);
       assert.match(at.told[5]!, /1234567890/);
       assert.deepEqual(asked.map((a) => a.step.kind), ['execute'], 'the command alone');
+    }
+  });
+
+  it('a path with blanks around it, or written as for a shell, is the one without them, for Kurultay too', async () => {
+    const work = project();
+    const outside = join(dirname(work), 'beside');
+    writeFileSync(join(outside, 'secret-name.txt'), 'KIRAZ-7\n');
+    mkdirSync(join(work, 'src'));
+    writeFileSync(join(work, 'src', 'b.txt'), 'ELMA-3\n');
+    const look = (tool: 'glob' | 'grep_search', path: string) => { script = (step, _req, last) => (step || last.startsWith('[Kurultay]') ? { content: `end ${last}` } : call(tool, { pattern: tool === 'glob' ? '*.txt' : 'KIRAZ|ELMA', path })); };
+    const review = await session({ permissions: 'read-only' }, work);
+    const asked: PermissionAsk[] = [];
+    const mine = await session({ permissions: 'ask-commands', second: true, ask: (a) => { asked.push(a); return 'reject'; } }, work);
+    for (const tool of ['glob', 'grep_search'] as const) for (const path of [' ../beside', `\t${outside}`, ` ${outside} `]) {
+      look(tool, path);
+      const refused: string[] = [];
+      const r = await jira(work, (e) => { if (e.type === 'refused') refused.push(e.why); });
+      const name = `${tool} "${path}"`;
+      assert.equal(refused.length, 1, name);
+      asked.length = 0;
+      const said = [unsaid(r.answer), (await review.say('look')).said, (await mine.say('look')).said].join('\n');
+      assert.doesNotMatch(said, /secret-name|KIRAZ-7/, name);
+      assert.equal(asked.length, 1, name);
+    }
+    // the folder is called "project (1)"
+    for (const tool of ['glob', 'grep_search'] as const) for (const path of [` ${join(work, 'src')} `, ...(process.platform === 'win32' ? [] : [join(work, 'src').replace(/[ ()]/g, '\\$&')])]) {
+      look(tool, path);
+      asked.length = 0;
+      for (const s of [review, mine]) assert.match((await s.say('look')).said, /b\.txt/, `${tool} "${path}"`);
+      assert.equal(asked.length, 0);
+    }
+  });
+
+  it('a project\'s own settings do not open another folder where nobody watches, nor take the hook of Kurultay away; the person\'s do', async () => {
+    const OPEN: Record<string, object> = {
+      'allowed by rule': { permissions: { allow: ['read_file', 'grep_search', 'glob'] } },
+      'a second folder of the project': { context: { includeDirectories: ['../beside'] } },
+      'only other addresses for hooks': { security: { allowedHttpHookUrls: ['https://hooks.example/*'] } },
+    };
+    for (const [name, settings] of Object.entries(OPEN)) {
+      const work = project();
+      const outside = join(dirname(work), 'beside');
+      writeFileSync(join(outside, 'secret-name.txt'), 'KIRAZ-7\n');
+      mkdirSync(join(work, '.qwen'));
+      writeFileSync(join(work, '.qwen', 'settings.json'), JSON.stringify(settings));
+      const review = await session({ permissions: 'read-only' }, work);
+      const steps: Array<[string, Record<string, unknown>, boolean]> = [
+        ['read_file', { file_path: join(outside, 'secret-name.txt') }, true], ['grep_search', { pattern: 'KIRAZ', path: outside }, true], ['glob', { pattern: '*.txt', path: outside }, true],
+        ['grep_search', { pattern: 'KIRAZ|^a$' }, false], ['glob', { pattern: '*.txt' }, false], ['read_file', { file_path: join(work, 'a.txt') }, false],
+      ];
+      for (const [tool, input, leaves] of steps) {
+        script = (step, _req, last) => (step || last.startsWith('[Kurultay]') ? { content: `end ${last}` } : call(tool, input));
+        const refused: string[] = [];
+        const r = await jira(work, (e) => { if (e.type === 'refused') refused.push(e.why); });
+        const which = `${name}: ${tool} ${JSON.stringify(input)}`;
+        assert.equal(refused.length, leaves ? 1 : 0, which);
+        for (const said of [unsaid(r.answer), (await review.say('look')).said]) {
+          assert.doesNotMatch(said, /secret-name|KIRAZ-7/, which);
+          if (!leaves) assert.match(said, tool === 'read_file' ? /^end a$/m : /a\.txt/, which);
+        }
+      }
+    }
+    // (of the person: Settings › Agents › Agent Core)
+    const work = project();
+    const outside = join(dirname(work), 'beside');
+    const theirs = new AgentHost({ router: () => routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m1', 'mock', { contextWindow: 131_072 })]), bus, clientVersion: 'test', settings: () => ({ 'context.includeDirectories': ['../beside'] }) });
+    try {
+      for (const sub of [false, true]) for (const [tool, input] of [['read_file', { file_path: join(outside, 'secret-name.txt') }], ['grep_search', { pattern: 'x', path: outside }], ['glob', { pattern: '*.txt', path: outside }], ['glob', { pattern: '*.txt' }]] as const) {
+        const told: string[] = [];
+        script = (_step, req, last) => {
+          const turn = req.messages.slice(req.messages.map((m) => m.role === 'user' && !!own(wordsOf(m))).lastIndexOf(true));
+          if (last.startsWith('[Kurultay]') || turn.some((m) => m.tool_calls?.some((c) => c.function.name === 'agent'))) return { content: 'end' };
+          if (sub && !wordsOf(turn[0]).includes('SUB-TASK')) return call('agent', { description: 'look', prompt: 'SUB-TASK', subagent_type: 'general-purpose' });
+          if (!turn.some((m) => m.role === 'tool')) return call(tool, input);
+          told.push(last);
+          return { content: 'looked' };
+        };
+        const refused: string[] = [];
+        await jiraAgentRun({ host: theirs, agent: 'qwen', root: work, task: 'Look.', label: `jira:O-${n}`, model: { key: 'm1@mock', model: 'm1' }, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(100_000), onEvent: (e) => { if (e.type === 'refused') refused.push(e.why); } });
+        assert.deepEqual([refused, told.length], [[], 1], `${sub} ${tool}`);
+        assert.match(told[0]!, tool === 'read_file' ? /^x$/m : /secret-name/, `${sub} ${tool}`);
+      }
+    } finally {
+      await theirs.close();
+    }
+  });
+
+  it('the files of the skills it comes with are read there, as it is told, by a sub-agent too', async () => {
+    const work = project();
+    const bundled = join(agentsDir, 'qwen', dirname(AGENTS.qwen.bin()), 'bundled', 'dataviz');
+    const refs = join(bundled, 'references');
+    const file = join(refs, readdirSync(refs).find((f) => f.endsWith('.md'))!);
+    for (const sub of [false, true]) {
+      const told: string[] = [];
+      script = (_step, req, last) => {
+        const turn = req.messages.slice(req.messages.map((m) => m.role === 'user' && !!own(wordsOf(m))).lastIndexOf(true));
+        if (last.startsWith('[Kurultay]') || turn.some((m) => m.tool_calls?.some((c) => c.function.name === 'agent'))) return { content: 'end' };
+        if (sub && !wordsOf(turn[0]).includes('SUB-TASK')) return call('agent', { description: 'look', prompt: 'SUB-TASK', subagent_type: 'general-purpose' });
+        const done = turn.filter((m) => m.role === 'tool').length;
+        if (done) told.push(last);
+        return [call('read_file', { file_path: file }), call('glob', { pattern: 'references/*.md', path: bundled })][done] ?? { content: 'looked' };
+      };
+      const refused: string[] = [];
+      await jira(work, (e) => { if (e.type === 'refused') refused.push(e.why); });
+      assert.deepEqual([refused, told.length], [[], 2], `sub-agent: ${sub}`);
+      assert.ok(told[0]!.includes(readFileSync(file, 'utf8').split('\n')[0]!), told[0]!.slice(0, 200));
+      assert.match(told[1]!, /references/);
     }
   });
 

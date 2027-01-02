@@ -189,7 +189,7 @@ describe('an OpenCode that works', () => {
     const done: string[] = [];
     const home = mkdtempSync(join(tmpdir(), 'k-oc-home-'));
     const spec: AgentSpec = {
-      id: 'opencode', title: 'OpenCode', version: '2.0', acpMcp: true, capabilities: OPENCODE_CAPABILITIES, part: !!env.FAKE_PART, sets: /(^|[\\/])own\.json$/, bin: () => FAKE, modelValue: (m) => m, ...(terminals ? { terminals } : {}),
+      id: 'opencode', title: 'OpenCode', version: '2.0', acpMcp: true, folder: ['workdir', 'cwd'], capabilities: OPENCODE_CAPABILITIES, part: !!env.FAKE_PART, sets: /(^|[\\/])own\.json$/, bin: () => FAKE, modelValue: (m) => m, ...(terminals ? { terminals } : {}),
       prepare: (ctx) => ({ command: process.execPath, args: [FAKE], env: { ...env, ...(ctx.mark ? { KURULTAY_MARK: ctx.mark } : {}) } }),
     };
     const rt = new AgentRuntime({
@@ -388,7 +388,7 @@ describe('an OpenCode that works', () => {
   it('… without it no conversation begins: what it starts would go on after the turn', { timeout: 30_000 }, async (t) => {
     const home = mkdtempSync(join(tmpdir(), 'k-oc-home-'));
     mkdirSync(join(home, 'run'));
-    const spec: AgentSpec = { id: 'opencode', title: 'OpenCode', version: '2.0', acpMcp: true, part: true, bin: () => FAKE, modelValue: (m) => m, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
+    const spec: AgentSpec = { id: 'opencode', title: 'OpenCode', version: '2.0', acpMcp: true, folder: [], part: true, bin: () => FAKE, modelValue: (m) => m, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
     const rt = new AgentRuntime({ agent: 'opencode', spec, cwd, clientVersion: 'test', installDir: '', home, baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', models: [], fenceEnv: {}, permissions: 'ask-commands' });
     t.after(() => rt.close());
     await rt.start();

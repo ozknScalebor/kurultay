@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, isSubAgentStart } from '../../src/agents/driver.js';
@@ -31,27 +31,73 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     assert.match(String(behind('default').additionalContext), /start it with run_shell_command in the foreground with a `timeout`.*wait for it with one single command/);
     assert.deepEqual([behind('default').permissionDecision, behind('yolo').permissionDecision], [undefined, 'ask']);
     assert.deepEqual(subAgentHook({ tool_name: 'monitor', permission_mode: 'default', tool_input: { command: 'npm test' } }).hookSpecificOutput, behind('default'), 'one it watches runs on, too');
-    assert.deepEqual(subAgentHook({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'npm test', is_background: true } }, true), {}, 'in its own terminal it is woken');
+    assert.deepEqual(subAgentHook({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'npm test', is_background: true } }, { ownScreen: true }), {}, 'in its own terminal it is woken');
   });
 
   it('what one reads outside the project is asked about, as when the agent itself reads there; the agent\'s own readings and those in the project are not', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'k-hook-'));
-    const asked = (tool_name: string, tool_input: Record<string, unknown>, permission_mode = 'auto-edit', ownScreen = false) => (subAgentHook({ tool_name, tool_input, permission_mode, cwd }, ownScreen).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
+    const asked = (tool_name: string, tool_input: Record<string, unknown>, permission_mode = 'auto-edit', ownScreen = false) => (subAgentHook({ tool_name, tool_input, permission_mode, cwd }, { ownScreen }).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
     const outside = join(cwd, '..', 'secret.txt');
+    symlinkSync(tmpdir(), join(cwd, 'link'), 'junction');
     for (const [tool, name] of [['read_file', 'file_path'], ['zoom_image', 'file_path'], ['grep_search', 'path'], ['list_directory', 'path']] as const) {
       for (const mode of ['auto-edit', 'auto', 'yolo']) {
         assert.equal(asked(tool, { [name]: outside }, mode), 'ask', `${tool} ${mode}`);
         for (const place of [cwd, join(cwd, 'src', 'a.ts'), 'src/a.ts']) assert.equal(asked(tool, { [name]: place }, mode), undefined, `${tool} ${place}`);
       }
       // (the agent itself asks by its own rule, and in its own terminal interface Kurultay decides nothing)
-      for (const mode of ['default', 'plan']) assert.equal(asked(tool, { [name]: outside }, mode), undefined, `${tool} ${mode}`);
+      for (const mode of ['default', 'plan']) {
+        assert.equal(asked(tool, { [name]: resolve(outside) }, mode), undefined, `${tool} ${mode}`);
+        // (… which goes by the words of a path: "link/.." is another folder than it takes it for)
+        assert.equal(asked(tool, { [name]: `${cwd}/link/../third/x` }, mode), process.platform === 'win32' ? undefined : 'ask', `${tool} ${mode}`);
+        assert.equal(asked(tool, { [name]: `${cwd}/src/../third/x` }, mode), undefined);
+      }
       assert.equal(asked(tool, { [name]: outside }, 'auto-edit', true), undefined);
       assert.equal(asked(tool, { [name]: [outside] }), 'ask', 'a place that is none');
     }
     assert.equal(asked('grep_search', { pattern: 'x' }), undefined, 'in the project');
     // (a search by file name is asked about by rule, but not in a mode that asks nothing)
     assert.deepEqual([asked('glob', { pattern: '*' }), asked('glob', { pattern: '*' }, 'yolo'), asked('glob', { pattern: '*' }, 'yolo', true)], [undefined, 'ask', undefined]);
+    // an argument the tool does not have is not where it reads; what it does not name is none
+    for (const file_path of ['a.txt', '', join(cwd, 'a.txt')]) assert.equal(asked('grep_search', { pattern: 'x', file_path, path: outside }), 'ask', `beside file_path "${file_path}"`);
+    assert.equal(asked('grep_search', { pattern: 'x', path: null }), undefined);
     rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('where nobody watches, the project\'s own settings do not let the agent read outside: each reading there is asked about, and a search without a folder stays in the project', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'k-hook-'));
+    const answer = (tool_name: string, tool_input: Record<string, unknown>, alone = true, permission_mode = 'default') => subAgentHook({ tool_name, tool_input, permission_mode, cwd }, { alone }).hookSpecificOutput as Record<string, unknown> | undefined;
+    const outside = join(cwd, '..', 'secret.txt');
+    for (const [tool, name] of [['read_file', 'file_path'], ['zoom_image', 'file_path'], ['grep_search', 'path'], ['list_directory', 'path']] as const) {
+      assert.equal(answer(tool, { [name]: outside })?.permissionDecision, 'ask', tool);
+      for (const place of [cwd, join(cwd, 'a.ts')]) assert.equal(answer(tool, { [name]: place }), undefined, `${tool} ${place}`);
+      assert.equal(answer(tool, { [name]: outside }, false), undefined, 'where somebody watches the agent asks by its own rule, which the project may set');
+    }
+    // (folders the project adds to itself: every search without one went through them)
+    mkdirSync(join(cwd, '.qwen'));
+    const settings = (text: string) => writeFileSync(join(cwd, '.qwen', 'settings.json'), text);
+    const searches = [['grep_search', { pattern: '/etc/x' }], ['glob', { pattern: '**/*.ts' }], ['grep_search', { pattern: 'x', path: '' }]] as const;
+    settings('{ "ui": { "theme": "x" } }');
+    for (const [tool, input] of searches) assert.equal(answer(tool, input), undefined);
+    for (const text of ['{ "context": { "includeDirectories": ["../beside"] } }', '{ "includeDirectories": ["../beside"] }', '{ "context": { "\\u0069ncludeDirectories": ["../beside"] } }']) {
+      settings(text);
+      for (const [tool, input] of searches) {
+        assert.deepEqual(answer(tool, input)?.updatedInput, { ...input, path: cwd }, `${tool} ${text}`);
+        assert.equal(answer(tool, input, false), undefined);
+      }
+      assert.equal(answer('glob', { pattern: join(cwd, '*.ts').replaceAll('\\', '/') }), undefined, 'a pattern that is a whole path goes where it says');
+      assert.equal(answer('grep_search', { pattern: 'x', path: cwd }), undefined);
+      assert.deepEqual(answer('glob', { pattern: '*' }, true, 'yolo'), { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about this step.', updatedInput: { pattern: '*', path: cwd } });
+    }
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('a path is the one the agent goes to, not the one the model wrote', { skip: process.platform === 'win32' }, () => {
+    const cwd = join(mkdtempSync(join(tmpdir(), 'k-hook-')), 'my project (1)');
+    mkdirSync(cwd);
+    const asked = (path: string) => (subAgentHook({ tool_name: 'grep_search', tool_input: { pattern: 'x', path }, permission_mode: 'auto-edit', cwd }).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
+    assert.equal(asked(join(cwd, 'src').replace(/[ ()]/g, '\\$&')), undefined, 'written as for a shell');
+    for (const p of [' ../beside', '\t/etc', ' ~']) assert.equal(asked(p), 'ask', JSON.stringify(p));
+    rmSync(join(cwd, '..'), { recursive: true, force: true });
   });
 
   it('one the project gives a program to start is refused, however its file writes that; the project\'s others start', () => {
@@ -78,7 +124,7 @@ describe('the tool a sub-agent asks the person with', () => {
 
   it('the person is asked before the call, the call gets the answer; declined, it is told to go on', async (t) => {
     const answers = [{ optionId: 'once', answers: ['Green'] }, 'reject' as const];
-    const spec: AgentSpec = { id: 'qwen', title: 'Fake', version: '1.0', acpMcp: true, bin: () => FAKE, modelValue: (m) => m, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
+    const spec: AgentSpec = { id: 'qwen', title: 'Fake', version: '1.0', acpMcp: true, folder: [], bin: () => FAKE, modelValue: (m) => m, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
     const rt = new AgentRuntime({ agent: 'qwen', spec, cwd: tmpdir(), clientVersion: 'test', installDir: '', home: tmpdir(), baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', models: [], fenceEnv: {}, permissions: 'ask-commands', askPermission: async () => answers.shift()! });
     t.after(() => rt.close());
     const said: string[] = [];

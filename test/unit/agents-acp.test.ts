@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
 import { descendants } from '../../src/util/process-tree.js';
 import { AgentRuntime, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
-import { inProject, isInside, searchPlaces } from '../../src/agents/places.js';
+import { asQwenReads, commandDir, inProject, isInside, searchPlaces } from '../../src/agents/places.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 import { TREE_WAIT } from '../helpers.js';
@@ -26,7 +26,7 @@ function client(): AcpClient {
 }
 
 const fakeSpec: AgentSpec = {
-  id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true,
+  id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, folder: ['workdir', 'cwd'],
   bin: () => FAKE,
   modelValue: (id) => `kurultay/${id}`,
   prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }),
@@ -562,6 +562,92 @@ describe('agent runtime', () => {
     }
   });
 
+  /** what Kurultay says to each step, in a run nobody watches, a review and a session: done without a word, or not (a question counts as not) */
+  const judged = async (app: string, calls: Record<string, Record<string, unknown>>, over: Partial<ConstructorParameters<typeof AgentRuntime>[0]> = {}): Promise<Record<string, string>> => {
+    const out: Record<string, string> = {};
+    for (const [run, how] of [['jira', { permissions: 'auto', unattendedRoot: app }], ['review', { permissions: 'read-only' }], ['session', { permissions: 'ask-commands' }]] as const) {
+      const rt = runtime({ cwd: app, ...how, askPermission: async () => 'reject', ...over });
+      await rt.start();
+      const s = await rt.newSession(app);
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said = e.text; });
+      for (const [name, call] of Object.entries(calls)) {
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: `${run} ${name}`, title: name, ...call } })}`);
+        if (said === 'chose:yes') out[name] = [out[name], run].filter(Boolean).join(' ');
+        else out[name] ??= '';
+      }
+      await rt.close();
+    }
+    return out;
+  };
+  const command = (cmd: string, more: Record<string, unknown> = {}) => ({ kind: 'execute', rawInput: { command: cmd, ...more } });
+  const read = (path: string) => ({ kind: 'read', rawInput: { file_path: path } });
+  const search = (path: string) => ({ kind: 'search', rawInput: { pattern: 'x', path } });
+  const glob = (pattern: string, path?: string) => ({ kind: 'search', rawInput: { pattern, ...(path === undefined ? {} : { path }) }, _meta: { toolName: 'glob' } });
+  const edit = (path: string) => ({ kind: 'edit', locations: [{ path }] });
+
+  it('a command is judged in the folder the agent runs it in: an argument its tool does not have changes nothing', async () => {
+    const app = mkdtempSync(join(tmpdir(), 'k-acp-dir-'));
+    mkdirSync(join(app, 'sub'));
+    const sub = join(app, 'sub');
+    const calls = {
+      plain: command('rm -rf ../beside'), directory: command('rm -rf ../beside', { directory: sub }), workdir: command('rm -rf ../beside', { workdir: sub }), cwd: command('rm -rf ../beside', { cwd: sub }),
+      both: command('rm -rf deep', { workdir: join(app, '..'), cwd: app }), empty: command('rm -rf ../beside', { workdir: '', cwd: sub }), outside: command('rm -rf deep', { directory: join(app, '..') }),
+    };
+    assert.deepEqual(await judged(app, calls), { plain: '', directory: '', workdir: 'jira', cwd: 'jira', both: '', empty: '', outside: 'jira' }, 'OpenCode: workdir, else cwd');
+    assert.deepEqual(await judged(app, calls, { spec: { ...fakeSpec, folder: ['directory'] } }), { plain: '', directory: 'jira', workdir: '', cwd: '', both: 'jira', empty: '', outside: '' }, 'Qwen Code: directory');
+    assert.equal(commandDir({ directory: '/x' }, '/w', []), '/w', 'an agent without one');
+  });
+
+  it('a path is judged as the agent takes it: without the blanks around it, and without the "\\" a shell would need', { skip: process.platform === 'win32' }, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-read-'));
+    const app = join(root, 'my project (1)');
+    for (const d of ['my project (1)/src', 'beside']) mkdirSync(join(root, d), { recursive: true });
+    const shell = (p: string) => p.replace(/[ ()]/g, '\\$&');
+    const calls = Object.fromEntries([
+      ...[' ../beside', `\t${root}/beside`, ' ~', `  ${root}/beside `].flatMap((p) => [[`glob ${p}`, glob('*', p)], [`grep ${p}`, search(p)]]),
+      ...[shell(`${app}/src`), ` ${app}/src`, `${app}/src`].flatMap((p) => [[`in: glob ${p}`, glob('*', p)], [`in: grep ${p}`, search(p)], [`in: read ${p}`, read(`${p}/a.ts`)]]),
+      [`in: pattern`, glob(shell(`${app}/src/`) + '*.ts')], ['in: whole pattern', glob(shell(`${app}/src/a.ts`))], ['in: a brace that is a letter', glob('a\\{b,c\\}/*')],
+      ['pattern', glob(shell(`${app}/../beside/`) + '*.ts')], ['pattern up', glob('\\.\\./beside/*')],
+    ] as Array<[string, Record<string, unknown>]>);
+    const got = await judged(app, calls, { spec: { ...fakeSpec, path: asQwenReads } });
+    assert.deepEqual(got, Object.fromEntries(Object.keys(calls).map((k) => [k, k.startsWith('in: ') ? 'jira review session' : ''])));
+    assert.deepEqual(searchPlaces({ pattern: '../\\{b,c\\}/*' }, app), [join(root, '{b,c}')], 'the folder the person is shown');
+    // (an agent that takes a path as it is written goes to another place)
+    assert.equal((await judged(app, { x: read(shell(`${app}/src/a.ts`)) })).x, '');
+  });
+
+  it('a project opened through a link has two names: its edits, readings and commands by the real one are its own', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-link-'));
+    for (const d of ['real/src', 'beside', 'realm']) mkdirSync(join(root, d), { recursive: true });
+    const [app, real] = [join(root, 'alias'), realpathSync.native(join(root, 'real'))];
+    symlinkSync(join(root, 'real'), app, 'junction');
+    symlinkSync(join(root, 'beside'), join(real, 'out'), 'junction');
+    writeFileSync(join(root, 'beside', 'a.txt'), '');
+    for (const at of [app, real]) {
+      assert.deepEqual(await judged(app, { edit: edit(join(at, 'new.txt')), deep: edit(join(at, 'src', 'a.ts')), read: read(join(at, 'src', 'a.ts')), glob: glob(`${at.replaceAll('\\', '/')}/src/*`), link: read(join(at, 'out', 'a.txt')) }), { edit: 'jira session', deep: 'jira session', read: 'jira review session', glob: 'jira review session', link: 'jira review session' }, at);
+      assert.deepEqual(await judged(app, { touch: command(`touch "${join(at, 't.txt')}"`), add: command(`git -C "${at}" add -A`), build: command(`cd "${at}" && npm run build`), mixed: command(`touch "${app}/a" && touch "${real}/b"`), workdir: command('npm test', { workdir: join(at, 'src') }), status: command('git status', { workdir: at }), cat: command(`cat "${join(at, 'src', 'a.ts')}"`) }),
+        { touch: 'jira', add: 'jira', build: 'jira', mixed: 'jira', workdir: 'jira', status: 'jira session', cat: 'jira session' }, at);
+      assert.deepEqual(await judged(app, { edit: edit(join(at, '..', 'beside', 'x')), like: edit(`${at}m/x`), rm: command(`rm -rf "${at}/../beside"`), up: command('rm -rf ../beside', { workdir: at }) }), { edit: '', like: '', rm: '', up: '' }, at);
+    }
+  });
+
+  it('".." behind a link of the project is the folder above the one it leads to, which is not the project\'s', { skip: process.platform === 'win32' }, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-up-'));
+    for (const d of ['app/src/deep', 'app/third', 'far/beside', 'far/third']) mkdirSync(join(root, d), { recursive: true });
+    const app = join(root, 'app');
+    symlinkSync(join(root, 'far', 'beside'), join(app, 'link'));
+    symlinkSync(join(app, 'src', 'deep'), join(app, 'in'));
+    const up = `${app}/link/../third`;
+    assert.deepEqual(await judged(app, {
+      read: read(`${up}/a.txt`), edit: edit(`${up}/a.txt`), grep: search(up), relative: search('link/../third'), glob: glob('*', up), pattern: glob('link/../third/*'),
+      rm: command('rm -rf link/../third'), cd: command('cd link && rm -rf ../third'), git: command('git -C link/../third add -A'), workdir: command('rm -rf third', { workdir: `${app}/link/..` }), cat: command(`cat ${up}/a.txt`),
+    }), { read: '', edit: '', grep: '', relative: '', glob: '', pattern: '', rm: '', cd: '', git: '', workdir: '', cat: 'jira' }, 'another folder than the project\'s "third"');
+    assert.deepEqual(await judged(app, {
+      read: read(`${app}/link/a.txt`), edit: edit(`${app}/in/../a.txt`), back: command('cd link && cd .. && rm -rf third'), deep: command('cd in && rm -rf ../a'), plain: edit(`${app}/src/../third/a.txt`), cat: command(`cat ${app}/src/../third/a.txt`),
+    }), { read: 'jira review session', edit: 'jira session', back: 'jira', deep: 'jira', plain: 'jira session', cat: 'jira session' });
+  });
+
   it('a turn of a session that only reads: a command that only looks is allowed, any other step is refused and said; a review says nothing', async () => {
     const command = (cmd: string) => JSON.stringify({ call: { toolCallId: cmd, title: cmd, kind: 'execute', rawInput: { command: cmd } } });
     const edit = JSON.stringify({ call: { toolCallId: 'e', title: 'write a.txt', kind: 'edit', locations: [{ path: '/w/a.txt' }] } });
@@ -742,6 +828,9 @@ describe('agent helpers', () => {
     // "~" is the person's home; on Windows a path with a drive is on that drive, wherever the project is
     for (const p of ['~', '~/a', '~\\a']) assert.deepEqual([isInside(p, '/w'), isInside(p, homedir())], [false, true], p);
     assert.equal(isInside('~a/b', '/w'), true);
+    // (the "\\" is a letter of a name here, and stands between two folders on Windows, where blanks and dots behind ".." count for nothing)
+    assert.equal(isInside('/w\\x', '/w'), false);
+    for (const p of ['C:\\w\\.. \\x', 'C:\\w\\a\\...\\..\\..\\x', 'a/. ./../x']) assert.equal(isInside(p, 'C:\\w'), false, p);
     assert.deepEqual(['D:a', 'C:..\\a', 'D:\\w\\a', 'c'].map((p) => isInside(p, 'C:\\w')), [false, false, false, true]);
   });
 });

@@ -6,12 +6,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { partOf } from './long-read.js';
-import { OPENCODE_CAPABILITIES } from './opencode-acp.js';
+import { atHome, OPENCODE_CAPABILITIES } from './opencode-acp.js';
 import { opencodePlugin, opencodeSettings, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
 import { opencodeFolders, opencodeForget, opencodeMissed, opencodeReady, opencodeTerminals } from './opencode-store.js';
+import { asQwenReads } from './places.js';
 import { qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 
 export type AgentId = 'opencode' | 'qwen';
@@ -106,8 +107,12 @@ export interface AgentSpec {
   anew?: RegExp;
   /** has the project, or the person, a command of this name? That one runs then, and the agent's own of that name does not */
   hasCommand?(project: string, name: string): boolean;
-  /** the folders outside the project it reads by itself, by its home: what it keeps of long outputs and tells the model of, its skills. Nobody is asked about a reading there */
-  reads?(home: string): string[];
+  /** the folders outside the project it reads by itself: what it keeps of long outputs and tells the model of, its skills, folders the person added in its settings. Nobody is asked about a reading there */
+  reads?(o: { home: string; installDir: string; project: string; settings?: Record<string, unknown> }): string[];
+  /** the arguments with which its command tool is told the folder to run in, the first one named counts (any other it leaves out, and runs in the project) */
+  folder: string[];
+  /** a path as it takes it from the model, where that is not the path as it was written */
+  path?(written: string): string;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -250,6 +255,7 @@ export const opencode: AgentSpec = {
   capabilities: OPENCODE_CAPABILITIES,
   part: true,
   sets: SETS_OPENCODE,
+  folder: ['workdir', 'cwd'],
   locked: [
     ...lockedIn(WHY.gateway, ['providers', 'provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model', 'default_agent']),
     ...lockedIn(WHY.update, ['update', 'autoupdate']),
@@ -346,7 +352,20 @@ export const qwen: AgentSpec = {
   hasCommand: (project, name) => ['md', 'toml'].some((x) => existsSync(join(project, '.qwen', 'commands', `${name}.${x}`)))
     || [join(project, '.qwen'), join(project, '.agents'), join(homedir(), '.agents')].some((d) => existsSync(join(d, 'skills', name, 'SKILL.md'))),
   // (Storage.getProjectTempDir, getUserSkillsDirs, … of its own: a sub-agent's reading outside the project comes to Kurultay, see subAgentHook)
-  reads: (home) => [...['tmp', 'skills', 'extensions', 'workflows', 'plans'].map((d) => join(home, 'qwen', d)), join(homedir(), '.agents', 'skills')],
+  reads({ home, installDir, project, settings }) {
+    const own = userSettings(qwen, settings) as { context?: { includeDirectories?: unknown }; advanced?: { runtimeOutputDir?: unknown } };
+    const at = (d: unknown): string[] => (typeof d === 'string' && d.trim() ? [resolve(project, atHome(d.replace(/^%userprofile%/i, '~')))] : []);
+    const added = own.context?.includeDirectories;
+    return [
+      ...[join(home, 'qwen'), ...at(own.advanced?.runtimeOutputDir)].flatMap((dir) => [...['tmp', 'skills', 'extensions', 'workflows', 'plans'].map((d) => join(dir, d)), ...foldersIn(join(dir, 'projects')).flatMap((p) => [join(p, 'subagents'), join(p, 'workflows')])]),
+      join(homedir(), '.agents', 'skills'),
+      // (the skills it comes with: each says that its files are read there)
+      join(installDir, dirname(qwen.bin()), 'bundled'),
+      ...(Array.isArray(added) ? added.flatMap(at) : []),
+    ];
+  },
+  folder: ['directory'],
+  path: asQwenReads,
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [
@@ -478,7 +497,8 @@ export const qwen: AgentSpec = {
     const file = join(qhome, `system-settings-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
     writeFileSync(file, JSON.stringify({
       ...(ctx.unattended ? { tools: { approvalMode: approval }, permissions: locked.permissions } : {}),
-      security: locked.security,
+      // (a project may limit the addresses of hooks as long as nobody else does: without Kurultay's, no step runs)
+      security: { ...locked.security, allowedHttpHookUrls: ['*'] },
       modelProviders: locked.modelProviders,
       ...(ctx.fenceEnv.HTTPS_PROXY ? { proxy: ctx.fenceEnv.HTTPS_PROXY } : {}),
       env: kept,
@@ -497,6 +517,8 @@ export const qwen: AgentSpec = {
     for (const [dir, depth] of [['projects', 3], ['file-history', 1], ['plans', 1], ['tmp', 3]] as const) await removeNamed(join(home, 'qwen', dir), id, depth);
   },
 };
+
+const foldersIn = (dir: string): string[] => { try { return readdirSync(dir).map((d) => join(dir, d)); } catch { return []; } };
 
 /** delete every file and folder under `dir` that is named after a conversation (`<id>`, `<id>.…`) */
 export async function removeNamed(dir: string, id: string, depth: number): Promise<void> {

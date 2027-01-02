@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -133,5 +133,11 @@ describe('commands that only read', () => {
     assert.equal(onlyReads('git log', tmpProject({ HEAD: 'ref: refs/heads/main\n', config: '[core]\n\tbare = true\n' }, { prefix: 'k-reads-bare-' }), false), false);
     const tree = tmpProject({ '.git': `gitdir: ${join(project('[core]\n\tfsmonitor = x\n'), '.git')}\n` }, { prefix: 'k-reads-tree-' });
     assert.equal(onlyReads('git status', tree, false), false, 'a work tree: the settings of its repository');
+    // (a folder of a repository that is opened through a link: git goes up from where it really is)
+    const [far, here] = [project('[core]\n\tfsmonitor = x\n'), tmpProject({ 'a.txt': '' }, { prefix: 'k-reads-link-' })];
+    mkdirSync(join(far, 'sub'));
+    symlinkSync(join(far, 'sub'), join(here, 'sub'), 'junction');
+    assert.equal(onlyReads('git status', join(here, 'sub'), false), false);
+    assert.equal(onlyReads('ls', join(here, 'sub'), false), true);
   });
 });
