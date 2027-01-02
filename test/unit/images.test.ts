@@ -1007,7 +1007,7 @@ describe('an agent\'s request with pictures', () => {
     let busy = true;
     const { ask, router, bus } = await setup([model('m', true, { handler: (q) => (busy || q.images.includes(B) ? { raw: `data: ${JSON.stringify({ error: { message: 'the server is overloaded' } })}\n\n`, contentType: 'text/event-stream' } : { content: 'saw it' }) })], { m: { images: true } });
     const r = await ask([user('bak', A)], { stream: true });
-    assert.deepEqual([r.status, /overloaded/.test(r.said), r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [200, true, [[A], [A], []], true, 0]);
+    assert.deepEqual([r.status, /overloaded/.test(r.said), r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [503, true, [[A], [A], []], true, 0]);
     busy = false;
     assert.deepEqual((await ask([user('bak', A)], { stream: true })).sent.map((l) => l.images), [[A]]);
     // … and also where its errors are known to be about a picture

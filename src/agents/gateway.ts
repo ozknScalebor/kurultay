@@ -1193,8 +1193,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           watch = new TextCallWatch(tools ? body.tools : undefined, stream);
           begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent), watch);
           // (some servers refuse in a stream that began well)
-          const said = (given > 0 || search.looking) && begun.empty ? streamedError(begun.text) : undefined;
-          if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, classifyHttp(500, said, h.caps.key).kind, undefined, h.caps.key);
+          err = begun.empty ? streamedError(begun.text, h.caps.key) : undefined;
         } else {
           const text = (await up.text().catch(() => '')).slice(0, 2000);
           err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
@@ -1206,7 +1205,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (learned) return learned;
         // (it was refused without them too: they were not what it did not like)
         if (err && (err.kind === 'bad_request' || serverFailed(err))) search.forget();
-        if (up.ok || !err) {
+        if (!err) {
           // … and what it got, once its server answers with them (one that is silent, or says nothing, may not have looked)
           took = () => {
             if (told.of) tell({ taken: true });

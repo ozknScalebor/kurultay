@@ -680,6 +680,21 @@ describe('LLM gateway', () => {
     assert.equal(r2.get('slow2@a')!.health.circuitOpenUntil <= Date.now(), true);
   });
 
+  it('an error a server says in a stream that began well is one: too long is told as too long, a failure of its own is another model\'s to answer, a wrong request is told at once', async () => {
+    const says = (message: string, code?: number): MockReply => ({ raw: `data: ${JSON.stringify({ error: { message, ...(code ? { code } : {}) } })}\n\ndata: [DONE]\n\n` });
+    const ask = async (...a: Parameters<typeof says>) => {
+      const { g, router } = await setup({ a: [good('m1', { handler: () => says(...a) })], b: [good('m2', { ctx: 48_000 })] }, { 'm1@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+      const r = await chat(g, g.issueKey({ purpose: 'jira' }), { model: 'm1@a', messages: msg(), stream: true });
+      return { ...r, paused: router.get('m1@a')!.health.circuitOpenUntil > 0 };
+    };
+    // LM Studio, when the loaded model has a smaller window than the one it was said to have
+    const long = await ask('The number of tokens to keep from the initial prompt is greater than the context length (n_keep: 40000 >= n_ctx: 32768)');
+    assert.ok(isTooLong(long.text) && long.status === 400, `${long.status} ${long.text}`);
+    for (const code of [400, 500, undefined]) assert.equal((await ask('EngineCore encountered an issue. See stack trace (above) for the root cause.', code)).model, 'm2@b', String(code));
+    const wrong = await ask('Conversation roles must alternate', 400);
+    assert.deepEqual([wrong.status, /roles must alternate/.test(wrong.text), wrong.paused], [400, true, false], wrong.text);
+  });
+
   // the rules of a chosen model: it is left only when the person says so
   const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
   const asker = (answer: (m: StuckModel, n: number) => StuckAnswer | undefined) => {
