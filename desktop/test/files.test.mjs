@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { _electron } from 'playwright-core';
 import { agentsInPlace } from './agents-in-place.mjs';
+import { forged } from './atlassian.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
@@ -98,7 +99,7 @@ async function fakeJira() {
   /** down: every read of the list finds its connection broken; drop: so many of the next ones */
   const say = { down: false, drop: 0 };
   const server = createServer((req, res) => {
-    if (files.answer(req, res)) return;
+    if (files.answer(req, res) || forged(req, res)) return;
     if (req.url?.startsWith('/rest/api/2/search') && (say.down || (say.drop > 0 && say.drop--))) return req.socket.destroy();
     let raw = '';
     req.on('data', (d) => (raw += d));

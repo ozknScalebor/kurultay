@@ -21,6 +21,20 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.equal(new JiraClient({ url: 'https://jira.local', jql: 'project = ABC' }).jql(), 'project = ABC');
   });
 
+  it('every request says that it comes from a program: in the app it would have a browser\'s name, and Jira refuses a browser\'s write with no page behind it', async () => {
+    const seen: string[] = [];
+    const c = new JiraClient({ url: 'https://jira.local', token: 'pat' }, (async (_u: string, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      seen.push(`${init?.method ?? 'GET'} ${h.get('user-agent')} ${h.get('x-atlassian-token')}`);
+      return new Response(JSON.stringify({ id: '1', transitions: [{ id: '2', name: 'Review' }] }));
+    }) as typeof fetch);
+    await c.comment('ABC-1', 'done');
+    await c.transition('ABC-1', 'Review');
+    await c.file({ id: '1', name: 'a.txt', size: 1 } as never, 1000).catch(() => undefined);
+    assert.ok(seen.length >= 4, seen.join());
+    assert.deepEqual([...new Set(seen)].sort(), ['GET Kurultay no-check', 'POST Kurultay no-check']);
+  });
+
   it('finds the repository and the task text of an issue', () => {
     const i = { key: 'ABC-1', project: 'ABC', summary: 'Fix add', description: '@kurultay please fix add()\nrepo: https://gitlab.local/x/own.git\n{code}add(1,2){code}', status: '', updated: '', url: '' };
     assert.equal(repoFor(i, {}, 'https://gitlab.local/team/app.git'), 'https://gitlab.local/x/own.git');

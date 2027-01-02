@@ -75,6 +75,24 @@ export function flowEndSuite(part: number): void {
         assert.equal(told(w).length, 2, 'nothing new: nothing said');
       });
 
+      it(`${place}: a comment the server does not take is said beside the merge request, until one is on the issue – and what the issue has not heard of is told at Finish`, async () => {
+        const w = await begin(place);
+        await w.commit('src/one.js', 'feat: one', { name: branch(w, 'x') });
+        const said = async () => (await view(w.key!)).details.filter((d) => d.k === 'Comment').map((d) => d.v);
+        let url = '';
+        fake.hook.route = async (method, at) => (method === 'POST' && at.endsWith('/comment') ? { status: 403, json: { errorMessages: ['XSRF check failed'] } } : undefined);
+        try {
+          url = (await w.call('git.request')).mr!.url;
+          assert.equal(told(w).length, 0);
+          assert.match((await said()).join('\n'), /^not on the issue: jira POST \S+\/comment: HTTP 403[\s\S]*XSRF check failed/);
+        } finally {
+          delete fake.hook.route;
+        }
+        await finish(w);
+        assert.deepEqual(told(w), [`Kurultay updated the merge request with 1 commit: [${url}|${url}]\nChanged files: {{src/one.js}}`]);
+        assert.deepEqual(await said(), []);
+      });
+
       it(`${place}: nothing committed: Finish says so – also when others' commits were pulled meanwhile`, async () => {
         const w = await begin(place);
         othersCommit(w.home);

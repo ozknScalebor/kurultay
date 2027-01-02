@@ -326,6 +326,8 @@ interface IssueState {
   type?: string;
   /** comments Kurultay wrote (never read as requests) */
   own?: string[];
+  /** why the last comment it wanted to write is not on the issue (none: it is) */
+  unsaid?: string;
   /** requests of the unfinished work (follow-ups, changes) – kept across interruptions */
   requests?: string[];
   /** why the last attempt stopped (shown when it goes on) */
@@ -740,8 +742,10 @@ export class JiraWorker {
       try {
         const id = await this.hand.comment(key, said);
         const now = this.state().issues[key];
-        if (id && now) this.save(key, { ...now, own: [...(now.own ?? []), id].slice(-50) });
+        if (id && now) this.save(key, { ...now, own: [...(now.own ?? []), id].slice(-50), unsaid: undefined });
       } catch (e) {
+        const now = this.state().issues[key];
+        if (now) this.save(key, { ...now, unsaid: errorMessage(e).slice(0, 500) });
         this.log(`could not write the comment – ${errorMessage(e)}`, 'warn');
       }
     };
@@ -1280,8 +1284,9 @@ ${mine[0].excerpt.slice(-1500)}
         ].join('\n'),
       );
       if (this.jira.transition && mr && !cur.ciFixRound) {
-        const moved = await this.hand.transition(issue.key, this.jira.transition).catch(() => false);
-        if (!moved) this.log(`no transition "${this.jira.transition}" in its workflow`, 'warn');
+        const name = this.jira.transition;
+        const why = await this.hand.transition(issue.key, name).then((moved) => (moved ? '' : `no transition "${name}" in its workflow`), (e: unknown) => `its status is not changed to "${name}" – ${errorMessage(e).slice(0, 300)}`);
+        if (why) this.log(why, 'warn');
       }
       // the pipeline of the pushed commit is looked at by the next passes – nothing waits for it
       const followCi = this.gitlab.token && this.gitlab.followPipeline !== false && mr;
@@ -1290,7 +1295,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (sha) this.log(`pipeline\t${!this.opts.chosenPlace ? 'its result is looked at by the next passes' : manual ? 'its result is for you to look at (Manual)' : 'its result is looked at when the list is read, and every 5 minutes'}`, 'info');
       follow(mr?.iid);
       // (`target` is the merge request's own by now, also of one that was open already)
-      write({ told: isOpen ? head || undefined : undefined, ...(mr ? { mrInto: target } : {}) });
+      write({ told: isOpen && !cur.unsaid ? head || undefined : undefined, ...(mr ? { mrInto: target } : {}) });
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
@@ -1498,7 +1503,7 @@ ${mine[0].excerpt.slice(-1500)}
       const { commits } = await tree.madeHere([...began, ...told]);
       if (commits.length) await say(`Kurultay updated the ${what} with ${plural(commits.length, 'commit')}: [${c.mr}|${c.mr}]`, commits);
       else this.log(`finished\tthe ${what} stands as it was`, 'ok');
-      return { status: 'merge-request', mr: c.mr, mrInto: c.mr === cur.mr ? cur.mrInto : undefined, told: await git('rev-parse', 'HEAD') };
+      return { status: 'merge-request', mr: c.mr, mrInto: c.mr === cur.mr ? cur.mrInto : undefined, told: cur.unsaid ? cur.told : await git('rev-parse', 'HEAD') };
     }
     const { commits, sure } = await tree.madeHere(began);
     // no branch was chosen: what was committed went to the one the work started from in a terminal – or was pulled, and is others'
@@ -1731,16 +1736,17 @@ ${mine[0].excerpt.slice(-1500)}
   }
 
   private async comment(issue: JiraIssue, cur: IssueState, text: string): Promise<void> {
-    if (this.jira.comment === false) return;
+    const before = cur.unsaid;
+    let id: string | undefined;
     try {
-      const id = await this.hand.comment(issue.key, text);
-      if (id) {
-        cur.own = [...(cur.own ?? []), id].slice(-50);
-        this.save(issue.key, cur);
-      }
+      if (this.jira.comment !== false) id = await this.hand.comment(issue.key, text);
+      if (id) cur.own = [...(cur.own ?? []), id].slice(-50);
+      delete cur.unsaid;
     } catch (e) {
+      cur.unsaid = errorMessage(e).slice(0, 500);
       this.log(`could not write the comment – ${errorMessage(e)}`, 'warn');
     }
+    if (id || cur.unsaid !== before) this.save(issue.key, cur);
   }
 
   /** Look at Jira every few minutes until stopped; network or server errors only skip one round. */

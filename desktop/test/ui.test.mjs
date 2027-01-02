@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { _electron } from 'playwright-core';
 import { agentsInPlace } from './agents-in-place.mjs';
+import { forged } from './atlassian.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..');
@@ -227,6 +228,7 @@ async function fakeServers() {
     await serverHeld?.(req.method, url);
     const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
+    if (url.startsWith('/rest/') && forged(req, res)) return;
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Test User' });
     if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });

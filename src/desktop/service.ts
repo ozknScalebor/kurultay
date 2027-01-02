@@ -474,7 +474,7 @@ const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${k
 const BESIDE_RUN = ' – choose another model beside Run';
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { repo?: string; status?: string; round?: number; failed?: string }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
+  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; unsaid?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { repo?: string; status?: string; round?: number; failed?: string }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
   begun?: Record<string, RunBegun>;
 }
@@ -7081,6 +7081,7 @@ export class DesktopService extends EventEmitter {
     const projects = skillProjects(loadState().recent.filter((r) => existsSync(r.path)).map((r) => r.path));
     const p = scope === 'project' ? (projects.find((x) => x.path === project || x.name === project) ?? projects[0]) : undefined;
     return { scope, projects, project: p, dir: scope === 'global' ? globalSkillsDir() : p?.skillsDir, skills: listSkills(scope, p) };
+        ...(st?.unsaid ? [{ k: 'Comment', v: `not on the issue: ${connectionText(st.unsaid)}` }] : []),
   }
 
   /**

@@ -4,6 +4,7 @@
  * at its end, a save another person made meanwhile read again first (409: the page changed). The sign-in is the one
  * of the updates: the personal access token (Bearer), then user name and token (Basic).
  */
+import { AS_PROGRAM } from '../integrations/jira.js';
 
 type Fetch = typeof fetch;
 export type Via = 'bearer' | 'basic';
@@ -129,7 +130,7 @@ export class Confluence {
     for (const via of ways) {
       const res = await this.fetchImpl(`${this.base}${path}`, {
         method: init.method ?? 'GET',
-        headers: { ...this.headers(via), accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), 'X-Atlassian-Token': 'no-check' },
+        headers: { ...AS_PROGRAM, ...this.headers(via), accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
         redirect: 'follow',
         signal: AbortSignal.timeout(this.timeoutMs),
