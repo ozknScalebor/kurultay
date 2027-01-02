@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "seconds": 1
+}
+
+ok   Siparis: added [public int siparis.Siparis.hesaplaToplamAdet()]
+ok   hesaplaToplamAdet: expected 7.0, got 7.0
+ok   Kalem: added [public double siparis.Kalem.hesaplaIndirimTutari()]
+ok   hesaplaIndirimTutari: expected 0.0, got 0.0
+hidden tests passed

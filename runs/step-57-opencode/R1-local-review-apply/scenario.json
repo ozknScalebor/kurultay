@@ -1,0 +1,53 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "opencode",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T12:37:03.433Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1798893423433\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "OpenCode 2.7.0",
+    "summary": "Değişiklik, `src/humanize/bounds.py` içinde `[low, high]` aralığına değer sabitleyen yeni bir `limit` (clamp) yardımcı fonksiyonu ekliyor; projenin hiçbir yerinden henüz çağrılmıyor (referans araması boş döndü), dolayısıyla caller tarafında kontrol edilecek bir şey yok. Kontrol ettiğim kadarıyla fonksiyonun `value < low` ve `value` aralık içi dalları doğru; tek ve net sorun, `value > high` durumunda `high` yerine `low` döndüren satır 6 — bu haliyle fonksiyon üst sınır aşımında yanlış sonuç üretiyor. Dosyaya test eklenmemiş; `limit(10, 0, 5)` gibi bir test bu hatayı hemen yakalardı.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "Üst sınır branch'i yanlış sınırı döndürüyor: `value > high` durumunda `high` yerine `low` dönüyor. Örneğin `limit(10, 0, 5)` beklenen `5` yerine `0` döndürür; üst sınırı aşan her değer alt sınıra düşer ve clamp fonksiyonu hiçbir değer üstüne çıkan değeri `high`'e sabitlemez. Satır 6'daki dönüş değeri `high` olmalı.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 1,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+    }
+  },
+  "seconds": 37.267
+}

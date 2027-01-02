@@ -1,0 +1,8 @@
+Değişiklik, `Urun` sınıfına yüzdeye dayalı indirimli birim fiyat hesaplayan `indirimliFiyat(int yuzde)` methodunu ekliyor; mevcut constructor ve getter'lar davranış değiştirmiyor. Ana bulgu, satır 20'deki `yuzde / 100` integer division nedeniyle indirimlerin neredeyse hiçbir yüzdeye uygulanmaması; ayrıca 0–100 sözleşmesi doğrulanmıyor ve yeni davranışın testi yok.
+
+Repo genelinde `indirimliFiyat` için henüz bir çağıran bulamadım, bu yüzden caller uyumluluğunu yalnızca değişmeyen constructor/getter'ın mevcut kullanıcıları (Kalem, SiparisTest) üzerinden doğrulayabildim; projeyi derlemeden veya çalıştırmadan sadece okuyarak inceledim.
+
+Projede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)
+- src/siparis/Urun.java:20 [blocker] `yuzde / 100` integer division: iki taraf da int olduğu için 50/100 = 0 çıkar ve `indirimliFiyat(50)` indirimsiz tam fiyatı döner; yüzde yalnızca 100'de etkili olur. 100.0'a bölerek düzeltin.
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 aralığı söz veriyor ama method bunu kontrol etmiyor: negatif `yuzde` fiyatı yükseltir, 100'den büyük bir değer negatif fiyat döndürür; bu, constructor'daki "price cannot be negative" kuralıyla çelişir. Methodun başına bir range check ekleyin.
+- src/siparis/Urun.java:18 [nit] Yeni davranış hiçbir testle kapsanmıyor: test/siparis/SiparisTest.java'da `indirimliFiyat` için bir case yok. Bilinen bir fiyat üzerinden bir %50 testimi (12.50 → 6.25) hem sözleşmeyi sabitler hem de satır 20'deki integer division hatasını yakalardı.

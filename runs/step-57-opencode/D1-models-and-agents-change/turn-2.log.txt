@@ -1,0 +1,57 @@
+## Work – 7 steps (0:19) [done]
+0:00 MODEL works on glm-4.5-air (your choice)
+0:05 READ reading test/siparis/SiparisTest.java
+    Read file D:\a\_temp\run-work\java-siparis\java-siparis\test\siparis\SiparisTest.java, lines 1-28
+    1: package siparis;
+    2: 
+    3: /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    4: public final class SiparisTest {
+    5:     private static int failed = 0;
+    6: 
+    7:     private static void esit(double beklenen, double gercek, String ne) {
+    8:         if (Math.abs(beklenen - gercek) > 0.001) {
+    9:             System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+    10:             failed++;
+    11:         } else {
+    12:             System.out.println("ok   " + ne);
+    13:         }
+    14:     }
+    15: 
+    16:     public static void main(String[] args) {
+    17:         Urun kalem = new Urun("Kalem", 12.50);
+    18:         Urun defter = new Urun("Defter", 30.00);
+    19:         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    20:         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    21:         esit(0.00, new Siparis().toplam(), "an empty order");
+    22:         if (failed > 0) {
+    23:             System.out.println(failed + " test(s) failed");
+    24:             System.exit(1);
+    25:         }
+    26:         System.out.println("all tests passed");
+    27:     }
+    28: }
+0:08 EDIT editing src/siparis/Siparis.java
+    --- a/src/siparis/Siparis.java
+    +++ b/src/siparis/Siparis.java
+    @@ -31,0 +31,7 @@
+    +    /** The total number of items in the order (the sum of the line quantities). */
+    +    public int hesaplaToplamAdet() {
+    +        int adet = 0;
+    +        for (Kalem k : kalemler) adet += k.adet();
+    +        return adet;
+    +    }
+    +
+0:10 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+0:11 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:19 CHANGE 1 file changed in your folder – Discard puts it back
+    src/siparis/Siparis.java +7/-0

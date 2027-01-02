@@ -1,0 +1,74 @@
+{
+  "id": "R2-local-review-to-agent",
+  "group": "review",
+  "title": "Local review: the most serious finding is sent to the agent, which fixes it in the project",
+  "agent": "opencode",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "sent": true,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    },
+    "changes": {
+      "include": [
+        "src/humanize/bounds\\.py"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T12:37:40.700Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T12-38-11-1",
+      "text": "A review of the changes not committed yet found this:\n\nsrc/humanize/bounds.py:6 (blocker) – Copy-paste hatası: value > high durumunda low değil high dönmeli. Örneğin limit(150, 0, 100) çağrısı 100 yerine 0 döndürüyor; yani high'ı aşan her değer low'a clamp ediliyor ve fonksiyonun amacı olan clamping yanlış sonuç üretiyor.\n\nThe reviewer suggested for that line:\n```\n        return high\n```\n\nWeigh it first: look at the code and say in a few sentences whether it is right and what you would change – or why nothing should change. Change nothing yet: I say then what to do.\n\nWrite your answer in Turkish.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 13107,
+        "requests": 3
+      },
+      "hasAnswer": true,
+      "events": 6,
+      "seconds": 12.036
+    }
+  ],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1798893460700\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "OpenCode 2.7.0",
+    "summary": "Değişiklik, `src/humanize/bounds.py` içinde değeri `[low, high]` aralığına kıstlayan yeni bir `limit` yardımcı fonksiyonu ekliyor; henüz hiçbir yerden çağrılmıyor. Fonksiyonun gövdesinde tek bir satır farkıyla (6. satır) fonksiyonun kendisi bozuk: `value > high` durumunda `high` yerine `low` döndürülüyor. Funciyonda başka kontrol edemediğim bir şey yok — çağıran kod ve test bulunmadığı için etki alanı yalnızca fonksiyonun kendisi.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "Copy-paste hatası: value > high durumunda low değil high dönmeli. Örneğin limit(150, 0, 100) çağrısı 100 yerine 0 döndürüyor; yani high'ı aşan her değer low'a clamp ediliyor ve fonksiyonun amacı olan clamping yanlış sonuç üretiyor.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "sent": {
+      "id": "f1",
+      "session": "2027-01-02T12-38-11-2e1844"
+    },
+    "final": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    }
+  },
+  "seconds": 43.28
+}

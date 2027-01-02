@@ -1,0 +1,6 @@
+Özet
+
+Bu MR, `Siparis.toplam()` içindeki yuvarlamayı "sadeleştiriyor": `/ 100.0` yerine `/ 100` yazılıyor. Dosyanın geri kalanı (`ekle`, `kalemler`, `ozet`) birebir aynı; tek değişiklik bu satır. Ancak bu sadeleştirme `long` integer division'a dönüşüyor ve method kuruşa değil tam liraya yuvarlamaya başlıyor — kuruşlu her siparişte müşteriye gösterilen toplam (`ozet()`) yanlış oluyor. Bulgu, yeni dosyanın 28. satırına blocker olarak kaydedildi.
+
+`Kalem.tutar()`, `ozet()` içindeki kullanım ve `SiparisTest`'in beklentilerini okuyarak doğruladım; projeyi derlemeden/çalıştırmadan yalnızca okuyarak inceledim. Ayrıca mevcut testlerin tam liralık toplamlar kullandığı için bu regasyonu yakalayamadığını not düştüm.
+- src/siparis/Siparis.java:28 [blocker] Math.round(double) bir long döndürür; böleni 100.0 yerine 100 yapınca işlem long integer division olur ve kuruşlar atılır: toplam 12.50 TL olan bir siparişte method 12.0 döner, yani kuruşa değil tam liraya yuvarlanır. Javadoc'taki "rounded to two decimals" sözü de bozulur ve ozet() müşteriye yanlış toplam basar. Mevcut testler (25.00, 55.00) tam liralık toplamlar kullandığı için her iki durumda da geçiyor; kuruşlu bir toplam için de bir case ekleyin. "/ 100.0" geri gelmeli.

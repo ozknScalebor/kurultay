@@ -1,0 +1,45 @@
+diff --git a/README.md b/README.md
+index dbac115..5bc4044 100644
+--- a/README.md
++++ b/README.md
+@@ -4,3 +4,9 @@ Small order library (plain Java, no build tool).
+ 
+     javac -d out src/siparis/*.java test/siparis/*.java
+     java -cp out siparis.SiparisTest
++
++## Line discount
++
++A line can carry a discount in percent (0-100): `Siparis.ekle(urun, adet, indirimYuzde)`.
++
++The line amount is `unit price x quantity x (1 - discount / 100.0)`, e.g. 19.90 TL x 3 with a 15% discount gives 50.75 TL. The order total is the sum of the line amounts, rounded to kuruş (two decimals).
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..b85e22c 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -16,9 +16,14 @@ public final class SiparisTest {
+     public static void main(String[] args) {
+         Urun kalem = new Urun("Kalem", 12.50);
+         Urun defter = new Urun("Defter", 30.00);
++        Urun kitap = new Urun("Kitap", 19.90);
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "19.90 x3 with a 15% line discount");
++        esit(11.25, new Siparis().ekle(kalem, 1, 10).toplam(), "one pen with a 10% line discount");
++        esit(0.00, new Siparis().ekle(defter, 2, 100).toplam(), "a 100% line discount");
++        esit(76.00, new Siparis().ekle(defter, 2, 15).ekle(kalem, 2).toplam(), "a discounted line next to a full-price line");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

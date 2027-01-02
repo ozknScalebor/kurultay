@@ -1,0 +1,161 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 6,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 0,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-85",
+      "on": "glm-5.3-flash",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-85",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-MPGJiJ_app.issues\\KUR-85",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 13,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-86",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1",
+      "branch": "kurultay/KUR-86",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\local\\D3-two-models-two-agents-mine-796b689a\\KUR-86",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java",
+      "test/siparis/SiparisTest.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "on": "glm-5.3-flash",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) bir long döndürür; böleni 100.0 yerine 100 yapınca işlem long integer division olur ve kuruşlar atılır: toplam 12.50 TL olan bir siparişte method 12.0 döner, yani kuruşa değil tam liraya yuvarlanır. Javadoc'taki \"rounded to two decimals\" sözü de bozulur ve ozet() müşteriye yanlış toplam basar. Mevcut testler (25.00, 55.00) tam liralık toplamlar kullandığı için her iki durumda da geçiyor; kuruşlu bir toplam için de bir case ekleyin. \"/ 100.0\" geri gelmeli."
+        }
+      ],
+      "summary": "Özet\n\nBu MR, `Siparis.toplam()` içindeki yuvarlamayı \"sadeleştiriyor\": `/ 100.0` yerine `/ 100` yazılıyor. Dosyanın geri kalanı (`ekle`, `kalemler`, `ozet`) birebir aynı; tek değişiklik bu satır. Ancak bu sadeleştirme `long` integer division'a dönüşüyor ve method kuruşa değil tam liraya yuvarlamaya başlıyor — kuruşlu her siparişte müşteriye gösterilen toplam (`ozet()`) yanlış oluyor. Bulgu, yeni dosyanın 28. satırına blocker olarak kaydedildi.\n\n`Kalem.tutar()`, `ozet()` içindeki kullanım ve `SiparisTest`'in beklentilerini okuyarak doğruladım; projeyi derlemeden/çalıştırmadan yalnızca okuyarak inceledim. Ayrıca mevcut testlerin tam liralık toplamlar kullandığı için bu regasyonu yakalayamadığını not düştüm.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code 0.36.1",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` integer division olduğu için 0–99 arasındaki tüm indirimlerde 0'a yuvarlanır ve metot indirimsiz tam fiyatı döner: birimFiyat 12.50, yuzde 50 iken sonuç 12.50 (beklenen 6.25); yalnızca yuzde = 100'de indirim uygulanır. Yüzdeyi double'a yükseltin."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 vaat ediyor ama aralık doğrulanmıyor: negatif yuzde fiyatı artırır, 100'den büyük yuzde negatif birim fiyat döndürür; bu da kurucudaki \"price cannot be negative\" invariant'ını sessizce kırar. Sınıfın geri kalanı gibi (ve Kalem kurucusundaki `discount must be 0-100` kontrolü gibi) IllegalArgumentException fırlatın. (Satır 20'deki division düzeltmesi ayrıca gerekli.)"
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "SiparisTest'te yeni metot için hiç test yok; `esit(6.25, urun.indirimliFiyat(50), \"half price\")` gibi bir durum satır 20'deki integer division hatasını hemen yakalardı. En az bir indirim durumu (örn. %50 ve %100) test edilmeli."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzde cinsinden indirimli birim fiyat döndüren yeni bir `indirimliFiyat` metodu ekliyor; mevcut davranışa dokunmuyor. Ana bulgu: satır 20'deki `yuzde / 100` integer division olduğundan 0–99 arası indirimlerde metot indirimsiz fiyatı döndürüyor — yani eklenen özellik normal kullanımda çalışmıyor (blocker). Buna ek olarak, javadoc'ta vaat edilen 0–100 aralığı doğrulanmıyor ve `SiparisTest`'te yeni metot için test yok.\n\nKontrol edemediklerim: Projeyi derleyip testleri çalıştırmadım (bu ortamda salt okuma). Ayrıca kapsam dışı bir gözlem — bu MR'ın dokunmadığı `Kalem.tutar()` (src/siparis/Kalem.java:32) aynı `1 - indirimYuzde / 100` integer division desenini içeriyor; `Urun` düzeltilirken aynı hata sipariş satırlarında da yaşamaya devam eder, isterseniz ayrı bir değişiklikle orayı da düzeltin.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 13,
+      "failed": 2
+    },
+    "glm-5.3-flash": {
+      "answered": 26,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 155.517
+}

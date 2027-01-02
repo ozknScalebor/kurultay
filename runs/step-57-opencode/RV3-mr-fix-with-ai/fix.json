@@ -1,0 +1,33 @@
+{
+  "proposed": [
+    {
+      "n": 1,
+      "do": true
+    },
+    {
+      "n": 2,
+      "do": true
+    }
+  ],
+  "closed": true,
+  "threads": [
+    {
+      "id": "d1",
+      "resolved": false,
+      "replies": [
+        "Yapıldı (b54b10e8): `src/siparis/Kalem.java`, `test/siparis/SiparisTest.java`.\n\n— Kurultay"
+      ]
+    },
+    {
+      "id": "d2",
+      "resolved": false,
+      "replies": [
+        "Yapıldı (b54b10e8): `src/siparis/Kalem.java`, `test/siparis/SiparisTest.java`.\n\n— Kurultay"
+      ]
+    }
+  ],
+  "commits": [
+    "fix: what the review asked for"
+  ],
+  "mainKept": true
+}

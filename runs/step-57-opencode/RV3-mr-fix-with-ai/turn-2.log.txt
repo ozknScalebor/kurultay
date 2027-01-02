@@ -1,0 +1,85 @@
+## Work – 10 steps (0:40) [done]
+0:05 WAIT still working
+0:19 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -5,0 +5,2 @@
+    +    private static final int MAX_ADET = 1000;
+    +
+0:20 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -13,0 +13,1 @@
+    +        if (adet > MAX_ADET) throw new IllegalArgumentException("quantity must be at most " + MAX_ADET);
+0:21 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -32,0 +32,1 @@
+    +    /** The discount amount of the line in lira: gross minus the discounted total. */
+0:24 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,8 @@
+    +        esit(12500.00, new Siparis().ekle(kalem, 1000).toplam(), "a line of 1000 units");
+    +        try {
+    +            new Siparis().ekle(kalem, 1001);
+    +            System.out.println("FAIL a line of 1001 units: expected IllegalArgumentException");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   a line of 1001 units rejected");
+    +        }
+0:26 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   a line of 1000 units
+    ok   a line of 1001 units rejected
+    all tests passed
+0:26 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:28 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:32 READ reading src/siparis/Kalem.java
+    Read file D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-e46f7d7478-0d6a9556d5-1\app\src\siparis\Kalem.java, lines 1-36
+    1: package siparis;
+    2: 
+    3: /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    4: public final class Kalem {
+    5:     private static final int MAX_ADET = 1000;
+    6: 
+    7:     private final Urun urun;
+    8:     private final int adet;
+    9:     private final int indirimYuzde;
+    10: 
+    11:     public Kalem(Urun urun, int adet, int indirimYuzde) {
+    12:         if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    13:         if (adet > MAX_ADET) throw new IllegalArgumentException("quantity must be at most " + MAX_ADET);
+    14:         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+    15:         this.urun = urun;
+    16:         this.adet = adet;
+    17:         this.indirimYuzde = indirimYuzde;
+    18:     }
+    19: 
+    20:     public Urun urun() { return urun; }
+    21: 
+    22:     public int adet() { return adet; }
+    23: 
+    24:     public int indirimYuzde() { return indirimYuzde; }
+    25: 
+    26:     /** The amount of the line after its discount, in lira. */
+    27:     public double tutar() {
+    28:         double brut = urun.birimFiyat() * adet;
+    29:         return brut * (1 - indirimYuzde / 100.0);
+    30:     }
+    31: 
+    32:     /** The discount amount of the line in lira: gross minus the discounted total. */
+    33:     public double indirimTutari() {
+    34:         return urun.birimFiyat() * adet - tutar();
+    35:     }
+    36: }
+0:40 CHANGE 2 files changed in the work tree – Discard puts them back
+    src/siparis/Kalem.java +4/-0
+    test/siparis/SiparisTest.java +8/-0
