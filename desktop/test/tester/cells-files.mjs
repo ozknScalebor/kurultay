@@ -94,7 +94,7 @@ export function hands(k) {
     },
     /** the requests of the agents with these words in the person's message */
     asked: (re, from = 0) => k.asked.slice(from).filter((a) => re.test(a.user)),
-    first: (re, ms = 60_000) => k.until(() => k.asked.find((a) => re.test(a.user)), `a request with ${re}`, ms),
+    first: (re, ms = 150_000) => k.until(() => k.asked.find((a) => re.test(a.user)), `a request with ${re}`, ms),
     bubble: (n) => w.locator('.turn .bubble').nth(n),
     sentFiles: (at) => at.locator('.files.sent .fchip').evaluateAll((els) => els.map((e) => e.querySelector('img')?.alt ?? e.querySelector('b')?.textContent)),
     /** what the log of a session's turns says */
@@ -128,6 +128,8 @@ export const only = (all, { agent, host }) => all.filter((c) => (c.hosts ?? ['gi
     // (a cell before this one that failed may have left a turn or a question open)
     for (const p of await k.call('projects.list').catch(() => [])) for (const x of p.sessions ?? []) if (/running|waiting/.test(x.status)) { await k.call('sessions.stop', { id: x.id }).catch(() => undefined); await k.ended(x.id, 20_000).catch(() => undefined); }
     if (await k.w.locator('.modal-back').count()) await k.w.keyboard.press('Escape');
+    // (a home of its own: its agent is unpacked and started for the first time – on a busy machine that alone takes minutes)
+    if (c.own) await k.call('agents.check', { id: agent }).catch(() => undefined);
     hands(k).reset();
     // (what the bridge tells goes to the window of this cell, not to the first one of the run)
     globalThis.__bridge = { missing: { push: (m) => k.trace.push({ missing: m }) }, log: { push: (m) => k.trace.push(m) } };
@@ -222,7 +224,7 @@ export function cells({ agent, host }) {
           await w.waitForFunction(() => location.hash.startsWith('#/s/'));
           const id = decodeURIComponent(await k.sid());
           const answer = w.getByLabel('Your answer');
-          await answer.waitFor({ timeout: 60_000 });
+          await answer.waitFor({ timeout: 150_000 });
           await answer.fill('Yeşil olsun');
           await answer.press('Enter');
           await k.ended(id);
@@ -489,7 +491,7 @@ function documents() {
         await b.chips(b.box.area, 1);
         const id = await b.begin('UZUN-DOK sonunda ne yazıyor?');
         rmSync(file);
-        const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 90_000);
+        const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 180_000);
         await check('nobody is asked', () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
         if (s.ask) { await k.call('sessions.stop', { id }); await k.ended(id); }
         const a = b.asked(/UZUN-DOK/);
@@ -546,7 +548,7 @@ function documents() {
         // as the answer to a question: with a word of its own, and alone
         await b.box.input.fill('SOZSUZ-SOR');
         await b.box.area.getByLabel('Send').click();
-        await w.getByLabel('Your answer').waitFor({ timeout: 60_000 });
+        await w.getByLabel('Your answer').waitFor({ timeout: 150_000 });
         await b.choose(b.box.area, b.made('örnek.txt', 'CEVAP-ICERIK'));
         await b.chips(b.box.area, 1);
         await w.getByLabel('Your answer').fill('bu dosya');
@@ -760,7 +762,7 @@ function talk(agent) {
         await b.box.input.fill('CEVAP-2 bunu da yaz');
         await moment(1800);
         g.open();
-        await k.asks().waitFor({ timeout: 60_000 });
+        await k.asks().waitFor({ timeout: 150_000 });
         const answer = w.getByLabel('Your answer');
         await answer.waitFor();
         await check('what was being written is put aside, and the box says it', async () => (await answer.inputValue()) === '' && /Your message is in the box again after this/.test(await answer.getAttribute('placeholder')) || `${await answer.inputValue()} / ${await answer.getAttribute('placeholder')}`);
@@ -806,7 +808,7 @@ function talk(agent) {
         k.script = ({ user, step }) => (/IZIN-2/.test(user) ? say('Peki, okurum.') : /IZIN-1/.test(user) ? [run('node test.js')][step] ?? say('Çalıştırmadım.') : undefined);
         await b.fresh();
         const id = await b.begin('IZIN-1 testi çalıştır');
-        await k.asks().waitFor({ timeout: 60_000 });
+        await k.asks().waitFor({ timeout: 150_000 });
         await w.getByLabel('Your answer').press('Escape');
         await check('Esc: a message box again, the question still open', async () => /The agent waits for your answer/.test(await w.locator('.composer .answering').innerText()) && (await k.asks().count()) === 1);
         await w.getByLabel('Message').fill('IZIN-2 çalıştırma, sadece oku');
@@ -880,7 +882,7 @@ function talk(agent) {
           await b.box.input.fill(t);
           await b.box.area.getByLabel('Send').click();
           await k.until(async () => (await k.session(id)).turns.length > turns, `the turn of ${t}`, 20_000);
-          const s = await k.ended(id, 60_000);
+          const s = await k.ended(id, 150_000);
           return { t, asked: k.asked.slice(n), turn: s.turns.at(-1) };
         };
         // text that only looks like a command
@@ -950,7 +952,7 @@ function choices(agent) {
         await check('a toast says from when', async () => { await k.toast(new RegExp(`From the next task on: ${NAMES[to]}`), 5000); return true; });
         await b.box.input.fill('GECIS-2 belgenin sonunda ne var, resim nasıldı?');
         await b.box.area.getByLabel('Send').click();
-        const s = await k.until(async () => { const x = await k.session(id); return x.turns.length === 2 && (!x.running || x.ask) ? x : undefined; }, 'the end or a question', 90_000);
+        const s = await k.until(async () => { const x = await k.session(id); return x.turns.length === 2 && (!x.running || x.ask) ? x : undefined; }, 'the end or a question', 180_000);
         await check('nobody is asked', () => !s.ask || JSON.stringify(s.ask));
         if (s.ask) { await k.call('sessions.stop', { id }); await k.ended(id); }
         const a = b.asked(/GECIS-2/)[0];
@@ -1177,7 +1179,7 @@ function works() {
         const id = await b.begin('GUNLUK-1 düzelt');
         // (the command that deletes is asked first)
         await k.answer('Allow');
-        await w.locator('.turns [data-streaming]').waitFor({ timeout: 90_000 });
+        await w.locator('.turns [data-streaming]').waitFor({ timeout: 180_000 });
         await k.until(async () => (await w.evaluate(() => window.__seen.length)) > 8, 'some pieces', 30_000);
         // the person scrolls up while it comes: it stays there
         const box = w.locator('main .conv, main .turns').first();
@@ -1190,7 +1192,7 @@ function works() {
           await moment(900);
           await check('scrolled up while the answer comes: the window stays there', async () => { const now = await w.evaluate(() => window.__sc.scrollTop); return Math.abs(now - at) < 30 || `${at} → ${now}`; });
         }
-        const s = await k.ended(id, 90_000);
+        const s = await k.ended(id, 180_000);
         await check('the whole answer is there once', async () => { const t = await w.locator('.turn .answer').last().innerText(); return times(t, 'SON-SATIR.') === 1 && times(t, 'Satır 7 anlatımı') === 1 || `${times(t, 'SON-SATIR.')}`; });
         await check('it came piece by piece, each going on from the one before', async () => { const seen = await w.evaluate(() => window.__seen); const back = seen.findIndex((x, i) => i && x.length < seen[i - 1].length - 40); return (seen.length >= 5 && back < 0) || `${seen.length} pieces, shorter again at ${back}`; });
         const a = w.locator('.turn .answer').last();

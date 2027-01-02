@@ -867,8 +867,14 @@ async function another(k, name) {
 }
 /** a session of any folder, in the window */
 async function startIn(k, dir, text, agent) {
-  await k.go(`#/new/${encodeURIComponent(dir)}`);
-  await k.w.waitForFunction((n) => document.querySelector('select[aria-label="Project"]')?.value === n || document.querySelector('.projchip')?.title === n, dir, { timeout: 15_000 });
+  // (a project added beside the window is in the box as soon as the window has read its list again)
+  const there = () => k.w.waitForFunction((n) => document.querySelector('select[aria-label="Project"]')?.value === n, dir, { timeout: 3000 }).then(() => true, () => false);
+  for (let i = 0; i < 6; i++) {
+    await k.go('#/settings/agents');
+    await k.w.getByLabel('Ask before', { exact: true }).waitFor({ timeout: 20_000 });
+    await k.go(`#/new/${encodeURIComponent(dir)}`);
+    if (await there()) break;
+  }
   if (agent) await k.w.getByLabel('Agent', { exact: true }).selectOption(agent);
   await k.w.getByLabel('Message').fill(text);
   await k.w.getByRole('button', { name: 'Send' }).click();

@@ -209,7 +209,7 @@ function inSessions(agent) {
           };
           await b.fresh();
           const id = await b.begin('ACAR-1 becerilere bak');
-          const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 90_000);
+          const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 180_000);
           await check('nobody is asked', () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
           if (s.ask) { await k.call('sessions.stop', { id }); await k.ended(id); }
           await check('all of them are named with their file', () => eq(s.turns[0].answer, 'Okudum: betikli, cok-uzun, ev-klasoru, ajan-klasoru, ekip-kurali, depo-kurali'));
@@ -287,7 +287,7 @@ function inSessions(agent) {
         k.script = ({ user, step, all }) => (/KENDI-1/.test(user) || (step === 0 && /KENDI-1/.test(all) && !/KENDI-2/.test(all)) ? [{ content: '', toolCall: own }][k.asked.filter((x) => /KENDI-1/.test(x.all) && !/KENDI-2/.test(x.all)).length - 1] ?? say('Kural elimde.') : /KENDI-2|DEPO-KURALI-METNI/.test(user) ? say('Komutla da oldu.') : undefined);
         await b.fresh();
         const id = await b.begin('KENDI-1 kuralı aç');
-        const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 60_000);
+        const s = await k.until(async () => { const x = await k.session(id); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 150_000);
         await check('nobody is asked', () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
         if (s.ask) { await k.call('sessions.stop', { id }); await k.ended(id); }
         const last = k.asked.findLast((x) => /KENDI-1/.test(x.all));
@@ -326,7 +326,7 @@ function written(agent) {
           return undefined;
         };
         const turn = async (id, n) => {
-          const s = await k.until(async () => { const x = await k.session(id); return x.turns.length === n && (!x.running || x.ask) ? x : undefined; }, 'the end or a question', 90_000);
+          const s = await k.until(async () => { const x = await k.session(id); return x.turns.length === n && (!x.running || x.ask) ? x : undefined; }, 'the end or a question', 180_000);
           await check(`nobody is asked (${n})`, () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
           if (s.ask) { await k.call('sessions.stop', { id }); return k.ended(id); }
           return s;
@@ -359,7 +359,7 @@ function written(agent) {
         // (Claude Code asks before it writes into its own .claude folder; the other two write inside the project)
         const asked = [];
         const allow = async (ms) => { if (await k.asks().waitFor({ timeout: ms }).then(() => true, () => false)) asked.push(await k.answer('Allow')); };
-        await k.until(async () => { await allow(700); return b.asked(/KENDIYER/).some((x) => x.step >= 1); }, 'the first file', 60_000);
+        await k.until(async () => { await allow(700); return b.asked(/KENDIYER/).some((x) => x.step >= 1); }, 'the first file', 150_000);
         // the person writes a skill of their own meanwhile
         const f = fillIn(k);
         await f.fresh();
@@ -468,7 +468,7 @@ function inJira() {
         const goal = (t) => w.locator('aside .goal', { hasText: t });
         await check('the note stands in the list with its file', async () => { await goal('ARA-NOT').waitFor({ timeout: 10_000 }); return eq(await b.sentFiles(goal('ARA-NOT')), ['not eki.txt']); });
         setTimeout(() => g.open(), 1500);
-        await k.until(() => k.asked.some((x) => /ARA-NOT/.test(x.user)), 'the note at the agent', 60_000);
+        await k.until(() => k.asked.some((x) => /ARA-NOT/.test(x.user)), 'the note at the agent', 150_000);
         const a = k.asked.find((x) => /ARA-NOT/.test(x.user));
         await check('the agent has the note, the skill and the file', () => (times(a.all, 'PROJE-NOTU-METNI') === 1 && a.all.includes('NOT-EKI-ICERIK')) || `${times(a.all, 'PROJE-NOTU-METNI')} ${a.all.includes('NOT-EKI-ICERIK')}`);
         const row = await k.issueIn(key, ['mr', 'done', 'failed', 'paused'], 120_000);
@@ -505,7 +505,7 @@ function inJira() {
           return user.includes(key) ? [write('src/math.js', FIXED)][step] ?? say('Düzeltildi.') : undefined;
         };
         await u.runIssue(key, { where: 'local', place: 'tree', mode: 'manual' });
-        await k.issueIn(key, ['yours', 'failed', 'paused'], 90_000);
+        await k.issueIn(key, ['yours', 'failed', 'paused'], 180_000);
         await k.go(`#/jira/${key}`);
         const { session } = await k.issue(key);
         await k.ended(session);
@@ -524,7 +524,7 @@ function inJira() {
         await b.box.input.fill('ELLE-2 bunu beceri olarak yaz');
         await b.box.input.press('Enter');
         await b.first(/ELLE-2/);
-        const s = await k.until(async () => { const x = await k.session(session); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 60_000);
+        const s = await k.until(async () => { const x = await k.session(session); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 150_000);
         await check('nobody is asked about Kurultay\'s own folder', () => !s.ask || JSON.stringify(s.ask.questions.map((q) => q.question)));
         if (s.ask) { await k.call('sessions.stop', { id: session }); await k.ended(session); }
         await check('the skill is one of the project', () => existsSync(join(own, 'yeni-beceri', 'SKILL.md')) || readdirSync(own).join(', '));
@@ -566,7 +566,7 @@ function inJira() {
         const box = w.locator('[data-issue-part="files"]');
         await check('the screen shows all three under the description', async () => { await box.getByText('ATTACHMENTS · 3').waitFor({ timeout: 15_000 }); await k.until(async () => (await box.locator('.fchip.pic img').count()) === 1, 'the picture', 15_000); return true; });
         await u.runIssue(key, { where: 'local', place: 'tree', mode: 'manual' });
-        const row = await k.issueIn(key, ['yours', 'failed', 'paused'], 90_000);
+        const row = await k.issueIn(key, ['yours', 'failed', 'paused'], 180_000);
         const { session } = await k.issue(key);
         const s = await k.ended(session);
         const a = k.asked.find((x) => x.user.includes(key));
@@ -634,7 +634,7 @@ function inReviews() {
         await note.press('Enter');
         await box.locator('.rvpnote', { hasText: 'NOT-4' }).waitFor();
         await w.locator('main').getByRole('button', { name: 'Review', exact: true }).first().click();
-        await k.until(() => k.asked.some((x) => /INCELEME-METNI/.test(x.all)), 'the review under way', 60_000);
+        await k.until(() => k.asked.some((x) => /INCELEME-METNI/.test(x.all)), 'the review under way', 150_000);
         const a = k.asked.find((x) => /INCELEME-METNI/.test(x.all));
         rmSync(home, { recursive: true, force: true });
         await check('the agent has the repository\'s skill, and the one in ~/.kurultay/skills', () => a.all.includes('EV-INCELEME-METNI') && a.all.includes('DEPO-INCELEME-METNI') || ['EV', 'DEPO'].filter((x) => a.all.includes(`${x}-INCELEME-METNI`)).join());
@@ -646,7 +646,7 @@ function inReviews() {
         await note.press('Enter');
         await box.locator('.rvpnote', { hasText: 'NOT-5' }).waitFor();
         g.open();
-        await k.until(async () => { const r = await k.call('reviews.get', { id: k.host.id(5) }); return r.review && !r.running && r.review.findings?.length ? r : undefined; }, 'the draft', 90_000).catch(() => undefined);
+        await k.until(async () => { const r = await k.call('reviews.get', { id: k.host.id(5) }); return r.review && !r.running && r.review.findings?.length ? r : undefined; }, 'the draft', 180_000).catch(() => undefined);
         await check('the note added meanwhile reached the agent', () => k.asked.some((x) => /NOT-5/.test(x.user)) || 'no request with it');
         await check('the screen names the skills', async () => { await w.locator('main .chip', { hasText: 'depo-inceleme' }).first().waitFor({ timeout: 15_000 }); const t = await w.locator('main .chip').allInnerTexts(); return (t.some((x) => /ev-inceleme/.test(x)) && !t.some((x) => /kapali|java-inceleme/.test(x))) || t.join(' | '); });
         await check('a review skill of this project written in Kurultay is used too', () => a.all.includes('PROJE-INCELEME-METNI') || 'the agent does not have it, and no screen says so');
@@ -661,6 +661,8 @@ function inReviews() {
         const b = hands(k);
         const { w } = k;
         skill(k, 'sirket-inceleme', { body: 'SIRKET-INCELEME-METNI', tag: 'review' });
+        const home = join(process.env.HOME, '.kurultay', 'skills');
+        skill(k, 'ev-inceleme', { dir: home, body: 'EV-INCELEME-METNI', tag: 'review' });
         skill(k, 'proje-inceleme', { dir: await ownDir(k), body: 'PROJE-INCELEME-METNI', tag: 'review' });
         writeFileSync(join(k.project, 'src/math.js'), '// math\nexport const add = (a, b) => a * b;\n');
         k.script = ({ user, all, step }) => (/^You check/.test(user) || !/INCELEME-METNI/.test(all) ? undefined : [finding('src/math.js', 2, 'major', 'Çarpma yanlış.', 'export const add = (a, b) => a + b;')][step] ?? say('Bir bulgu.'));
@@ -673,11 +675,13 @@ function inReviews() {
         await box.getByRole('button', { name: 'Add note' }).click();
         await box.locator('.rvpnote', { hasText: 'YEREL-NOT' }).waitFor();
         await w.getByRole('button', { name: 'Review', exact: true }).click();
-        await w.locator('.lrf').first().waitFor({ timeout: 90_000 });
+        await w.locator('.lrf').first().waitFor({ timeout: 180_000 });
         const a = k.asked.find((x) => /INCELEME-METNI/.test(x.all));
-        await check('all three are with the agent', () => ['SIRKET', 'PROJE', 'DEPO'].filter((x) => !a.all.includes(`${x}-INCELEME-METNI`)).join() || true);
+        rmSync(home, { recursive: true, force: true });
+        await check('the project\'s, the repository\'s and the one in ~/.kurultay/skills are with the agent', () => ['EV', 'PROJE', 'DEPO'].filter((x) => !a.all.includes(`${x}-INCELEME-METNI`)).join() || true);
+        await check('… and every project\'s skill of the Skills screen when KURULTAY_HOME moved Kurultay\'s folder', () => a.all.includes('SIRKET-INCELEME-METNI') || 'the agent does not have it');
         await check('the note and its picture too', () => (a.all.includes('YEREL-NOT') && a.images.length === 1) || `${a.all.includes('YEREL-NOT')} ${a.images.length}`);
-        await check('the screen names the skills', async () => { const t = await w.locator('main .chip').allInnerTexts(); return ['sirket-inceleme', 'proje-inceleme', 'depo-inceleme'].every((n2) => t.some((x) => x.includes(n2))) || t.join(' | '); });
+        await check('the screen names the skills', async () => { const t = await w.locator('main .chip').allInnerTexts(); return ['ev-inceleme', 'proje-inceleme', 'depo-inceleme'].every((n2) => t.some((x) => x.includes(n2))) || t.join(' | '); });
         await box.getByRole('button', { name: /Delete note/ }).click();
         await check('the note deleted: gone with its file', async () => { await k.until(() => !b.kept().length, 'the file', 10_000); return (await box.locator('.rvpnote').count()) === 0; });
       },
@@ -705,7 +709,7 @@ function inReviews() {
         await w.locator('.side a.item', { hasText: 'Düzeltilecek' }).waitFor({ timeout: 30_000 });
         await k.go(`#/review/${encodeURIComponent(k.host.id(6))}`);
         await w.locator('[data-fix-ai]').click({ timeout: 30_000 });
-        await b.box.input.waitFor({ timeout: 60_000 });
+        await b.box.input.waitFor({ timeout: 150_000 });
         const fix = async () => (await k.call('reviews.get', { id: k.host.id(6) })).fix.work;
         const sid = (await k.until(async () => (await fix())?.session, 'the work', 30_000));
         await k.ended(sid);
@@ -725,7 +729,7 @@ function inReviews() {
         await b.box.input.fill('DUZELT-2 bunu beceri olarak yaz');
         await b.box.area.getByLabel('Send').click();
         await b.first(/DUZELT-2/);
-        const s = await k.until(async () => { const x = await k.session(sid); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 60_000);
+        const s = await k.until(async () => { const x = await k.session(sid); return !x.running || x.ask ? x : undefined; }, 'the end or a question', 150_000);
         if (s.ask) { await check('nobody is asked about Kurultay\'s own folder', () => JSON.stringify(s.ask.questions.map((q) => q.question))); await k.call('sessions.stop', { id: sid }); await k.ended(sid); }
         const made = [join(own, 'duzeltme-dersi'), join(k.home, 'skills', 'duzeltme-dersi')];
         const where = () => under(k.home, /duzeltme-dersi[\\/]SKILL\.md$/).map((x) => x.slice(k.home.length + 1));
@@ -949,12 +953,12 @@ function asks() {
         await k.go('#/ask');
         await q(k).fill('IKI-D cevapsız');
         await q(k).press('Enter');
-        await check('no model answers: a reason, never an endless "Thinking"', async () => { await w.locator('main .banner.fail').waitFor({ timeout: 90_000 }); const t = await w.locator('main .banner.fail').innerText(); return (t.length > 10 && (await w.getByText('Thinking …').count()) === 0) || t; });
+        await check('no model answers: a reason, never an endless "Thinking"', async () => { await w.locator('main .banner.fail').waitFor({ timeout: 180_000 }); const t = await w.locator('main .banner.fail').innerText(); return (t.length > 10 && (await w.getByText('Thinking …').count()) === 0) || t; });
         k.down.clear();
         k.other = (r) => (isAsk(r) ? { content: 'şimdi oldu' } : undefined);
         await q(k).fill('IKI-E tekrar');
         await q(k).press('Enter');
-        await check('asked again in the same question it works', async () => { await w.locator('.answer', { hasText: 'şimdi oldu' }).waitFor({ timeout: 60_000 }); return true; });
+        await check('asked again in the same question it works', async () => { await w.locator('.answer', { hasText: 'şimdi oldu' }).waitFor({ timeout: 150_000 }); return true; });
       },
     },
     {

@@ -5,7 +5,8 @@ const { max = 8, runs } = JSON.parse(readFileSync(new URL(`./${process.argv[2] ?
 const jobs = [];
 for (const r of runs) {
   for (const agent of r.agents ?? ['opencode', 'qwen', 'claude']) for (const os of r.os ?? ['ubuntu']) for (const what of [r.what ?? ''].flat()) {
-    for (let p = 1; p <= (r.parts ?? 1); p++) jobs.push({ kind: r.kind, agent, os, what, only: r.only ?? '', part: `${p}/${r.parts ?? 1}` });
+    if (r.part) jobs.push({ kind: r.kind, agent, os, what, only: r.only ?? '', part: r.part });
+    else for (let p = 1; p <= (r.parts ?? 1); p++) jobs.push({ kind: r.kind, agent, os, what, only: r.only ?? '', part: `${p}/${r.parts ?? 1}` });
   }
 }
 console.log(`max=${max}\njobs=${JSON.stringify(jobs)}`);

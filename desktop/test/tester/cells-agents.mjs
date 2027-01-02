@@ -1454,8 +1454,12 @@ cell('this agent goes missing on the computer: the list and the choices say so a
     // its place named in the window
     await fill(k, 'agents', 'Place of Claude Code', join(k.home, 'nowhere', 'claude'));
     await check('a wrong place: said', async () => (await k.until(async () => /There is no Claude Code at .*nowhere/.test(await row.innerText()), 'the reason', 15_000).then(() => true, () => false)) || row.innerText());
-    await fill(k, 'agents', 'Place of Claude Code', dirname(realpathSync(process.env.KURULTAY_CLAUDE_PATH)));
+    // (the program of the npm package is called claude.exe here, too; where it is installed it is `claude`)
+    const its = temp('k-claude-place-');
+    symlinkSync(realpathSync(process.env.KURULTAY_CLAUDE_PATH), join(its, process.platform === 'win32' ? 'claude.exe' : 'claude'));
+    await fill(k, 'agents', 'Place of Claude Code', its);
     await check('the folder it is in: found, with its version', async () => (await k.until(async () => /\d+\.\d+\.\d+/.test(await row.innerText()) && !/There is no/.test(await row.innerText()), 'its version', 20_000).then(() => true, () => false)) || row.innerText());
+    await fill(k, 'agents', 'Place of Claude Code', '');
   }
   GONE.back();
   await settings(k, 'agents');

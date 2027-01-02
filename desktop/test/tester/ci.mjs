@@ -42,6 +42,8 @@ if (kind === 'core') {
 }
 const rows = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const results = kind === 'cells' ? rows(join(out, 'cells.jsonl')).map((c) => ({ file: `cells-${c.area}`, name: `${c.host} · ${c.cell}`, ok: c.ok, ms: c.ms, checks: c.checks.length, ...(c.ok ? {} : { why: [...c.checks.filter((x) => !x.ok).map((x) => `${x.name}: ${x.saw}`), c.error].filter(Boolean).join('\n').slice(0, 2500), told: c.told }) })) : rows(report);
+// (on GitHub the files of the run are gone with the machine: their lines, too)
+if (process.env.GITHUB_ACTIONS) for (const l of kind === 'cells' ? rows(join(out, 'cells.jsonl')) : rows(report)) writeSync(1, `##${JSON.stringify(l)}\n`);
 const places = new Map(rows(env.REAL_AGENT_TRACE).filter((l) => l.declared).map((l) => [l.declared, l.file]));
 for (const r of results) say({ ...r, ...(/core-it/.test(r.file) ? { file: places.get(r.name) ?? r.file } : {}) });
 // who asked the models: the proof that this agent did the work

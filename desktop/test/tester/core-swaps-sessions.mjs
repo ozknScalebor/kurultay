@@ -195,6 +195,7 @@ export const swaps = [
 
   // ---- a request on another model than the turn's
   ['app/model-moved.test.js', "kit = await desktopAgentKit('k-app-moved', [{ id: 'small', ctx: 20_000 }, { id: 'wide', ctx: 65_536 }]);", "globalThis.__bridge.keepCtx = true;\n        kit = await desktopAgentKit('k-app-moved', [{ id: 'small', ctx: 60_000 }, { id: 'wide', ctx: 200_000 }]);", "a real agent's own words are 15 to 30 thousand tokens: windows that fit them"],
+  ['app/model-moved.test.js', "        const first = await steps(id, 0);\n", "        const first = await steps(id, 0);\n        console.error('LEN', JSON.stringify(kit.mock.log.map((l) => [l.model, l.body.messages.map((m) => [m.role, JSON.stringify(m.content ?? '').length, JSON.stringify(m.content ?? '').split('lorem').length])])));\n", 'debug'],
   ['app/model-moved.test.js', ".repeat(4000)", ".repeat(10_000)", 'as above: a message too big for the small one'],
   ['app/model-moved.test.js', "its window \\(20K tokens\\)", "its window \\(60K tokens\\)", 'as above'],
 
@@ -312,6 +313,9 @@ export const swaps = [
   ['integration/desktop.test.js', '/Test agent \\(Qwen Code\\) 1\\.0\\.0 works on it/', '/Qwen Code [\\d.]+ works on it/', ITS_NAME],
 ];
 
-export const notFor = [];
+export const notFor = [
+  ['integration/desktop-sessions.test.js', /^the agent's plan is the person's to approve/, ['opencode'], 'OpenCode has no tool that shows a plan and asks for it: its plan is an answer like any other'],
+  ['integration/desktop-sessions.test.js', /^an agent that ends its turn at a rejected command, silently/, ['claude'], 'Claude Code does not end its turn at a refused step: its model is told so and goes on'],
+];
 void mkdirSync;
 void rmSync;

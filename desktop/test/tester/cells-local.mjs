@@ -784,6 +784,8 @@ function more({ host }) {
         await review(k, { end: false });
         await F(k, 1).waitFor({ timeout: 60_000 });
         await k.go('#/projects');
+        // (its bin is there while the mouse is on the row)
+        await w.locator(`.proj[title="${dir}"]`).first().hover();
         await w.getByRole('button', { name: `Delete project ${name}` }).first().click();
         const dlg = w.getByRole('alertdialog');
         await dlg.waitFor({ timeout: 10_000 });
@@ -844,7 +846,7 @@ function more({ host }) {
         await check('the usual target is offered again, or it says that the branch is gone', async () => { const v = await w.getByLabel('Compare with').inputValue(); return v === 'origin/main' || /zz-hedef/.test(await w.locator('section.card.lrscope').innerText()) || `offered without a word: ${v}`; });
         const r = await k.w.evaluate(([m, p]) => window.kurultay.call(m, p), ['local.start', { root: dir, scope: 'branch', target: 'zz-hedef' }]);
         await ended(k);
-        await check('asked for all the same: it says that the branch is not there', async () => has(`${r.error ?? ''} ${await w.locator('.rvsection').innerText()}`, /there is no branch zz-hedef here/));
+        await check('asked for all the same: it says that the branch is not there', () => soon(async () => has(`${r.error ?? ''} ${await w.locator('.rvsection').innerText()}`, /there is no branch zz-hedef here/)));
       },
     },
     {
@@ -883,7 +885,7 @@ function more({ host }) {
       run: async (k, check) => {
         const { w } = k;
         const { dir } = await project(k, { change: { 'src/sepet.js': WRONG2, 'src/kdv.js': WRONG_KDV, 'src/yeni.js': 'export const y = 1;\n' } });
-        k.script = (a) => reviewer([f1, finding('src/sepet.js', 7, 'major', 'Satır sayısı.', '  return urunler.reduce((t, u) => t + u.adet, 0);'), finding('src/kdv.js', 2, 'major', 'Yüzde.', KDV.split('\n')[1]), finding('src/yeni.js', 1, 'nit', 'Ad.', 'export const yeni = 1;')])(a);
+        k.script = (a) => reviewer([f1, finding('src/sepet.js', 7, 'major', 'Satır sayısı.', '  return urunler.reduce((t, u) => t + u.adet, 0);'), finding('src/kdv.js', 2, 'major', 'Yüzde.', KDV.split('\n')[1]), finding('src/yeni.js', 1, 'nit', 'Değer.', 'export const y = 2;')])(a);
         await open(k, dir);
         await review(k);
         const here = await k.hash();

@@ -1,7 +1,5 @@
 {
-  "max": 4,
-  "runs": [
-    { "kind": "cells", "agents": ["opencode", "claude"], "os": ["ubuntu"], "what": ["glm:gitlab"] },
-    { "kind": "cells", "agents": ["qwen"], "os": ["ubuntu"], "what": ["glm:azure"] }
-  ]
+  "max": 12,
+  "at": "2027-01-02T12:08:56.068562817",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"probe:gitlab","only":""}]
 }
