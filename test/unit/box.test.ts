@@ -39,6 +39,10 @@ describe('what came back into the box is sent as it was written', () => {
       [[`What is in it?\n\n${pic}`, '/clear'], [`What is in it?\n\n${pic}`, '/clear']],
       [[`What is in it?\n\n${pic}`, '/clear', `Now do Y\n\n${doc}`], [`What is in it?\n\n${pic}`, '/clear', `Now do Y\n\n${doc}`]],
       [['First', `/clear What is in it?\n\n${pic}`, 'Two'], ['First', `/clear What is in it?\n\n${pic}`, 'Two']],
+      // (a picture sent without a word)
+      [[pic, '/clear', 'Now do Y'], [pic, '/clear', 'Now do Y']],
+      [[pic, '/clear'], [pic, '/clear']],
+      [['/clear', pic, '/new', doc], ['/clear', pic, '/new', doc]],
       [[`One\n\n\n\n  two  \n\n${pic} ${doc}`, '/clear'], [`One\n\n  two\n\n${pic} ${doc}`, '/clear']],
     ]) assert.deepEqual(sent(wrote), now, JSON.stringify(wrote));
     assert.deepEqual(sent([`What is in it?\n\n${pic}`, '/clear', 'Now do Y'], (x) => `${x} ${late}`), [`What is in it?\n\n${pic}`, '/clear', `Now do Y\n\n${late}`]);
@@ -55,6 +59,16 @@ describe('what came back into the box is sent as it was written', () => {
     assert.deepEqual(sent(wrote, (x) => `${x}\n\nand so on`), ['One', wrote[1], 'Two\n\nand so on']);
     assert.deepEqual(sent(['One', '/clear', 'Two'], (x) => x.replace('/clear\n\n', '')), ['One\n\nTwo']);
     assert.deepEqual(sent(['One', '/clear', 'Two'], (x) => x.replace('\n\n/clear\n\n', ' /clear ')), ['One /clear Two']);
+    // (in the command's own line)
+    assert.deepEqual(sent(wrote, (x) => x.replace('the page', 'the login page')), ['One', '/new Build the login page\n\nIt has two fields.', 'Two']);
+    assert.deepEqual(sent(wrote, (x) => x.replace('the page', 'the login page').replace('\n\nTwo', '')), ['One', '/new Build the login page\n\nIt has two fields.']);
+    assert.deepEqual(sent(['One', '/new Build it'], (x) => x.replace('Build it', 'Build them')), ['One', '/new Build them']);
+    // taken out: a line of another message is not it, and of two that may be it neither is
+    const about = 'Fix these two:\n\n/clear the cache fails\n\n/export fails';
+    for (const command of ['/clear', '/clear it all']) assert.deepEqual(sent(['One', command, about], (x) => x.replace(`${command}\n\n`, '')), [`One\n\n${about}`], command);
+    assert.deepEqual(sent(['One', '/clear', about], (x) => x.replace('/clear\n\n', '').replace('these two', 'them')), [`One\n\n${about.replace('these two', 'them')}`]);
+    const two = sent([about, '/clear it all', 'Two'], (x) => x.replace('these two', 'them').replace('it all', 'all of it'));
+    assert.deepEqual(two, [`${about.replace('these two', 'them')}\n\n/clear all of it\n\nTwo`]);
     assert.deepEqual(sent(['/clear'], (x) => `Before.\n\n${x}\n\nAfter.`), ['Before.', '/clear', 'After.']);
   });
 });

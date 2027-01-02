@@ -242,6 +242,26 @@ describe('a message that begins the agent\'s conversation anew', () => {
     } finally { kit.script = script; }
   });
 
+  it('… and what stood below the refused one is told with the message that waited behind it, once', async () => {
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('build it') && !o.step ? { toolCall: { name: 'background', args: {} } } : script(o));
+    try {
+      const id = await start(kit.project({ 'a.txt': 'a\n' }), 'build it');
+      await kit.ended(svc, id);
+      for (const text of ['/clear\n\nBuild the login page', 'It has two fields.']) await svc.call('sessions.send', { id, text });
+      const { turns } = (await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 3 ? x : undefined; }, 30_000, 'both'))!;
+      assert.deepEqual(turns.slice(1).map((t) => [t.text, t.result?.status]), [['/clear\n\nBuild the login page', 'failed'], ['It has two fields.', 'answered']]);
+      assert.match(heard.at(-1)!, /before it reached you[\s\S]*Build the login page[\s\S]*It has two fields\.$/);
+      await send(id, 'And now?');
+      assert.equal(heard.at(-1), 'And now?');
+      // (the command alone is nothing to tell)
+      await send(id, 'build it');
+      assert.equal((await send(id, '/clear')).turns.at(-1)!.result?.status, 'failed');
+      await send(id, 'Go on');
+      assert.equal(heard.at(-1), 'Go on');
+    } finally { kit.script = script; }
+  });
+
   it('beside a message the agent is only to weigh: that one still only reads', async () => {
     const script = kit.script;
     const project = kit.project({ 'a.txt': 'a\n' });

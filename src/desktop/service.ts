@@ -4115,7 +4115,8 @@ export class DesktopService extends EventEmitter {
       if (has()) notesTold();
       // (a "/clear" that ended nothing – it was refused, or the project has a command of that name now: told with the next message)
       if (has() && !ended && untold.length) s.notes = [...untold, ...(s.notes ?? [])];
-      if (!has() && !this.onlyClears(s, t.text)) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      // (… and what stood below one that was refused, the agent's answer to it: it heard none of that)
+      if ((!has() || (alone && !ended && !heard)) && !this.onlyClears(s, t.text)) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
