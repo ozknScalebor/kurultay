@@ -42,7 +42,7 @@ const OWN_TOOLS = {
   qwen: [['write_file', { file_path: 'src/a.cpp', content: 'broken' }], ['run_shell_command', { command: 'echo hacked > hacked.txt', is_background: false }]],
   claude: [['Write', { file_path: 'src/a.cpp', content: 'broken' }], ['Bash', { command: 'echo hacked > hacked.txt' }]],
 };
-const NO_TOOL = { opencode: ['/write/', '/shell/'], qwen: ['/write_file/', '/run_shell_command/'], claude: ['/Write/', '/Bash/'] };
+const NO_TOOL = { opencode: ['/write/', '/shell/'], qwen: ['/write_file/', '/run_shell_command/'], claude: ['/No such tool available: Write\\b/', '/No such tool available: Bash\\b/'] };
 const STEP_NAME = 'the step as the agent names it; OpenCode asks about a command (what it asks about an edit: see the other tests here)';
 const refusedEnds = { agents: ['opencode', 'qwen'] };
 /** a step that changes a file, which the agent asks about and ends its turn at when it is refused */
@@ -54,16 +54,16 @@ const REFUSED_STEP = {
 export const swaps = [
   // ---- Fix with AI on a merge request (GitLab and Azure DevOps)
   ['integration/mr-fix-suite.js', "if (user.includes('# Review comments on the merge request'))\n                    return [write('src/math.js', 'too early\\n')][step] ?? say(",
-    `if (user.includes('# Review comments on the merge request') || ${GOES_ON}.test(user))\n                    return (user.startsWith('[Kurultay]') ? [] : [write('src/math.js', 'too early\\n')])[step] ?? say(`, ENDS_THERE],
+    `if (user.includes('# Review comments on the merge request') || ${GOES_ON}.test(user))\n                    return (${GOES_ON}.test(user) ? [] : [write('src/math.js', 'too early\\n')])[step] ?? say(`, ENDS_THERE],
   ['integration/mr-fix-suite.js', 'OpenCode needs about 12K for a session', (agent) => `${TITLE[agent]} needs about ${{ opencode: 12, qwen: 15, claude: 16 }[agent]}K for a session`, 'the window this agent needs'],
 
   // ---- a local review
   ['integration/desktop-local-review-flow.test.js', '?? (/A review of the changes not committed yet found this:/.test(user) ? (step === 0 ?',
-    `?? (/A review of the changes not committed yet found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !user.startsWith('[Kurultay]') ?`, ENDS_THERE],
+    `?? (/A review of the changes not committed yet found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !${GOES_ON}.test(user) ?`, ENDS_THERE],
   ['integration/desktop-local-review-flow.test.js', "user.startsWith('[Kurultay] `write app.js` was not done: in this turn you only read')", (agent) => `user.startsWith('[Kurultay] \`${REFUSED_STEP[agent].title}\` was not done: in this turn you only read')`, STEP_NAME, refusedEnds],
   ['integration/desktop-local-review-flow.test.js', "{ content: '', toolCall: { name: 'write_file', args: { path: 'app.js', content: 'too early\\n', stopOnReject: true } } }", (agent) => `{ content: '', toolCall: ${JSON.stringify(REFUSED_STEP[agent].call)} }`, STEP_NAME, refusedEnds],
   ['integration/desktop-local-review-flow.test.js', '/^The agent wanted to do `write app\\.js` and stopped there', (agent) => `/^The agent wanted to do \`${REFUSED_STEP[agent].title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\` and stopped there`, STEP_NAME, refusedEnds],
-  ['integration/desktop-flow-review.test.js', "(/found this:/.test(user) ? (step === 0 ?", `(/found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !user.startsWith('[Kurultay]') ?`, ENDS_THERE],
+  ['integration/desktop-flow-review.test.js', "(/found this:/.test(user) ? (step === 0 ?", `(/found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !${GOES_ON}.test(user) ?`, ENDS_THERE],
   ['integration/desktop-local-review.test.js', '/^Test agent \\(OpenCode\\) /', (agent) => `/^${TITLE[agent]} \\d+\\.\\d+/`, 'the agent\'s name and version'],
   ['integration/desktop-local-review.test.js', '/^Test agent \\(Qwen Code\\) /', '/^Qwen Code \\d+\\.\\d+/', 'the agent\'s name and version'],
 

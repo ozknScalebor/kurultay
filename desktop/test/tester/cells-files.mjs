@@ -121,6 +121,8 @@ export function hands(k) {
   return h;
 }
 
+/** the windows whose agent was started once */
+const started = new WeakSet();
 /** the cells of this agent and server; each starts on a clean folder, and its end says which agents did it */
 export const only = (all, { agent, host }) => all.filter((c) => (c.hosts ?? ['gitlab']).includes(host ?? 'gitlab')).filter((c) => !c.agents || c.agents.includes(agent)).map((c) => ({
   ...c,
@@ -131,7 +133,7 @@ export const only = (all, { agent, host }) => all.filter((c) => (c.hosts ?? ['gi
     for (const p of await k.call('projects.list').catch(() => [])) for (const x of p.sessions ?? []) if (/running|waiting/.test(x.status)) { await k.call('sessions.stop', { id: x.id }).catch(() => undefined); await k.ended(x.id, 20_000).catch(() => undefined); }
     if (await k.w.locator('.modal-back').count()) await k.w.keyboard.press('Escape');
     // (a home of its own: its agent is unpacked and started for the first time – on a busy machine that alone takes minutes)
-    if (c.own) await k.call('agents.check', { id: agent }).catch(() => undefined);
+    if (!started.has(k)) { started.add(k); await k.call('agents.check', { id: agent }).catch(() => undefined); }
     hands(k).reset();
     // (what the bridge tells goes to the window of this cell, not to the first one of the run)
     globalThis.__bridge = { missing: { push: (m) => k.trace.push({ missing: m }) }, log: { push: (m) => k.trace.push(m) } };

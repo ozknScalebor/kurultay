@@ -385,11 +385,26 @@ export function cells({ agent, host }) {
     await k.ended(id);
     const a = askedOf(k, /ne durumdayız/).at(-1);
     await check('the agent is told that the change was discarded, and the file', () => (/DISCARDED/.test(a.user) && /gecici\.js/.test(a.user)) || a.user.slice(0, 600));
-    await check('… and that the other work changed the folder', () => /baska\.js|another|other work/i.test(a.user.replace(/DISCARDED[^]*?\n\n/, '')) || a.user.slice(0, 900));
     await check('the message is shown without it', async () => { const t = (await turnsShown(k)).at(-1); return !/DISCARDED/.test(t) || t; });
     await k.send('Bir daha sorayım?');
     await k.ended(id);
     await check('it is told once', () => { const r = askedOf(k, /Bir daha sorayım/).at(-1); return !/DISCARDED/.test(r.user) || r.user.slice(0, 400); });
+  }, true);
+
+  cell('another session changed a file this one has read: it does not write over that from memory', ['session-agent-told-of-outside-changes'], async (k, check) => {
+    const MORE = `${k.fileOf('src/math.js')}export const cikar = (a, b) => a - b;\n`;
+    k.script = ({ user, step }) => (/üstüne/.test(user) ? [write('src/math.js', FIXED)][step] ?? say('Yazdım.') : /Önce oku/.test(user) ? [read('src/math.js')][step] ?? say('Okudum.') : /başka iş/.test(user) ? [read('src/math.js'), write('src/math.js', MORE)][step] ?? say('Çıkarma eklendi.') : undefined);
+    const id = await k.start('Önce oku: src/math.js');
+    await k.ended(id);
+    const b = await k.start('başka iş: çıkarma ekle');
+    await k.ended(b);
+    await check('the other session wrote its part', () => k.fileOf('src/math.js') === MORE || k.fileOf('src/math.js'));
+    await openSession(k, id);
+    await k.send('üstüne yaz: toplamayı düzelt');
+    await k.ended(id);
+    const a = askedOf(k, /üstüne/);
+    // (Kurultay says it with the message, or the agent's own tool refuses a file that changed since it was read)
+    await check('the agent hears that the file is another one now, and the other\'s part is still there', () => (k.fileOf('src/math.js').includes('cikar') && a.some((x) => /changed|modified|read (it )?(again|first)|has been/i.test(`${x.user.replace(/üstüne[^]*$/, '')} ${x.last ?? ''}`))) || json([k.fileOf('src/math.js'), a.map((x) => [x.user.slice(0, 300), (x.last ?? '').slice(0, 300)])]).slice(0, 900));
   }, true);
 
   cell('the models changed while a session is open: the next message goes to the new one, nothing to the one taken out', ['models-changed-open-session', 'session-model-said-in-log', 'session-model-stuck'], async (k, check) => {

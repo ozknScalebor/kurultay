@@ -1187,9 +1187,11 @@ function rest({ agent, host }) {
         let most = 0;
         let told = false;
         k.script = (a) => {
-          if (!/You review a change/.test(a.user)) return undefined;
+          // (Qwen Code has a guard of its own: it ends a turn that goes in circles, and Kurultay goes on in the same conversation)
+          if (!/You review a change/.test(a.all)) return undefined;
+          if (!/You review a change/.test(a.user)) told = true;
           most = Math.max(most, a.step);
-          if (/You have looked things up \d+ times/.test(a.all)) { told = true; return /Adet çıkarılıyor/.test(a.messages.map((m) => JSON.stringify(m.tool_calls ?? '')).join('')) ? say('Baktığım kadarıyla bir hata var.') : finding('src/sepet.js', 3, 'major', 'Adet çıkarılıyor.'); }
+          if (told || /You have looked things up \d+ times/.test(a.all)) { told = true; return /Adet çıkarılıyor/.test(a.messages.map((m) => JSON.stringify(m.tool_calls ?? '')).join('')) ? say('Baktığım kadarıyla bir hata var.') : finding('src/sepet.js', 3, 'major', 'Adet çıkarılıyor.'); }
           return a.step > 90 ? say('Hâlâ bakıyorum.') : read(['src/sepet.js', 'src/kdv.js', 'src/eski.js', 'src/ad.js', 'test.js'][a.step % 5]);
         };
         await open(k, dir);

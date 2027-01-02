@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:49:18.637464211",
-  "runs": [{"kind":"cells","agents":["claude"],"os":["ubuntu"],"part":"1/2","what":"session:gitlab","only":""}]
+  "at": "2027-01-02T12:55:48.862215442",
+  "runs": [{"kind":"cells","os":["ubuntu"],"what":["agents:gitlab","states:gitlab","files:gitlab+files:azure+shell:gitlab","settings:gitlab+skills:gitlab+skills:azure","fix:gitlab+fix:azure","git:gitlab+git:azure+git:plain","local:gitlab"]},{"kind":"cells","os":["ubuntu"],"parts":2,"what":["jira2:gitlab","jira2:azure+jira2:plain","review:gitlab+review:azure","session:gitlab"]}]
 }
