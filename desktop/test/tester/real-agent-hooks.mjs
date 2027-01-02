@@ -18,6 +18,10 @@ log.push = (...x) => (x.forEach((m) => note(m)), x.length);
 /** … and the ones whose stand-in starts a command that is asked about by nobody */
 const ASKS_NOTHING = /^Stop(:| pressed)/;
 const OWN_WINDOWS = /context window is too small for the agent/;
+/** what cannot be about an agent: [the test's name, the agents, why] */
+const NOT_FOR = [
+  [/^the agent's plan is asked with the plan on its lines/, ['opencode'], 'OpenCode has no tool that shows a plan and asks for it: its plan is an answer like any other'],
+];
 let now = '';
 /** the apps a test started, for a picture of what each shows when it fails */
 const windows = [];
@@ -46,7 +50,10 @@ globalThis.__bridge = {
         throw e;
       }
     });
-    return (name, ...rest) => testAsIs(name, ...rest.slice(0, -1), wrap(rest.at(-1)));
+    return (name, ...rest) => {
+      const not = NOT_FOR.find(([n, of]) => n.test(name) && of.includes(agent));
+      return not ? testAsIs(name, { skip: not[2] }, () => undefined) : testAsIs(name, ...rest.slice(0, -1), wrap(rest.at(-1)));
+    };
   },
   models: (list) => list.map(bridged),
   electron: (electronAsIs) => ({
@@ -114,6 +121,9 @@ const SWAPS = [
   ['ui', "if (JSON.stringify(await read()).includes('build in')) return w.waitForTimeout(200);", "if (JSON.stringify(await read()).includes('build in')) { for (let k = 0; k < 400 && (globalThis.__bridge.deaf?.length ?? 0) <= (globalThis.__bridge.deafSeen ?? 0); k++) await w.waitForTimeout(50); globalThis.__bridge.deafSeen = globalThis.__bridge.deaf?.length ?? 0; return w.waitForTimeout(200); }", 'the real agent is stopped in its command, a moment after it began'],
   // (these tests run with "Never ask": a question of the agent is one of its own tool for it, which is asked all the same)
   ['ui', "if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user', args: { question: 'May I?' } } },", "if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'May I?', header: 'May I', options: [{ label: 'Allow', description: 'yes' }, { label: 'Reject', description: 'no' }] }] } } },", 'no agent asks with a bare permission'],
+  // (a turn with no word at its end, after a step: that is said by the window; a real agent asked for the answer once more by itself, and says so)
+  ...(agent === 'claude' ? [['ui', "assert.equal(await silent('Look at a.js'), 'The agent ended without an answer.');", "assert.equal(await silent('Look at a.js'), 'Failed: no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.');", 'Claude Code asks an empty model again also after a step']] : []),
+  ...(agent === 'qwen' ? [['ui', "await w.locator('.turn').last().getByText('Kept planning; nothing changed.').waitFor({ timeout: 60_000 });", "await w.locator('.turn').last().locator('.result').waitFor({ timeout: 60_000 });", 'Qwen Code ends its turn there: it waits for what the person wants to be different']] : []),
   ...(agent === 'qwen' ? [['ui', String.raw`assert.match(await w.locator('aside.details [data-todos]').textContent(), /TODO · 1\/3/);`, '', 'Qwen Code 0.36 has no todo list']] : []),
   ...(agent !== 'claude' ? [
     ['ui', "await agentStage.locator('.fdetail .ln.cmd', { hasText: '$ node test.js' }).first().waitFor();", '', 'fault F2'],

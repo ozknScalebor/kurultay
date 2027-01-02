@@ -125,6 +125,8 @@ export function hands(k) {
 export const only = (all, { agent, host }) => all.filter((c) => (c.hosts ?? ['gitlab']).includes(host ?? 'gitlab')).filter((c) => !c.agents || c.agents.includes(agent)).map((c) => ({
   ...c,
   run: async (k, check) => {
+    // (the window of a cell before is gone – a computer out of memory ends programs: it is opened again)
+    if (!(await k.w.evaluate(() => 1).then(() => true, () => false))) { await k.app.close().catch(() => undefined); await k.open(); }
     // (a cell before this one that failed may have left a turn or a question open)
     for (const p of await k.call('projects.list').catch(() => [])) for (const x of p.sessions ?? []) if (/running|waiting/.test(x.status)) { await k.call('sessions.stop', { id: x.id }).catch(() => undefined); await k.ended(x.id, 20_000).catch(() => undefined); }
     if (await k.w.locator('.modal-back').count()) await k.w.keyboard.press('Escape');

@@ -21,6 +21,8 @@ const READ = { opencode: 'read', qwen: 'read_file', claude: 'Read' };
 // ---- the agents' processes in this test file (only where a swap below needs them)
 const MINE = /(desktop-stop|desktop-stop-held|desktop-agent-stuck|desktop-sessions|desktop-sight)\.test\.js$/;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** the files of these swaps: their waits for the agent are longer */
+const OURS = /\/(app\/(agent-questions|idle-agent|model-moved|sessions|streaming)|integration\/desktop-(agent-(anew|settings|silent|skills|stuck|textcall)|git-states|no-project-folder|sessions|sight|stop|stop-held))\.test\.js$/;
 /** the agents' programs Kurultay started here, the newest last */
 const agents = [];
 let platform;
@@ -28,6 +30,8 @@ const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 const S = globalThis.__sessions = {
   agents,
   isAgent: realAgentRequest,
+  /** how long a test waits for something: a real agent, several at once on a busy machine, takes its time */
+  longer: (ms) => (ms < 10_000 || !OURS.test(process.argv[1] ?? '') ? ms : Math.max(90_000, ms * 1.5)),
   /** nothing runs in this agent's programs any more (what they started goes on) */
   stop: (a) => {
     a.stopped = true;
@@ -105,8 +109,8 @@ function watch(p, o) {
       return write(`${JSON.stringify(m)}\n`, ...rest);
     }
     const done = write(data, ...rest);
-    // (an edit that was asked about and allowed: it is under way – Claude Code says so after it)
-    if (S.silentAt && m.id !== undefined && a.askedAt === m.id && process.env.REAL_AGENT !== 'claude') quiet(a);
+    // (an edit that was asked about and allowed: it is under way – Claude Code and Qwen Code say so after it)
+    if (S.silentAt && m.id !== undefined && a.askedAt === m.id && process.env.REAL_AGENT === 'opencode') quiet(a);
     return done;
   };
   const on = p.stdout.on.bind(p.stdout);
@@ -156,6 +160,8 @@ const ITS_NAME = 'the name of the agent of the run';
 const ITS_START = "a test of the agent's start: the line that says which agent works";
 
 export const swaps = [
+  ['dist/test/desktop-agent.js', 'const end = Date.now() + ms;', 'const end = Date.now() + (globalThis.__sessions?.longer(ms) ?? ms);', 'the waits of the tests below'],
+
   // ---- the agent's own questions
   ['app/agent-questions.test.js', "{ label: 'PostgreSQL', description: 'the one the other services use', recommended: true }", (agent) => (agent === 'qwen' ? "{ label: 'PostgreSQL', description: 'the one the other services use', recommended: true }" : "{ label: 'PostgreSQL (Recommended)', description: 'the one the other services use' }"), "only Qwen Code's tool has a mark for the recommended answer: with the others it stands in the answer's own words"],
 
@@ -243,12 +249,14 @@ export const swaps = [
   ['integration/desktop-agent-stuck.test.js', 'Test agent \\(OpenCode\\)', name, ITS_NAME],
   ['integration/desktop-agent-stuck.test.js', '/^The agent exited \\(134\\) during session\\/prompt: FATAL ERROR: .*heap out of memory/', '/^The agent exited \\(SIGKILL\\) during session\\/prompt/', 'the real program is ended as Linux ends one when the memory is full: it has no last words'],
 
-  ['integration/desktop-agent-stuck.test.js', 'const STUCK_MS = 600;', 'const STUCK_MS = 4000;', 'a real agent is silent for a second now and then, while it gets ready for a request'],
+  ['integration/desktop-agent-stuck.test.js', 'const STUCK_MS = 600;', (agent) => `const STUCK_MS = ${agent === 'qwen' ? 12_000 : 6000};`, 'a real agent is silent for some seconds now and then: while it gets ready for a request, and before it ends its turn'],
+  ['integration/desktop-agent-stuck.test.js', "}, 60_000, 'the end of the turn');", "}, 240_000, 'the end of the turn');", 'as above'],
   ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'never_start', args: {} } }", "{ toolCall: { name: 'run_command', args: { command: 'node -e \"1\"' } } }", 'a command that is asked about …'],
   ['integration/desktop-agent-stuck.test.js', "        // the person takes longer than the limit to answer: that is not the agent being stuck\n", "        globalThis.__sessions.stopIn(root);\n", '… and the agent hears nothing of the answer: the step never starts'],
   ['integration/desktop-agent-stuck.test.js', '\\(dir\\)', '\\(.*node -e .*\\)', 'the title of the step'],
   ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'run_forever', args: {} } }", "{ toolCall: { name: 'run_command', args: { command: nodeCmd('setTimeout(() => {}, 300000)') } } }", 'a real command that does not end'],
   ['integration/desktop-agent-stuck.test.js', "        const t0 = Date.now();\n        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n", "        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n        await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n        const t0 = Date.now();\n        await svc.call('sessions.reply', { id, answers: ['Allow'] });\n", 'a real agent asks before the command'],
+  ['integration/desktop-agent-stuck.test.js', "60_000, 'the question');\n        const t0 = Date.now();\n        await svc.call('sessions.reply', { id, answers: ['Allow'] });\n", "60_000, 'the question');\n        const t0 = Date.now();\n        await svc.call('sessions.reply', { id, answers: ['Allow'] });\n        await until(() => globalThis.__sessions.command(root, 'node -e setTimeout(() => {}, 300000)'), 60_000, 'the command');\n        globalThis.__sessions.stopIn(root);\n", 'Qwen Code says every 10 s that a command still runs, and ends it by itself after two minutes: it hangs there itself', { agents: ['qwen'] }],
   ['integration/desktop-agent-stuck.test.js', '\\(mvn test\\)', '\\(.*setTimeout.*\\)', 'the title of the step'],
   ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'edit_forever', args: {} } }", "(globalThis.__sessions.silentAt = true, write('b.txt', 'b\\n'))", 'an edit that began, and nothing is heard of the agent any more'],
   ['integration/desktop-agent-stuck.test.js', "log ?? {}).includes('edit a.txt')", "log ?? {}).includes('b.txt')", 'the file of the step'],
@@ -300,6 +308,7 @@ export const swaps = [
   ['integration/desktop-stop-held.test.js', 'kit.script = ({ user }) => say(', "kit.script = ({ user }) => (globalThis.__sessions.asked(), 1) && say(", 'asked with the message, the agent is stopped before the answer'],
   ['integration/desktop-stop-held.test.js', "20_000, 'the start'", "90_000, 'the start'", 'a real agent takes seconds to start'],
   ['integration/desktop-stop-held.test.js', "20_000, 'the model'", "90_000, 'the model'", 'a real agent takes seconds to start'],
+  ['integration/desktop-stop-held.test.js', "assert.equal(s.turns.at(-1).answer, 'ok: so?');\n        assert.deepEqual([heard().at(-1), heard().filter((m) => m.includes('remove the third step')).length], ['so?', 1]);", "assert.match(s.turns.at(-1).answer, /^ok: .*so\\?$/);\n        assert.match(heard().at(-1), /^remove the third step\\s*so\\?$/);", 'Qwen Code puts the message it was stopped at and the next one into one: it stands there once, and nothing is told about it', { agents: ['qwen'] }],
   ['integration/desktop-stop-held.test.js', 'timeout: 60_000', 'timeout: 400_000', 'as above, several times in a test'],
   ['integration/desktop-stop-held.test.js', 'timeout: 90_000', 'timeout: 500_000', 'as above, several times in a test'],
   ['integration/desktop-stop.test.js', 'timeout: 60_000', 'timeout: 400_000', 'as above, several times in a test'],

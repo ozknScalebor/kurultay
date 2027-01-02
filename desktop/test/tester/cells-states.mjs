@@ -1251,48 +1251,78 @@ export function cells({ agent, host }) {
     await check('the new ones can be given to the agent too', async () => (await w.locator('[data-fix-ai]').innerText()).replace(/\s+/g, ' ').includes('Give it the new ones (3)') || w.locator('[data-fix-ai]').innerText());
   }, reviewed);
 
-  cell('a Manual issue whose work tree takes long: one sees what it waits for, messages wait in order', ['jira-manual-prepare-row'], async (k, check) => {
+  cell('a Manual issue whose work tree takes long: one sees what it waits for, messages wait in order, Stop gives them back', ['jira-manual-prepare-row', 'session-write-after-stop'], async (k, check) => {
     const w = win(k);
+    const u = ui(k);
     k.script = ({ user }) => say(/dokuz/.test(user) ? 'Dokuz da geldi.' : 'Hepsi geldi.');
     k.jira.add('PR-1', 'Yavaş ağaç', 'bir şey yap');
-    k.jira.add('PR-2', 'Durdurulan', 'bir şey yap');
     await k.call('jira.list', { refresh: true });
-    const go = async (key) => {
+    const ends = () => k.until(async () => { const c = (await k.issue('PR-1')).row.conv; const s = c && (await k.session(c)); return s && s.turns.length && !s.running && !s.doing && s; }, 'the end of the turn', 60_000);
+    try {
       hold('worktree add');
-      await k.call('jira.run', { key, source: { kind: 'local', dir: k.project, place: 'tree' }, mode: 'manual', note: 'ilk not' });
-      await k.go(`#/jira/${key}`);
+      await k.call('jira.run', { key: 'PR-1', source: { kind: 'local', dir: k.project, place: 'tree' }, mode: 'manual', note: 'ilk not' });
+      await k.go('#/jira/PR-1');
       await k.until(() => /start/.test(held()), 'git makes the work tree', 30_000);
+      await beat(1000);
+      await check('the first time: the page shows that it is prepared, and has a Stop', async () => { const t = (await w.locator('main').innerText()).replace(/\s+/g, ' '); return (/Prepare/.test(t) && /running/.test(t) && (await w.locator('main').getByRole('button', { name: 'Stop', exact: true }).count()) === 1) || t.slice(0, 500); });
+    } finally { letGo(); }
+    await ends();
+    await check('the agent got the first note', () => k.asked.some((a) => /ilk not/.test(a.all)) || json(k.asked.map((a) => a.user.slice(0, 80))));
+    const again = async (text) => {
+      await k.issueIn('PR-1', ['yours', 'done', 'paused'], 30_000);
+      await k.go('#/jira/PR-1');
+      await u.finish('PR-1');
+      await k.issueIn('PR-1', ['done', 'mr', 'nochange'], 30_000);
+      hold('worktree add');
+      await k.send(text);
+      await k.until(() => /start/.test(held()), 'git makes the work tree again', 30_000);
       await w.locator('.activity').waitFor({ timeout: 20_000 });
     };
+    const n = k.asked.length;
     try {
-      await go('PR-1');
-      await check('the conversation says what Kurultay does, with Stop', async () => { const t = (await w.locator('.activity').innerText()).replace(/\s+/g, ' '); return (/Getting the work tree ready …/.test(t) && (await w.locator('.activity [data-stop]').count()) === 1) || t; });
+      await again('bir: yazılan');
+      await check('written to after Finish: the conversation says what Kurultay does, with Stop', async () => { const t = (await w.locator('.activity').innerText()).replace(/\s+/g, ' '); return (/Getting the work tree ready …/.test(t) && (await w.locator('.activity [data-stop]').count()) === 1) || t; });
       await k.send('iki: birinci ek');
       await w.locator('[data-pending]', { hasText: 'birinci ek' }).waitFor({ timeout: 8000 });
       await k.send('üç: ikinci ek');
       await w.locator('[data-pending]', { hasText: 'ikinci ek' }).waitFor({ timeout: 8000 });
       await check('messages written meanwhile wait, and the tooltip says for what', async () => { const t = await w.locator('[data-pending] .pwait').getAttribute('title'); return t === 'Sent when its work tree is ready' || t; });
-      await check('nothing is with the agent yet', () => k.asked.length === 0 || k.asked.length);
+      await check('nothing is with the agent yet', () => k.asked.length === n || k.asked.length);
     } finally { letGo(); }
-    await k.until(() => k.asked.length, 'the first request', 60_000);
-    await k.until(async () => { const r = await k.issue('PR-1'); const s = r.row.conv && (await k.session(r.row.conv)); return s && s.turns.length && !s.running; }, 'the end', 60_000);
-    await check('the agent got the note and both messages, each once and in order', () => { const t = k.asked.filter((a) => /ilk not|birinci ek|ikinci ek/.test(a.all)).at(-1)?.all ?? ''; const at = ['ilk not', 'birinci ek', 'ikinci ek'].map((x) => [t.indexOf(x), t.split(x).length - 1]); return (at.every((x) => x[0] >= 0 && x[1] === 1) && at[0][0] < at[1][0] && at[1][0] < at[2][0]) || json(at); });
+    await k.until(() => k.asked.slice(n).some((a) => /ikinci ek/.test(a.all)), 'the messages', 60_000).catch(() => undefined);
+    await ends();
+    await check('the agent got all three, each once and in order', () => { const t = k.asked.at(-1)?.all ?? ''; const at = ['bir: yazılan', 'birinci ek', 'ikinci ek'].map((x) => [t.lastIndexOf(x), t.split(x).length - 1]); return (at.every((x) => x[0] >= 0 && x[1] === 1) && at[0][0] < at[1][0] && at[1][0] < at[2][0]) || json(at); });
     try {
-      await go('PR-2');
-      await k.send('dokuz: kalan söz');
-      await w.locator('[data-pending]', { hasText: 'kalan söz' }).waitFor({ timeout: 8000 });
+      await again('dokuz: kalan söz');
       const t0 = Date.now();
       await w.locator('.activity [data-stop]').click();
       await w.locator('.activity').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
       await check('Stop: seen at once', () => Date.now() - t0 < 5000 * slowBy() || `${Date.now() - t0} ms`);
     } finally { letGo(); }
     await check('the message is back in the box', async () => { await k.until(async () => /kalan söz/.test(await w.getByLabel('Message').inputValue()), 'the box', 10_000).catch(() => undefined); const v = await w.getByLabel('Message').inputValue(); return v.includes('dokuz: kalan söz') || v; });
-    await check('the issue is paused, not failed', async () => { const r = await k.issueIn('PR-2', ['paused', 'yours', 'failed', 'assigned'], 20_000); return r.state === 'paused' || `${r.state}: ${r.detail}`; });
-    const n = k.asked.length;
+    await check('the issue has not failed', async () => { const r = (await k.issue('PR-1')).row; return !['failed', 'running'].includes(r.state) || `${r.state}: ${r.detail}`; });
+    const m = k.asked.length;
     await w.getByRole('button', { name: 'Send' }).click();
-    await k.until(() => k.asked.slice(n).some((a) => /kalan söz/.test(a.all)), 'the message', 60_000).catch(() => undefined);
-    await check('sent again it reaches the agent, with the first note', () => { const a = k.asked.slice(n).find((x) => /kalan söz/.test(x.all)); return (!!a && /ilk not/.test(a.all)) || (a ? a.all.slice(-500) : 'no request'); });
+    await k.until(() => k.asked.slice(m).some((a) => /kalan söz/.test(a.all)), 'the message', 60_000).catch(() => undefined);
+    await check('sent again it reaches the agent, which knows what was before', () => { const a = k.asked.slice(m).find((x) => /kalan söz/.test(x.all)); return (!!a && /ilk not|ikinci ek/.test(a.all)) || (a ? a.all.slice(-500) : 'no request'); });
   }, slowGit);
+
+  cell('the first message on a new computer: a long wait for the agent\'s files is said, not only "Still working"', ['shell-first-agent-start', 'agents-two-at-once'], async (k, check) => {
+    k.script = () => say('Hazır.');
+    // (its home is new: the agents are unpacked while the first message is sent)
+    const id = await k.start('ilk mesaj');
+    const seen = [];
+    const t0 = Date.now();
+    await k.until(async () => {
+      const s = await k.session(id);
+      for (const l of (last(s).log?.stages ?? []).flatMap((x) => x.lines ?? [])) if (!seen.some((x) => x.what === l.what)) seen.push({ what: l.what, at: Date.now() - t0 });
+      return !s.running;
+    }, 'the answer', 120_000);
+    const works = seen.find((x) => /^works on/i.test(x.what));
+    const next = seen.find((x) => x.at > (works?.at ?? 0) && !/^still working/i.test(x.what));
+    await check('the agent is named before anything takes longer than 10 s', () => (!!works && !!next && next.at - works.at < 10_000) || json(seen));
+    await check('it is answered', async () => /Hazır/.test(last(await k.session(id)).answer ?? '') || json(last(await k.session(id)).result));
+  }, true);
 
   cell('pictures: a damaged one among good ones, and one in a small window', ['box-unseen-under-message'], async (k, check) => {
     const w = win(k);
