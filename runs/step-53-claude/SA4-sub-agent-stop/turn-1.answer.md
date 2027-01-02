@@ -1,0 +1,1 @@
+Alt ajanı başlatıyorum; komutu alt ajan kabuğunda harfi harfine çalıştırıp bitmesini bekleyecek.

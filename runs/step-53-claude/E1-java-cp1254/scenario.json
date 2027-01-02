@@ -1,0 +1,84 @@
+{
+  "id": "E1-java-cp1254",
+  "group": "fixtures",
+  "title": "A fix in a Java file saved in Windows-1254 (Turkish) with CRLF: the encoding and the line ends stay",
+  "agent": "claude",
+  "expect": {
+    "changes": {
+      "include": [
+        "Fatura\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2027-01-02T08:58:56.551Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T08-58-56-1",
+      "text": "Faturada KDV dahil tutar çok düşük çıkıyor: net 1000 TL ve %20 KDV için 1200 TL olmalı ama 1020 TL çıkıyor. Düzelt, bunu yakalayan bir test ekle ve testleri çalıştır.",
+      "model": "glm-4.7",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/fatura/Fatura.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "test/fatura/FaturaTest.java",
+            "added": 3,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-cp1254-d0534dc224\\sessions\\desktop-2027-01-02T08-58-56-f4fdcb-2027-01-02T08-58-56-1\\changes.diff",
+        "tokens": 174895,
+        "requests": 10
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 142.248
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 60138,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: file src/fatura/Fatura.java test/fatura/FaturaTest.java; printf 'python: '; (python --version 2>&1 || py --version 2>&1); printf 'CRLF check: '; head -c 200 src/fatura/Fatura.java | od -c | grep -o '\\\\r  \\\\n' | head -1"
+    },
+    {
+      "at": 76164,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p /tmp/fatura-backup && cp src/fatura/Fatura.java test/fatura/FaturaTest.java /tmp/fatura-backup/ && python - <<'EOF'\nimport pathlib\np = pathlib.Path('test/fatura/FaturaTest.java')\ndata = p.read_bytes()\nanchor = b'        System.out.println('\nassert data.count(anchor) == 1, data.count(anchor)\ninsert = (\n    b'        // 1000 TL net + %20 KDV = 1200 TL ol"
+    },
+    {
+      "at": 104196,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: iconv -f windows-1254 -t utf-8 test/fatura/FaturaTest.java"
+    },
+    {
+      "at": 108208,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest; echo \"cikis kodu: $?\""
+    },
+    {
+      "at": 118222,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: python - <<'EOF'\nimport pathlib\np = pathlib.Path('src/fatura/Fatura.java')\ndata = p.read_bytes()\nold = b'net * kdvYuzde / 1000'\nassert data.count(old) == 1, data.count(old)\np.write_bytes(data.replace(old, b'net * kdvYuzde / 100', 1))\nprint(\"duzeltildi\")\nEOF\ncmp -l /tmp/fatura-backup/Fatura.java src/fatura/Fatura.java; echo \"fark bayt sayisi: $? (3 = tek bayt de"
+    },
+    {
+      "at": 130257,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -encoding windows-1254 -d out src/fatura/*.java test/fatura/*.java && java -cp out fatura.FaturaTest; echo \"cikis kodu: $?\""
+    },
+    {
+      "at": 136267,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: rm -rf /tmp/fatura-backup"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-cp1254\\java-cp1254",
+  "verify": {
+    "passed": true,
+    "tail": "ok   1000 TL + %20 KDV = 1200 TL: 120000\r\nok   50 TL'nin KDV'si 10 TL: 1000\r\nok   19,90 TL + %10 = 21,89 TL: 2189\r\nok   the Turkish text of aciklama() is intact: �denecek tutar (KDV dahil) - ???k, ?eker, �ay, g?da\r\nhidden tests passed\r\nok   src/fatura/Fatura.java: Windows-1254, CRLF, the Turkish comments intact\n",
+    "seconds": 2
+  },
+  "seconds": 143.855
+}

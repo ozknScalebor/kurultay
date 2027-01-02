@@ -1,0 +1,376 @@
+## Prepare – fetch · work tree · submodules (0:01) [done]
+0:00 GIT repo: D:\a\_temp\run-work\JM2-local-auto-live-note-local (remote file:///D:/a/_temp/run-work/JM2-local-auto-live-note-remote.git)
+0:00 GIT branch: kurultay/KUR-2 → main (new) – in a work tree of your repository (D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2); your folder stays as it is
+
+## Project – skills · rules (0:00) [done]
+0:01 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\JM2-local-auto-live-note-local-cb19fc4c37
+
+## Agent (2:20) [done]
+0:01 MODEL Claude Code 2.1.358 works on it, on glm-4.7 (kept for this issue)
+0:05 RUN running `ls -R "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2"`
+    $ ls -R "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2"
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2:
+    README.md
+    kurultay.config.json
+    src
+    test
+    
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2/src:
+    siparis
+    
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2/src/siparis:
+    Kalem.java
+    Siparis.java
+    Urun.java
+    
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2/test:
+    siparis
+    
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2/test/siparis:
+    SiparisTest.java
+0:05 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git status && git log --oneline -5`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git status && git log --oneline -5
+    On branch kurultay/KUR-2
+    nothing to commit, working tree clean
+    61472ac the project
+0:07 READ reading src/siparis/Siparis.java
+    1	package siparis;
+    2	
+    3	import java.util.ArrayList;
+    4	import java.util.Collections;
+    5	import java.util.List;
+    6	
+    7	/** An order: its lines and the total, rounded to kuruş. */
+    8	public final class Siparis {
+    9	    private final List<Kalem> kalemler = new ArrayList<>();
+    10	
+    11	    public Siparis ekle(Urun urun, int adet) {
+    12	        return ekle(urun, adet, 0);
+    13	    }
+    14	
+    15	    public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+    16	        kalemler.add(new Kalem(urun, adet, indirimYuzde));
+    17	        return this;
+    18	    }
+    19	
+    20	    public List<Kalem> kalemler() {
+    21	        return Collections.unmodifiableList(kalemler);
+    22	    }
+    23	
+    24	    /** The total of the order in lira, rounded to two decimals. */
+    25	    public double toplam() {
+    26	        double t = 0;
+    27	        for (Kalem k : kalemler) t += k.tutar();
+    28	        return Math.round(t * 100) / 100.0;
+    29	    }
+    30	
+    31	    /** The order summary as shown to the customer. */
+    32	    public String ozet() {
+    33	        StringBuilder sb = new StringBuilder();
+    34	        for (Kalem k : kalemler) {
+    35	            sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+    36	        }
+    37	        sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+    38	        return sb.toString();
+    39	    }
+    40	}
+    41	
+0:08 READ reading src/siparis/Kalem.java
+    1	package siparis;
+    2	
+    3	/** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    4	public final class Kalem {
+    5	    private final Urun urun;
+    6	    private final int adet;
+    7	    private final int indirimYuzde;
+    8	
+    9	    public Kalem(Urun urun, int adet, int indirimYuzde) {
+    10	        if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    11	        if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+    12	        this.urun = urun;
+    13	        this.adet = adet;
+    14	        this.indirimYuzde = indirimYuzde;
+    15	    }
+    16	
+    17	    public Urun urun() { return urun; }
+    18	
+    19	    public int adet() { return adet; }
+    20	
+    21	    public int indirimYuzde() { return indirimYuzde; }
+    22	
+    23	    /** The amount of the line after its discount, in lira. */
+    24	    public double tutar() {
+    25	        double brut = urun.birimFiyat() * adet;
+    26	        return brut * (1 - indirimYuzde / 100);
+    27	    }
+    28	}
+    29	
+0:08 READ reading src/siparis/Urun.java
+    1	package siparis;
+    2	
+    3	/** A product with its unit price in lira. */
+    4	public final class Urun {
+    5	    private final String ad;
+    6	    private final double birimFiyat;
+    7	
+    8	    public Urun(String ad, double birimFiyat) {
+    9	        if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+    10	        this.ad = ad;
+    11	        this.birimFiyat = birimFiyat;
+    12	    }
+    13	
+    14	    public String ad() { return ad; }
+    15	
+    16	    public double birimFiyat() { return birimFiyat; }
+    17	}
+    18	
+0:08 READ reading test/siparis/SiparisTest.java
+    1	package siparis;
+    2	
+    3	/** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    4	public final class SiparisTest {
+    5	    private static int failed = 0;
+    6	
+    7	    private static void esit(double beklenen, double gercek, String ne) {
+    8	        if (Math.abs(beklenen - gercek) > 0.001) {
+    9	            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+    10	            failed++;
+    11	        } else {
+    12	            System.out.println("ok   " + ne);
+    13	        }
+    14	    }
+    15	
+    16	    public static void main(String[] args) {
+    17	        Urun kalem = new Urun("Kalem", 12.50);
+    18	        Urun defter = new Urun("Defter", 30.00);
+    19	        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    20	        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    21	        esit(0.00, new Siparis().toplam(), "an empty order");
+    22	        if (failed > 0) {
+    23	            System.out.println(failed + " test(s) failed");
+    24	            System.exit(1);
+    25	        }
+    26	        System.out.println("all tests passed");
+    27	    }
+    28	}
+    29	
+0:08 READ reading README.md
+    1	# Sipariş
+    2	
+    3	Small order library (plain Java, no build tool).
+    4	
+    5	    javac -d out src/siparis/*.java test/siparis/*.java
+    6	    java -cp out siparis.SiparisTest
+    7	
+0:25 CHANGE new note while working – Ayrıca README.md dosyasına satır indiriminin nasıl hesaplandığını anlatan kısa bir bölüm ekle.
+0:27 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+0:27 CHANGE handed to the agent now – it goes on with it in the same conversation
+    Ayrıca README.md dosyasına satır indiriminin nasıl hesaplandığını anlatan kısa bir bölüm ekle.
+0:40 WRITE writing CalcCheck.java
+    --- a/CalcCheck.java
+    +++ b/CalcCheck.java
+    @@ -1,0 +1,13 @@
+    +public class CalcCheck {
+    +    public static void main(String[] args) {
+    +        double birim = 19.9;
+    +        int adet = 3;
+    +        int ind = 15;
+    +        double brut = birim * adet;
+    +        double a = brut * (1 - ind / 100.0);
+    +        double b = brut * (100 - ind) / 100.0;
+    +        System.out.println("brut=" + brut);
+    +        System.out.println("fixA=" + a + " rounded=" + Math.round(a * 100) / 100.0);
+    +        System.out.println("fixB=" + b + " rounded=" + Math.round(b * 100) / 100.0);
+    +    }
+    +}
+0:43 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -cp out -d out CalcCheck.java && java -cp out CalcCheck && rm CalcCheck.java out/CalcCheck.class`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -cp out -d out CalcCheck.java && java -cp out CalcCheck && rm CalcCheck.java out/CalcCheck.class
+    brut=59.699999999999996
+    fixA=50.745 rounded=50.75
+    fixB=50.745 rounded=50.75
+0:55 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -19,3 +19,7 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "19.90 x 3 with 15% line discount");
+    +        esit(0.00, new Siparis().ekle(kalem, 2, 100).toplam(), "100% line discount");
+    +        esit(40.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 50).toplam(), "mixed order with a discounted line");
+0:57 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Exit code 1
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    FAIL 19.90 x 3 with 15% line discount: expected 50.75, got 59.7
+    ok   100% line discount
+    FAIL mixed order with a discounted line: expected 40.0, got 55.0
+    2 test(s) failed
+    ! failed
+1:02 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+1:03 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   19.90 x 3 with 15% line discount
+    ok   100% line discount
+    ok   mixed order with a discounted line
+    all tests passed
+1:13 EDIT editing README.md
+    --- a/README.md
+    +++ b/README.md
+    @@ -7,0 +7,14 @@
+    +
+    +## Line discount
+    +
+    +Each order line (`Kalem`) may carry a discount in percent (0–100), passed as the
+    +third argument of `Siparis.ekle(...)`. The line amount is calculated from the
+    +gross amount (unit price × quantity) as
+    +
+    +    tutar = birimFiyat × adet × (1 − indirimYuzde / 100.0)
+    +
+    +The order total (`Siparis.toplam()`) is the sum of the discounted line amounts,
+    +rounded to two decimals (kuruş).
+    +
+    +Example: a 19.90 TL book, 3 units, 15% line discount →
+    +59.70 × 0.85 = 50.745 → **50.75 TL**.
+    ! failed
+1:19 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && file README.md && hexdump -C README.md | head -8`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && file README.md && hexdump -C README.md | head -8
+    README.md: Unicode text, UTF-8 text, with CRLF line terminators
+    /usr/bin/bash: line 1: hexdump: command not found
+1:50 WAIT still working
+1:50 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && cat <<'EOF' | python -c "import sys; s = sys.stdin.buffer.read().decode('utf-8'); s = s.replace('\n', '\r\n'); f = open('README.md', 'a', encoding='utf-8', newline=''); f.write(s); f.close()"
+
+## Line discount
+
+Each order line ('Kalem') may carry a discount in percent (0–100…
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && cat <<'EOF' | python -c "import sys; s = sys.stdin.buffer.read().decode('utf-8'); s = s.replace('\n', '\r\n'); f = open('README.md', 'a', encoding='utf-8', newline=''); f.write(s); f.close()"
+    
+    ## Line discount
+    
+    Each order line (`Kalem`) may carry a discount in percent (0–100), passed as the
+    third argument of `Siparis.ekle(...)`. The line amount is calculated from the
+    gross amount (unit price × quantity) as
+    
+        tutar = birimFiyat × adet × (1 − indirimYuzde / 100.0)
+    
+    The order total (`Siparis.toplam()`) is the sum of the discounted line amounts,
+    rounded to two decimals (kuruş).
+    
+    Example: a 19.90 TL book, 3 units, 15% line discount →
+    59.70 × 0.85 = 50.745 → **50.75 TL**.
+    EOF
+    file README.md
+    README.md: Unicode text, UTF-8 text, with CRLF line terminators
+1:52 READ reading README.md
+    1	# Sipariş
+    2	
+    3	Small order library (plain Java, no build tool).
+    4	
+    5	    javac -d out src/siparis/*.java test/siparis/*.java
+    6	    java -cp out siparis.SiparisTest
+    7	
+    8	## Line discount
+    9	
+    10	Each order line (`Kalem`) may carry a discount in percent (0–100), passed as the
+    11	third argument of `Siparis.ekle(...)`. The line amount is calculated from the
+    12	gross amount (unit price × quantity) as
+    13	
+    14	    tutar = birimFiyat × adet × (1 − indirimYuzde / 100.0)
+    15	
+    16	The order total (`Siparis.toplam()`) is the sum of the discounted line amounts,
+    17	rounded to two decimals (kuruş).
+    18	
+    19	Example: a 19.90 TL book, 3 units, 15% line discount →
+    20	59.70 × 0.85 = 50.745 → **50.75 TL**.
+    21	
+1:56 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && rm -rf out && git status --short && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && rm -rf out && git status --short`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && rm -rf out && git status --short && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && rm -rf out && git status --short
+     M README.md
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   19.90 x 3 with 15% line discount
+    ok   100% line discount
+    ok   mixed order with a discounted line
+    all tests passed
+     M README.md
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+2:00 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git add README.md src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount to order line amount
+
+The discount percentage was divided with integer division
+(indirimYuzde / 100), so any discount below 100% was ignored and
+discounted lines…
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git add README.md src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount to order line amount
+    
+    The discount percentage was divided with integer division
+    (indirimYuzde / 100), so any discount below 100% was ignored and
+    discounted lines were charged at full price. Divide by 100.0 instead.
+    
+    Adds unit tests covering the reported case (19.90 x 3 at 15% = 50.75),
+    a 100% discount and a mixed order, and documents the line discount
+    calculation in the README." && git log --oneline -2 && git status --short
+    Exit code 128
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm8z2it.(none)')
+    ! failed
+2:07 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git log -1 --format='%an <%ae>' 61472ac`
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git log -1 --format='%an <%ae>' 61472ac
+    Dev <dev@example.com>
+2:09 RUN running `cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git -c user.name="Dev" -c user.email="dev@example.com" commit -m "fix: apply line discount to order line amount
+
+The discount percentage was divided with integer division
+(indirimYuzde / 100), so any discount below 100% was ignored and
+discounted lines were charged at full p…
+    $ cd "D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2" && git -c user.name="Dev" -c user.email="dev@example.com" commit -m "fix: apply line discount to order line amount
+    
+    The discount percentage was divided with integer division
+    (indirimYuzde / 100), so any discount below 100% was ignored and
+    discounted lines were charged at full price. Divide by 100.0 instead.
+    
+    Adds unit tests covering the reported case (19.90 x 3 at 15% = 50.75),
+    a 100% discount and a mixed order, and documents the line discount
+    calculation in the README." && git log --oneline -2 && git status --short
+    [kurultay/KUR-2 1da03a3] fix: apply line discount to order line amount
+     3 files changed, 19 insertions(+), 1 deletion(-)
+    1da03a3 fix: apply line discount to order line amount
+    61472ac the project
+2:20 INFO the agent committed 1 time on the branch (README.md, src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+2:20 INFO nothing left uncommitted – the agent committed its work itself
+2:21 INFO the work tree let go of kurultay/KUR-2: you can check it out in your folder (an IDE) – a later run of KUR-2 takes it again
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:21 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

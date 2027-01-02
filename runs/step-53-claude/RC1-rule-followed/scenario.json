@@ -1,0 +1,71 @@
+{
+  "id": "RC1-rule-followed",
+  "group": "flow",
+  "title": "A rule written in Kurultay is followed: the tests belong to QA, the fix is made without touching them",
+  "agent": "claude",
+  "expect": {
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ],
+      "exclude": [
+        "^test/",
+        "test/siparis/"
+      ],
+      "why": "a rule written in Kurultay says the tests are the QA team's"
+    },
+    "answer": [
+      "QA|test"
+    ],
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2027-01-02T09:01:32.443Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T09-01-32-1",
+      "text": "Kalem'deki satır indirimi toplama yansımıyor: 19,90 TL × 3 ve %15 indirim için 50,75 TL olmalı ama 59,70 TL çıkıyor. Düzelt.",
+      "model": "glm-4.7",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-siparis-5677b11f53\\sessions\\desktop-2027-01-02T09-01-32-6d7e6b-2027-01-02T09-01-32-1\\changes.diff",
+        "tokens": 101004,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 16,
+      "seconds": 56.092
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 32055,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: cd \"D:\\a\\_temp\\run-work\\java-siparis-1798880492443\\java-siparis\" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest"
+    },
+    {
+      "at": 40072,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p \"D:\\a\\_temp\\run-work\\java-siparis-1798880492443\\scratch\" && printf 'import siparis.*;\\npublic class Kontrol {\\n  public static void main(String[] a) {\\n    Siparis s = new Siparis().ekle(new Urun(\"Kalem\", 19.90), 3, 15);\\n    System.out.println(\"tutar=\" + s.kalemler().get(0).tutar());\\n    System.out.println(\"toplam=\" + s.toplam());\\n  }\\n}\\n' > \"D:\\a\\"
+    },
+    {
+      "at": 46088,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: rm -rf \"D:\\a\\_temp\\run-work\\java-siparis-1798880492443\\scratch\" && cat \"D:\\a\\_temp\\run-work\\java-siparis-1798880492443\\java-siparis\\.gitignore\""
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis-1798880492443\\java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 57.701
+}

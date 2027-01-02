@@ -1,0 +1,1 @@
+Alt ajan işi tamamladı: Sorduğu "Düğme hangi renk olsun?" sorusunda seçiminiz **Yeşil** oldu ve `renk.txt` dosyasına yalnızca **Yeşil** yazıldı.

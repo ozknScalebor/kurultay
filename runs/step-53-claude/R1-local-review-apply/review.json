@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "Claude Code 2.1.358",
+  "summary": "Değişiklik, `src/humanize/bounds.py` altında değerleri `[low, high]` aralığına kelepçileyen (clamp) yeni bir `limit` yardımcı fonksiyonu ekliyor. Şu an projede çağıranı yok, ancak fonksiyon kendi içinde hatalı: `value > high` durumunda `high` yerine `low` döndürüyor (limit(10, 0, 5) → 0), bunu blocker olarak kaydettim. Kullanım yeri olmadığı için çağıran taraf etkisini ve test kapsamını göremedim; henüz test de yok.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "value > high durumunda low yerine high döndürülmeli; böylece limit(10, 0, 5) 5 yerine 0 döner ve fonksiyonun kontratı bozulur (muhtemelen satır 4'ten kopyalanmış). Satır 6'da `return high` yazılmalı.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

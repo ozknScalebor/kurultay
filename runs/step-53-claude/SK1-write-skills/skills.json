@@ -1,0 +1,12 @@
+{
+  "added": {
+    "derleme-ve-test": [
+      "SKILL.md",
+      "scripts/derleme-test.sh"
+    ],
+    "kodlama-kurallari": [
+      "SKILL.md"
+    ]
+  },
+  "inProject": []
+}

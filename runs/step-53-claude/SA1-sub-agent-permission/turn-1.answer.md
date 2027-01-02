@@ -1,0 +1,1 @@
+Alt ajan komutu birebir çalıştırdı: `alt-ajan.txt` dosyası proje klasöründe oluşturuldu, içeriği `alt-ajan-calisti` olarak doğrulandı ve dosya istendiği gibi silinmeden yerinde bırakıldı.

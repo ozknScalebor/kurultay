@@ -1,0 +1,10 @@
+{"ts":1798881648432,"type":"llm.request","source":"glm-4.7@zai","data":{"purpose":"agent.session","prompt":11094,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a","asked":"auto","talk":"337179fb-bb27-4440-a1b4-0c51cb6cde3d"}}
+{"ts":1798881654666,"type":"llm.response","source":"glm-4.7@zai","data":{"purpose":"agent.session","ms":6234,"in":9545,"out":493,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a"}}
+{"ts":1798881654693,"type":"llm.request","source":"glm-4.7@zai","data":{"purpose":"agent.session","prompt":6697,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a","asked":"auto","talk":"aa91139b28c31656c"}}
+{"ts":1798881657235,"type":"llm.response","source":"glm-4.7@zai","data":{"purpose":"agent.session","ms":2542,"in":5937,"out":190,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a"}}
+{"ts":1798881657670,"type":"llm.request","source":"glm-4.7@zai","data":{"purpose":"agent.session","prompt":7324,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a","asked":"auto","talk":"aa91139b28c31656c"}}
+{"ts":1798881659510,"type":"llm.response","source":"glm-4.7@zai","data":{"purpose":"agent.session","ms":1840,"in":6432,"out":83,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a"}}
+{"ts":1798881659568,"type":"llm.request","source":"glm-4.7@zai","data":{"purpose":"agent.session","prompt":7502,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a","asked":"auto","talk":"aa91139b28c31656c"}}
+{"ts":1798881661993,"type":"llm.response","source":"glm-4.7@zai","data":{"purpose":"agent.session","ms":2425,"in":6562,"out":140,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a"}}
+{"ts":1798881662026,"type":"llm.request","source":"glm-4.7@zai","data":{"purpose":"agent.session","prompt":11951,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a","asked":"auto","talk":"337179fb-bb27-4440-a1b4-0c51cb6cde3d"}}
+{"ts":1798881664171,"type":"llm.response","source":"glm-4.7@zai","data":{"purpose":"agent.session","ms":2145,"in":10354,"out":112,"window":202752,"via":"gateway","label":"2027-01-02T09-20-47-2c000a"}}
