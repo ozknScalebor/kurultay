@@ -1,5 +1,5 @@
 {
-  "max": 14,
+  "max": 15,
   "runs": [
     { "kind": "cells", "os": ["windows"], "what": [
       "agents:gitlab", "states:gitlab", "files:gitlab+files:azure+shell:gitlab", "settings:gitlab+skills:gitlab+skills:azure",

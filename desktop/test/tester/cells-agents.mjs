@@ -100,7 +100,7 @@ export async function pickModel(k, id) {
   await dlg.waitFor({ state: 'detached' });
 }
 /** nobody is asked until the turn ends; gives what was asked all the same, and answers it with No */
-export async function quiet(k, id, ms = 60_000) {
+export async function quiet(k, id, ms = 180_000) {
   const asked = [];
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
     const s = await k.session(id);

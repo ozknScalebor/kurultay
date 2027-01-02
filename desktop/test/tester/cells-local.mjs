@@ -64,7 +64,7 @@ const inTerminal = (k, dir, ...args) => promisify(execFile)('git', [...(k.host.t
 /** programs that work in a folder (whoever started them): none may be left behind a review */
 function programs(dir) {
   return readdirSync('/proc').filter((d) => /^\d+$/.test(d)).filter((d) => {
-    try { return readlinkSync(`/proc/${d}/cwd`) === dir && /opencode|qwen|claude/i.test(readFileSync(`/proc/${d}/cmdline`, 'utf8')); } catch { return false; }
+    try { return readlinkSync(`/proc/${d}/cwd`) === dir && /opencode|qwen|claude/i.test(readFileSync(`/proc/${d}/cmdline`, 'utf8').replace(/\S*rm-guard\S*/g, '')); } catch { return false; }
   });
 }
 const gone = (k, dir) => k.until(() => !programs(dir).length, 'the end of the agent\'s program', 15_000).then(() => true, () => `still there: ${programs(dir).join(', ')}`);
@@ -309,7 +309,8 @@ export function cells({ agent, host }) {
         const { dir } = await project(k, { change: { 'src/sepet.js': WRONG, 'src/kdv.js': WRONG_KDV } });
         const hold = gate();
         k.script = (a) => reviewer([finding('src/sepet.js', 3, 'major', 'Adet çıkarılıyor.'), finding('src/kdv.js', 2, 'major', 'Yüzde bölünmüyor.')])(a)
-          ?? (/found this:[^]*sepet\.js/.test(a.user) && !/kdv\.js:2/.test(a.user) ? [read('src/sepet.js'), write('src/sepet.js', SEPET)][a.step] ?? say('Haklı: çarpılmalı. Düzelteyim mi?', { after: hold.p })
+          // (an agent that ends its turn at what it may not do is told to go on without it)
+          ?? (/^\[Kurultay\] .*in this turn you only read/.test(a.user) ? say('Haklı: çarpılmalı. Düzelteyim mi?', { after: hold.p }) : /found this:[^]*sepet\.js/.test(a.user) && !/kdv\.js:2/.test(a.user) ? [read('src/sepet.js'), write('src/sepet.js', SEPET)][a.step] ?? say('Haklı: çarpılmalı. Düzelteyim mi?', { after: hold.p })
             : /found this:[^]*kdv\.js/.test(a.user) ? say('Bu da doğru: 100\'e bölünmeli.')
               : /^Birincisini yap/m.test(a.user) ? [write('src/sepet.js', SEPET), run('node test.js')][a.step] ?? say('Yapıldı.') : undefined);
         await open(k, dir);
@@ -320,7 +321,7 @@ export function cells({ agent, host }) {
         await check('it says that the agent weighs it first', () => k.toast(/The agent weighs the finding first\./).then(() => true));
         await inProject(k);
         const sid = decodeURIComponent(await k.sid());
-        await k.until(() => k.asked.slice(mark).some((a) => /found this:/.test(a.user) && a.step >= 2), 'the agent\'s look');
+        await k.until(() => k.asked.slice(mark).some((a) => (/found this:/.test(a.user) && a.step >= 2) || /in this turn you only read/.test(a.user)), 'the agent\'s look');
         await check('the edit it tried was refused', () => { const t = k.asked.slice(mark).filter((a) => a.step === 2).at(-1)?.last ?? ''; return (k.fileOf('src/sepet.js', dir) === WRONG && !/^(Wrote|Successfully)/.test(t)) || t.slice(0, 300); });
         await check('and the person is not asked about it', async () => (await k.asks().count()) === 0);
         // the second while it weighs the first
@@ -413,7 +414,7 @@ export function cells({ agent, host }) {
         await notesBox(k).locator('.rvpnote', { hasText: 'Kdv' }).waitFor({ timeout: 10_000 });
         hold.open();
         await ended(k);
-        await check('reviewed again with it, in the same conversation', () => { const r = k.asked.slice(mark).find((a) => /Kdv hesabına da bak/.test(a.user)); return !r ? 'the note reached no conversation' : /You review a change/.test(r.all) || `a new conversation: ${r.all.slice(0, 200)} … ${r.messages.map((m) => m.role)}`; });
+        await check('reviewed again with it, in the same conversation', () => { const r = k.asked.slice(mark).find((a) => /Kdv hesabına da bak/.test(a.user) && !/^You check the findings/.test(a.user)); return !r ? 'the note reached no conversation' : /You review a change/.test(r.all) || `a new conversation: ${r.all.slice(0, 200)} … ${r.messages.map((m) => m.role)}`; });
         await check('the first finding is kept, the new one is there', async () => is(await w.locator('.lrf[data-finding] .rvloc').allInnerTexts(), ['src/kdv.js:2', 'src/sepet.js:3']));
         await notesBox(k).getByRole('button', { name: /^Delete note Yuvarlamaya/ }).click();
         await notesBox(k).locator('.rvpnote', { hasText: 'Yuvarlamaya' }).waitFor({ state: 'detached', timeout: 10_000 });

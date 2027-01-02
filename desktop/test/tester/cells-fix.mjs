@@ -19,6 +19,7 @@ export const setup = { files: BASE, reviews: true };
 
 const WEIGH = /# Review comments on the merge request/;
 const CHOSE = /# What I chose/;
+const READS = /^\[Kurultay\] .*in this turn you only read/;
 const TWO = 'Comment 1: do – adı olan bir sabit daha okunur; SINIR eklerim.\nComment 2: skip – bu depoda test çatısı yok.';
 
 /** a request of the cell's own: its branch on the server, and what the reviewers said */
@@ -96,7 +97,7 @@ async function answers(k, r, text = /^(Push and answer|Answer) \(\d+\)$/) {
 const send = (box) => box.locator('footer .btn.primary').click();
 const ended = (k) => k.w.locator('[data-fix-ended] .txt').innerText({ timeout: 40_000 });
 /** programs that work in a folder */
-const programs = (dir) => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).filter((d) => { try { return readlinkSync(`/proc/${d}/cwd`) === dir && /opencode|qwen|claude/i.test(readFileSync(`/proc/${d}/cmdline`, 'utf8')); } catch { return false; } });
+const programs = (dir) => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).filter((d) => { try { return readlinkSync(`/proc/${d}/cwd`) === dir && /opencode|qwen|claude/i.test(readFileSync(`/proc/${d}/cmdline`, 'utf8').replace(/\S*rm-guard\S*/g, '')); } catch { return false; } });
 const replies = (k, r) => [...k.host.replies(r.iid).values()];
 const tip = (k, r) => git(k.host.bare, 'rev-parse', `refs/heads/${r.branch}`);
 
@@ -125,7 +126,8 @@ export function cells({ agent, host }) {
         writeFileSync(join(k.project, 'not.txt'), 'benim\n');
         const before = folder(k.project);
         const r = request(k);
-        k.script = ({ user, step }) => (WEIGH.test(user) ? [read('src/kargo.js'), write('src/kargo.js', SINIR)][step] ?? say(TWO) : CHOSE.test(user) ? [write('src/kargo.js', SINIR)][step] ?? say('SINIR eklendi.\n\nComment 1: done') : undefined);
+        // (Qwen Code ends its turn at what it may not do: Kurultay tells it to go on without it)
+        k.script = ({ user, step }) => (READS.test(user) ? say(TWO) : WEIGH.test(user) ? [read('src/kargo.js'), write('src/kargo.js', SINIR)][step] ?? say(TWO) : CHOSE.test(user) ? [write('src/kargo.js', SINIR)][step] ?? say('SINIR eklendi.\n\nComment 1: done') : undefined);
         const mark = k.asked.length;
         const b = await openRequest(k, r, 2);
         await check('both comments wait', async () => (await w.locator('[data-discussion] [data-waiting]').count()) === 2 || w.locator('[data-discussion] [data-waiting]').count());

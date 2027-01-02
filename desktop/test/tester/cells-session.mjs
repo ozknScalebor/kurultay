@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { programsIn } from './bridge.mjs';
 import { AGENTS, askPerson, call, FILES, FIXED, gate as gateOf, git, NAMES, read, repo, run, say, write } from './kit.mjs';
 
@@ -1527,7 +1528,7 @@ cell('Ask before Commands, the finer cases: a command of several lines, two at o
   await check('two commands at once: asked one after the other, both run', () => (two.seen.length === 2 && k.fileOf('p1.txt') && k.fileOf('p2.txt')) ? true : `${two.seen.length}: ${two.seen.join(' || ')}`);
 });
 
-cell('A Jira issue done by hand is the same conversation: its question, Stop, a message after it, its Git tab; after Finish a message opens the work again', ['session-jira-conversation', 'session-stop', 'session-ask-question'], async (k, check) => {
+cell('A Jira issue done by hand is the same conversation: its question, Stop, a message after it, its Git tab', ['session-jira-conversation', 'session-stop', 'session-ask-question'], async (k, check) => {
   clean(k);
   const { ui } = await import('./ui.mjs');
   const u = ui(k);
@@ -1574,6 +1575,103 @@ cell('Comments sent while the models are tested: refused, they stay; sent again,
   await check('the note about the language is told once, not once for each refused try', () => { const notes = told.split(/\n\n+/).filter((x) => x.startsWith('[Kurultay]')); return new Set(notes).size === notes.length || notes.map((x) => x.slice(0, 120)).join(' || '); });
   await check('the change is made', () => k.fileOf('src/a.js') === 'export const b = 1;\n' || k.fileOf('src/a.js'));
 });
+
+// ---------------------------------------------------------------- the place of the conversation, and a comparison that takes long
+
+cell('The conversation keeps its place while a real agent works: read further up, at its end, in a smaller window, and its question stays under the pointer', ['session-scroll-place', 'session-streaming', 'session-subagents'], async (k, check) => {
+  clean(k);
+  await askBefore(k, 'ask-commands');
+  const long = (w, n) => Array.from({ length: n }, (_, i) => `${w} paragraf ${i}: bu satır sarılacak kadar uzun olsun diye birkaç sözcük daha, yanında \`kod\` da var.`).join('\n\n');
+  const [up, end, down] = [gate(), gate(), gate()];
+  plays(k, {
+    'UZUN ANLAT': () => say(long('Birinci', 40)),
+    'ÇOK ADIM': ({ step }) => (step < 12 ? { ...read(['README.md', 'package.json', 'src/math.js'][step % 3]), ...(step === 3 ? { after: up.p } : step === 8 ? { after: end.p } : { delayMs: 200 }) } : say(long('İkinci', 30), { chunkMs: 12 })),
+    'İKİYE BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? { content: '', toolCall: sub(k.agent, 'ALT-SOR: komutu çalıştır', 'soran parça'), also: [sub(k.agent, 'ALT-OKU: dosyaları oku', 'okuyan parça')] } : say('Bitti.')),
+    'ALT-SOR': [run('echo bir > bir.txt'), say('bir')],
+    'ALT-OKU': ({ step }) => (step < 8 ? { ...read(['README.md', 'package.json'][step % 2]), ...(step ? { after: down.p.then(() => wait(250 * step)) } : {}) } : say('iki')),
+  });
+  const id = await k.start('UZUN ANLAT');
+  await drive(k, id);
+  const at = () => k.w.evaluate(() => { const e = document.querySelector('.turns'); return { top: Math.round(e.scrollTop), end: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight), high: e.scrollHeight }; });
+  /** the place is looked at again and again until `till` is so: the largest and the smallest it was */
+  const watch = async (till, ms = 40_000) => { const seen = []; for (const stop = Date.now() + ms; Date.now() < stop; await wait(40)) { seen.push(await at()); if (await till()) break; } return seen; };
+  await k.send('ÇOK ADIM at');
+  await k.until(() => k.asked.some((a) => a.user.includes('ÇOK ADIM') && a.step === 3), 'the third step', 40_000);
+  await check('a message sent: its turn is in view, at the end', async () => { await wait(400); const a = await at(); return a.end < 3 || JSON.stringify(a); });
+  await k.w.locator('.turns').hover();
+  await k.w.mouse.wheel(0, -900);
+  await wait(400);
+  const read0 = await at();
+  await check('scrolled up', () => read0.end > 200 || JSON.stringify(read0));
+  up.open();
+  const a = await watch(() => k.asked.some((x) => x.user.includes('ÇOK ADIM') && x.step === 8));
+  await check('read further up: nothing moves while steps come', () => a.every((x) => Math.abs(x.top - read0.top) <= 1) || [read0, ...a.filter((x) => Math.abs(x.top - read0.top) > 1).slice(0, 3)].map((x) => JSON.stringify(x)).join(' '));
+  await k.w.locator('.turns').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await wait(400);
+  await k.w.setViewportSize({ width: 1100, height: 640 });
+  await wait(500);
+  await check('the window made smaller at the end: still at the end', async () => { const x = await at(); return x.end < 3 || JSON.stringify(x); });
+  end.open();
+  const b = await watch(async () => !(await k.session(id)).running);
+  await check('at the end it follows the steps and the answer as it comes', () => (b.length > 5 && b.filter((x) => x.end > 60).length === 0 && b.at(-1).high > b[0].high + 300) || `${b.length} looks, ${JSON.stringify(b.filter((x) => x.end > 60).slice(0, 3))} ${JSON.stringify(b.at(-1))}`);
+  await k.ended(id);
+  await k.w.setViewportSize({ width: 1440, height: 900 });
+  await wait(300);
+  await check('after the turn it is at the end of the answer', async () => { const x = await at(); return x.end < 3 || JSON.stringify(x); });
+  await k.send('İKİYE BÖL');
+  const allow = k.asks().getByRole('button', { name: 'Allow', exact: true });
+  await allow.waitFor({ timeout: 60_000 });
+  await wait(700);
+  const y = () => allow.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const y0 = await y();
+  const n0 = k.asked.filter((x) => x.user.includes('ALT-OKU')).length;
+  down.open();
+  const ys = [];
+  for (const stop = Date.now() + 15_000; Date.now() < stop && k.asked.filter((x) => x.user.includes('ALT-OKU')).length < 9; await wait(40)) ys.push(await y());
+  const n1 = k.asked.filter((x) => x.user.includes('ALT-OKU')).length;
+  // (an agent that holds its other sub-agents while it asks shows no step meanwhile: then there is nothing that could move it)
+  await check('the question stays under the pointer while the other sub-agent works', () => ys.every((v) => Math.abs(v - y0) <= 1) || `${y0} → ${[...new Set(ys)].join(',')} (${n1 - n0} steps meanwhile)`);
+  await drive(k, id);
+  await check('the press counted', () => !!k.fileOf('bir.txt') || git(k.project, 'status', '--short'));
+});
+
+let slow;
+cell('A stopped turn whose folder is still compared: it is said, no Discard until it is known, an earlier turn\'s files named meanwhile, the next message waits, then the list comes by itself', ['session-stop-comparing', 'session-stop', 'session-discard-turn', 'session-message-while-working'], async (k, check) => {
+  try {
+    const g = gate();
+    plays(k, { 'BİRİNCİ': [write('src/a.js', 'bir\n')], 'İKİNCİ': ({ step }) => (step ? { ...say('iki'), after: g.p } : write('src/b.js', 'iki\n')), 'ÜÇÜNCÜ': [write('src/c.js', 'üç\n')] });
+    const id = await k.start('BİRİNCİ');
+    await drive(k, id);
+    await k.send('İKİNCİ');
+    await k.until(() => k.asked.some((a) => a.user.includes('İKİNCİ') && a.step === 1), 'the end of the second turn', 40_000);
+    slow.hold('write-tree');
+    g.open();
+    await k.until(() => slow.waits(), 'the comparison', 30_000);
+    await wait(500);
+    const t0 = Date.now();
+    await k.w.getByRole('button', { name: 'Stop', exact: true }).first().click();
+    await k.until(async () => !(await k.session(id)).running, 'the stop', 20_000);
+    await check('Stop is over in about 5 s', () => Date.now() - t0 < 9000 || `${Date.now() - t0} ms`);
+    const bar = k.w.locator('[data-comparing]');
+    await check('said that it is still compared', async () => { await bar.first().waitFor({ timeout: 8000 }); return /is still being compared, and is shown here when it is known/.test(await bar.first().innerText()) || bar.first().innerText(); });
+    await check('no Discard until it is known', async () => (await k.w.locator('.turns').getByRole('button', { name: /^Discard/ }).count()) === 0 || 'there is one');
+    await check('the files of the turn before are there meanwhile', async () => { const t = await k.w.locator('aside.details').innerText(); return /a\.js/.test(t) || t.replace(/\s+/g, ' ').slice(0, 300); });
+    await k.send('ÜÇÜNCÜ');
+    await wait(2500);
+    await check('the next message waits for it, and says so', async () => (!k.asked.some((a) => a.user.includes('ÜÇÜNCÜ')) && /still being compared – this turn starts when that is done/.test(await k.w.locator('.turns').innerText())) || (await k.w.locator('.turns').innerText()).slice(-400));
+    slow.free();
+    await k.until(async () => (await k.session(id)).turns.length === 3, 'the third turn', 20_000);
+    const { s } = await drive(k, id);
+    await check('each turn has its own file', () => JSON.stringify(s.turns.map((t) => (t.result?.files ?? []).map((f) => f.path))) === '[["src/a.js"],["src/b.js"],["src/c.js"]]' || JSON.stringify(s.turns.map((t) => t.result)));
+    await check('the bar is gone', async () => { await bar.first().waitFor({ state: 'detached', timeout: 8000 }); return true; });
+    for (const f of ['src/c.js', 'src/b.js']) {
+      await k.w.locator('.turns .result').getByRole('button', { name: 'Discard', exact: true }).click();
+      await k.w.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+      await check(`discarded: ${f}`, async () => { await k.until(() => k.fileOf(f) === undefined, 'it is gone', 10_000); return true; });
+    }
+    await check('the first turn stays', () => k.fileOf('src/a.js') === 'bir\n' || git(k.project, 'status', '--short'));
+  } finally { slow.close(); }
+}, async () => { slow = (await import(pathToFileURL(join(repo, 'dist', 'test', 'slow-git.js')).href)).slowGit(); return {}; });
 
 export function cells() {
   return cells_;

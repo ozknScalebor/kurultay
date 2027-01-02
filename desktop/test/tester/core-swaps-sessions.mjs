@@ -23,6 +23,7 @@ const MINE = /(desktop-stop|desktop-stop-held|desktop-agent-stuck|desktop-sessio
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** the agents' programs Kurultay started here, the newest last */
 const agents = [];
+let platform;
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 const S = globalThis.__sessions = {
   agents,
@@ -62,6 +63,16 @@ const S = globalThis.__sessions = {
     const file = join(mkdtempSync(join(tmpdir(), 'k-sessions-claude-')), 'claude.js');
     writeFileSync(file, `if (process.argv.includes('--version')) console.log('2.1.358 (Claude Code)'); else { console.error(${JSON.stringify(says)}); process.exitCode = 1; }`);
     return file;
+  },
+  /** on "Windows": the agent's commands run in a bash there, or not – as each finds it out itself */
+  ownBash: (agent, yes) => {
+    if (agent === 'qwen') { if (yes) process.env.MSYSTEM = 'MINGW64'; else delete process.env.MSYSTEM; }
+    if (agent !== 'claude') return;
+    // (Claude Code: Git's bash, which is looked for on Windows only)
+    platform ??= process.platform;
+    const was = platform;
+    Object.defineProperty(process, 'platform', { configurable: true, enumerable: true, ...(yes ? { get: () => (/\bgitBash\b/.test(new Error().stack) ? 'win32' : was) } : { value: was }) });
+    if (yes) process.env.CLAUDE_CODE_GIT_BASH_PATH = process.execPath; else delete process.env.CLAUDE_CODE_GIT_BASH_PATH;
   },
   /** all an agent keeps in its folder, as text */
   kept: (home) => {
@@ -151,6 +162,12 @@ export const swaps = [
   // ---- "/clear" and its other names (the whole file is about Qwen Code, whichever agent the run is for)
   ['integration/desktop-agent-anew.test.js', "const kept = (project) => { const d = join(agentHomeFor(project, 'qwen'), 'test-agent', 'sessions'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'utf8')).join('\\n') : ''; };", "const kept = (project) => globalThis.__sessions.kept(agentHomeFor(project, 'qwen'));", 'where Qwen Code keeps its conversations: all of its folder is looked through'],
 
+  ['integration/desktop-agent-anew.test.js', "assert.match(heard.at(-1), new RegExp(`/${name} component Button$`));", "assert.match(heard.at(-1), /Scaffold this: component Button$/);", "a command of the project reaches the model as the command's own words"],
+  ['integration/desktop-agent-anew.test.js', "assert.deepEqual([s.turns.length, s.turns.at(-1).text, heard.at(-1)], [4, long, long]);", "assert.deepEqual([s.turns.length, s.turns.at(-1).text, heard.at(-1)], [4, long, 'Scaffold this: component Button\\n\\nIt has a label.']);", 'as above'],
+  ['integration/desktop-agent-anew.test.js', "[`/${name} component Button`, 'make it blue', 'and now red'], 'one conversation'", "['Scaffold this: component Button', 'make it blue', 'and now red'], 'one conversation'", 'as above'],
+  ['integration/desktop-agent-anew.test.js', "assert.deepEqual([!!turn.anew, turn.text, heard.at(-1)], [false, text, text]);", "assert.deepEqual([!!turn.anew, turn.text, heard.at(-1)], [false, text, text.startsWith('/reset') ? text : `Do it: ${text.replace(/^\\/\\w+ /, '')}`]);", 'as above'],
+  ['integration/desktop-agent-anew.test.js', "            await send(id, 'build it');\n            await svc.call('sessions.discard'", "            await svc.call('sessions.send', { id, text: 'build it' });\n            await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            await kit.ended(svc, id);\n            await svc.call('sessions.discard'", 'a command is asked about'],
+
   // ---- Settings › Agents
   ['integration/desktop-agent-settings.test.js', "name: 'tracker_review_comment', args:", "name: 'tracker_review_comment', server: 'tracker', args:", 'an agent connects to the servers of the person beside its first request (bridge.mjs waits for the tool)'],
   ['integration/desktop-agent-settings.test.js', '/tracker_review_comment/', (agent) => (agent === 'opencode' ? '/tracker_review_comment/' : '/review_comment \\(tracker MCP Server\\)/'), "the words for a tool of a server"],
@@ -161,10 +178,20 @@ export const swaps = [
   ['integration/desktop-agent-settings.test.js', 'delete process.env.TEST_AGENT_REFUSE;', 'process.env.KURULTAY_CLAUDE_PATH = claudeHere;', 'as above'],
   ['integration/desktop-agent-settings.test.js', "say('Both ran.')][step];", "say('Both ran.')][Math.min(step, 1)];", 'a real agent gives both results at once: two steps are done when the model is asked again'],
 
+  ['integration/desktop-agent-settings.test.js', 'settings({ agentCore: { opencode: { shell } } });', (agent) => (agent === 'opencode' ? 'settings({ agentCore: { opencode: { shell } } });' : `globalThis.__sessions.ownBash('${agent}', shell === 'bash');`), 'how the agent knows that it has a bash: no setting of it, but the shell it was started from (Qwen Code), the one of Git (Claude Code)'],
+
+  // ---- a request on another model than the turn's
+  ['app/model-moved.test.js', "kit = await desktopAgentKit('k-app-moved', [{ id: 'small', ctx: 20_000 }, { id: 'wide', ctx: 65_536 }]);", "globalThis.__bridge.keepCtx = true;\n        kit = await desktopAgentKit('k-app-moved', [{ id: 'small', ctx: 60_000 }, { id: 'wide', ctx: 200_000 }]);", "a real agent's own words are 15 to 30 thousand tokens: windows that fit them"],
+  ['app/model-moved.test.js', ".repeat(4000)", ".repeat(10_000)", 'as above: a message too big for the small one'],
+  ['app/model-moved.test.js', "its window \\(20K tokens\\)", "its window \\(60K tokens\\)", 'as above'],
+
   // ---- a model that answers with nothing
   ['integration/desktop-agent-silent.test.js', '`no answer came – m1 sent ${sent}. Send the message again, or choose another model.`', "`no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.`", 'a real agent asks an empty model again by itself, and says so'],
   ['integration/desktop-agent-silent.test.js', "'no answer came – m1 sent an empty answer. Send the message again, or choose another model.'", "'no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.'", 'as above'],
   ['integration/desktop-agent-silent.test.js', "agent: 'opencode'", (agent) => `agent: '${agent}'`, 'the agent of the run'],
+
+  // ---- skills the agent writes
+  ['integration/desktop-agent-skills.test.js', "        const done = await settled(id);\n        // a question here fails the test", "        let done = await settled(id);\n        const places = [];\n        while (/^The agent wants to change files: \\S*\\.opencode\\/skills\\/build-and-test\\//.test(done.ask?.questions[0].question ?? '')) {\n            places.push(done.ask.questions[0].question);\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            done = await settled(id);\n        }\n        assert.equal(new Set(places).size, 3, 'only what OpenCode would take as its own settings is asked, each file once');\n        assert.equal(places.length, 3);\n        // a question here fails the test", 'what OpenCode reads its settings and programs from in a project (.opencode) is asked about, for its skills, too (opencode-settings.ts SETS_OPENCODE); the others are not asked', { agents: ['opencode'] }],
 
   // ---- a turn whose agent does nothing any more
   ['integration/desktop-agent-stuck.test.js', 'Test agent \\(OpenCode\\)', name, ITS_NAME],

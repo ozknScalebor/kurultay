@@ -88,7 +88,7 @@ export function programsIn(cwd) {
   }
   const mine = (p) => { for (let i = 0; p && i < 40; i++) { if (p === process.pid) return true; p = all.get(p)?.ppid; } return false; };
   const real = (p) => { try { return realpathSync(p); } catch { return p; } };
-  return [...all].filter(([pid, x]) => pid !== process.pid && /opencode|qwen|claude/i.test(x.cmd) && real(x.cwd) === real(cwd) && mine(pid)).map(([pid]) => pid);
+  return [...all].filter(([pid, x]) => pid !== process.pid && /opencode|qwen|claude/i.test(x.cmd) && !/rm-guard/.test(x.cmd) && real(x.cwd) === real(cwd) && mine(pid)).map(([pid]) => pid);
 }
 /** TEST_AGENT_DEAF=<method> given to an agent's program (as to the stand-in): it hears nothing any more from that request of Kurultay's on – it, and what it started, is stopped before the request is written to it */
 const spawnAsIs = ChildProcess.prototype.spawn;
@@ -217,7 +217,7 @@ export function asStandIn(r) {
 const isPath = (k) => /^(path|file_path|filePath|absolute_path|filename|file)$/.test(k);
 /** the folder the agent works in, as its system prompt says it */
 export function cwdOf(all) {
-  return /Working directory:\s*(\S+)/i.exec(all)?.[1] ?? /Primary working directory:\s*(\S+)/i.exec(all)?.[1] ?? /current working directory[^/]*?(\/\S+)/i.exec(all)?.[1] ?? /currently working in the directory:\s*(\/\S+)/i.exec(all)?.[1];
+  return /Working directory:\s*(\S+)/i.exec(all)?.[1] ?? /Primary working directory:\s*(\S+)/i.exec(all)?.[1] ?? /currently working in the directory:\s*((?:[A-Za-z]:)?[\\/]\S+)/i.exec(all)?.[1] ?? /current working directory[^/\n]*?((?:[A-Za-z]:\\|\/)\S+)/i.exec(all)?.[1];
 }
 
 /** one call of the scripts with the agent's own tool (undefined: the agent has none for it) */

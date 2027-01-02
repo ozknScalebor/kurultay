@@ -99,6 +99,9 @@ export const swaps = [
   ['app/jira-worker.test.js', '/the agent did not finish: .* reached its limit of steps before it ended its work/', "/the agent did not finish: the model's answer was cut at its length limit before .* ended its work/", 'no limit of steps: the answer is cut off', { agents: ['opencode', 'claude'] }],
   ['integration/desktop-jira-lifecycle.test.js', "mode: 'manual', agent: 'opencode' }", (agent) => `mode: 'manual', agent: '${agent}' }`, 'the agent of the run'],
   ['integration/desktop-jira-lifecycle.test.js', "{ name: 'ask_user', args: { question: 'Left of what?' } }", "{ name: 'ask_user_question', args: { questions: [{ question: 'Left of what?', header: 'Left', options: [{ label: 'The page' }, { label: 'The window' }] }] } }", "its question is one with the agent's own tool for it: no agent asks with a bare permission, and one that is answered with words ends its turn"],
+  // (the bridge stops the real agent's programs a moment after its command has begun: Stop is pressed when they hear nothing any more)
+  ['integration/desktop-stop-jira.test.js', "await new Promise((r) => setTimeout(r, 200));\n        const t0 = Date.now();\n        // Stop in the conversation", "await until(() => globalThis.__bridge.deaf?.some((x) => /ABC-2$/.test(x.cwd)), 20_000, 'the agent to hear nothing any more');\n        const t0 = Date.now();\n        // Stop in the conversation", 'the real agent is stopped in its command, a moment after it began'],
+  ['integration/desktop-stop-jira.test.js', "await new Promise((r) => setTimeout(r, 200));\n        await svc.call('jira.stop', { key: 'ABC-5' });", "await until(() => globalThis.__bridge.deaf?.some((x) => /ABC-5$/.test(x.cwd)), 20_000, 'the agent to hear nothing any more');\n        await svc.call('jira.stop', { key: 'ABC-5' });", 'the real agent is stopped in its command, a moment after it began'],
 ];
 
 export const notFor = [
