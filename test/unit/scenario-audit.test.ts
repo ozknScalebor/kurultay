@@ -289,18 +289,19 @@ describe('scenario audit: a Jira issue', () => {
     assert.equal(commit(['fix: a', 'KUR-1: b']), 'fail', 'one commit of the agent named its own way');
     assert.equal(commit([]), 'fail');
   });
-
-  it('the review comments on the merge request: answered, resolved, and a commit for them', async () => {
-    const a = await load();
-    const audit = (threads: unknown, commits = ['fix: a', 'fix: b']) => a.auditExpect({ expect: { jira: { threads: { resolved: true, reply: '^Done in', commits: 2 } } }, turns: [], jira: { status: 'merge-request', commits, threads } }).filter((x) => /review comment|commits on/.test(x.check)).map((x) => [x.check, x.level]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: true, replies: ['Done in 1a2b3c4d: `Kalem.java`.\n\n— Kurultay'] }]), [['review comment answered', 'ok'], ['review comment resolved', 'ok'], ['commits on the branch', 'ok']]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: ['No change was made: …'] }], ['fix: a']), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'fail']]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: [] }]), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'ok']]);
-    assert.deepEqual(audit(undefined), [['review comment answered', 'fail'], ['commits on the branch', 'ok']]);
-  });
 });
 
 describe('scenario audit: a merge request review', () => {
+  it('Fix with AI: each comment answered, and resolved where that is expected; a commit for them, on its own branch; the work is over', async () => {
+    const a = await load();
+    const audit = (o: Record<string, unknown>) => a.auditExpect({ expect: { fix: { resolved: true, reply: '^Done in', commits: 1 } }, turns: [], fix: { threads: [{ id: 'd1', resolved: true, replies: ['Done in 1a2b3c4d: `Kalem.java`.\n\n— Kurultay'] }], commits: ['fix: a'], closed: true, mainKept: true, ...o } }).map((x) => [x.check, x.level]);
+    assert.deepEqual(audit({}), [['review comment answered', 'ok'], ['review comment resolved', 'ok'], ['commits on the branch', 'ok'], ['work closed', 'ok'], ['target branch', 'ok']]);
+    assert.deepEqual(audit({ threads: [{ id: 'd1', resolved: false, replies: ['No change was made: …'] }], commits: [], closed: false, mainKept: false }), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'fail'], ['work closed', 'fail'], ['target branch', 'fail']]);
+    assert.deepEqual(audit({ threads: [{ id: 'd1', resolved: false, replies: [] }], error: 'refused' }).filter((x) => x[1] === 'fail'), [['push and answer', 'fail'], ['review comment answered', 'fail'], ['review comment resolved', 'fail']]);
+    assert.deepEqual(audit({ threads: undefined })[0], ['review comment answered', 'fail']);
+    assert.deepEqual(a.auditExpect({ expect: { fix: {} }, turns: [] }).map((x) => x.level), ['fail']);
+  });
+
   it('the bug found on its lines and seriously; nothing serious on a correct change; nothing published', async () => {
     const a = await load();
     const run = (expect: unknown, mr: unknown) => a.auditExpect({ expect: { mr: expect }, turns: [], mr }).map((x) => [x.check, x.level]);

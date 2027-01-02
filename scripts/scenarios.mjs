@@ -276,6 +276,15 @@ async function main() {
   gatewayEvents = [];
   svc.agentBus?.on('event', (e) => gatewayEvents.push(e));
   let proxy;
+  // a model that does not answer a conversation or a review somebody watches: the person is asked, and goes on with the next one
+  const going = globalThis.setInterval(() => {
+    for (const [run, q] of svc.stuckRuns ?? []) {
+      const other = q.others[0];
+      if (!other) continue;
+      log(`  ${q.text} – the person goes on with ${other.name}`);
+      void svc.call('models.answer', { run, model: other.key }).catch((e) => log(`  ${other.name} could not be chosen: ${e.message}`));
+    }
+  }, 5000);
 
   for (const sc of list) {
     const dirOut = join(out, sc.id);
@@ -370,6 +379,10 @@ async function main() {
           }
           continue;
         }
+        if (step.mrFix) {
+          await mrFixStep(svc, project, step.mrFix, rec, dirOut, agent, sc, work, t0);
+          continue;
+        }
         if (step.mrReview) {
           await mrReviewStep(svc, project, step.mrReview, rec, dirOut, agent, sc, t0);
           continue;
@@ -444,6 +457,7 @@ async function main() {
     writeFileSync(join(dirOut, 'scenario.json'), JSON.stringify(rec, null, 2));
     log(`  ■ ${sc.id} in ${Math.round(rec.seconds)} s`);
   }
+  globalThis.clearInterval(going);
   await svc.dispose?.();
   const audit = auditAll(out, f.title ? String(f.title) : 'Scenarios');
   log(`audit: ${audit.summary}`);
@@ -695,14 +709,7 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       }
       return r;
     };
-    let run = await workOn();
-    // a reviewer comments on the merge request: no run of the issue takes that (Fix with AI in Review does)
-    const reviewed = [];
-    if (j.mrComments?.length && fake.mrs.length) {
-      for (const c of j.mrComments) reviewed.push(fake.review(fake.mrs[0].iid, c));
-      rec.events.push({ at: Date.now() - t0, what: `${j.mrComments.length} review comment(s) on the merge request` });
-      run = { ...run, result: { ...run.result, mrRound: 'not taken' } };
-    }
+    const run = await workOn();
     const view = await svc.call('jira.issue', { key });
     const { text } = await svc.call('log.text', { log: view.log });
     writeFileSync(join(dirOut, 'turn-1.log.txt'), text);
@@ -735,13 +742,9 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
         // no such branch: nothing to check
       }
     }
-    const threads = reviewed.map((id) => {
-      const t = (fake.discussions.get(fake.mrs[0]?.iid) ?? []).find((x) => x.id === id);
-      return { id, resolved: !!t && t.notes.filter((n) => n.resolvable).every((n) => n.resolved), replies: fake.replies.filter((r) => r.discussion === id).map((r) => r.body) };
-    });
     const conv = view.session ? await svc.call('sessions.get', { id: view.session }).catch(() => undefined) : undefined;
     if (conv) writeFileSync(join(dirOut, 'conversation.json'), JSON.stringify(conv.turns.map((t) => ({ text: t.text, result: t.result })), null, 2));
-    rec.jira = { status: run.result?.status, error: run.result?.error, branch, log: text, ...(conv ? { turns: conv.turns.length } : {}), ...(local ? { localKept: existsSync(join(local, 'yerel-not.txt')) && !(branch ? execFileSync('git', ['-C', local, 'show', '--name-only', '--format=', branch], { encoding: 'utf8' }) : '').includes('yerel-not.txt') } : {}), ...(reviewed.length ? { threads } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
+    rec.jira = { status: run.result?.status, error: run.result?.error, branch, log: text, ...(conv ? { turns: conv.turns.length } : {}), ...(local ? { localKept: existsSync(join(local, 'yerel-not.txt')) && !(branch ? execFileSync('git', ['-C', local, 'show', '--name-only', '--format=', branch], { encoding: 'utf8' }) : '').includes('yerel-not.txt') } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
     writeFileSync(join(dirOut, 'jira.json'), JSON.stringify(rec.jira, null, 2));
     rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
   } finally {
@@ -802,6 +805,66 @@ async function mrReviewStep(svc, project, m, rec, dirOut, agent, sc, t0) {
     writeFileSync(join(dirOut, 'review.json'), JSON.stringify(rec.mr, null, 2));
     rec.turns.push({ n: 1, id, review: true, text: m.title, result: { status: st.status === 'draft' ? 'answered' : st.status ?? 'failed', files: [], ...(rec.mr.error ? { error: rec.mr.error } : {}) }, hasAnswer: !!st.summary || rec.mr.findings.length > 0, events: 0, seconds: (Date.now() - start) / 1000 });
     writeFileSync(join(dirOut, 'turn-1.answer.md'), [st.summary ?? '', ...rec.mr.findings.map((f) => `- ${f.path}:${f.line} [${f.severity}] ${f.body}`)].join('\n'));
+  } finally {
+    await gl.close();
+    writeFileSync(harness.cfgFile, harness.cfgSaved);
+  }
+}
+
+/**
+ * Fix with AI on somebody's merge request with comments waiting: the agent weighs them (it changes nothing), the person
+ * says Do it for each and "Do what I chose", then commits and pushes in the Git panel: the change is on the merge
+ * request's own branch, each comment answered and resolved. Kept in rec.fix; the hidden check looks at the branch.
+ */
+async function mrFixStep(svc, project, m, rec, dirOut, agent, sc, work, t0) {
+  const { fakeGitLab } = await import(pathToFileURL(join(root, 'dist', 'test', 'fake-gitlab.js')).href);
+  // (a project of its own: a work on !1 of the other scenarios' project would be taken for this one)
+  const gl = await fakeGitLab({ files: filesOf(project), me: 'reviewer', projectId: 9 });
+  const branch = m.branch ?? 'feature/change';
+  const say = (what) => rec.events.push({ at: Date.now() - t0, what });
+  try {
+    gl.commit(branch, m.change, m.title);
+    gl.open({ iid: 1, title: m.title, description: m.description ?? '', author: 'dev', branch });
+    for (const c of m.comments) gl.say(1, 'ayse', c.body, c.path ? { path: c.path, line: c.line } : undefined);
+    const before = gl.git(['rev-parse', `refs/heads/${branch}`], gl.bare);
+    const c = JSON.parse(harness.cfgSaved);
+    c.gitlab = { ...(c.gitlab ?? {}), url: gl.url, token: gl.token, workDir: join(work, `${sc.id}-work`) };
+    writeFileSync(harness.cfgFile, JSON.stringify(c, null, 2));
+    const id = `${gl.projectId}!1`;
+    await svc.call('reviews.list', { refresh: true });
+    say(`merge request !1: ${m.title}, ${m.comments.length} comment(s) – Fix with AI`);
+    const { session } = await svc.call('reviews.fix', { id });
+    const dir = (await svc.call('sessions.get', { id: session })).project;
+    await drive(svc, session, m, rec, dirOut, dir, t0);
+    const rows = async () => (await svc.call('reviews.get', { id })).fix?.work?.rows ?? [];
+    const proposed = await rows();
+    say(`the agent proposes: ${proposed.map((r) => `${r.n} ${r.do === undefined ? 'nothing' : r.do ? 'do it' : 'skip'}`).join(', ')}`);
+    for (const r of proposed) await svc.call('reviews.fixChoose', { id, comment: r.id, do: true });
+    await svc.call('reviews.fixDo', { id });
+    await drive(svc, session, m, rec, dirOut, dir, t0);
+    const who = { project: dir, session };
+    for (const [k, v] of [['user.name', 'Dev'], ['user.email', 'dev@example.com']]) execFileSync('git', ['config', k, v], { cwd: dir, stdio: 'ignore' });
+    const files = (await svc.call('git.status', who)).files.map((f) => f.path);
+    say(`Commit, Push and answer: ${files.join(', ') || 'nothing changed'}`);
+    if (files.length) {
+      await svc.call('git.stage', { ...who, paths: files });
+      const done = await svc.call('git.commit', { ...who, message: 'fix: what the review asked for' });
+      if (!done.ok) throw new Error(`Commit: ${done.error ?? JSON.stringify(done).slice(0, 300)}`);
+    }
+    const q = await svc.call('git.push', who);
+    const sent = q.answers ? await svc.call('git.push', { ...who, answers: q.answers.rows.map((r) => ({ id: r.id, done: true })) }) : q;
+    say(`pushed: ${sent.text ?? sent.error ?? JSON.stringify(sent).slice(0, 300)}`);
+    const result = join(work, `${sc.id}-result`);
+    rmSync(result, { recursive: true, force: true });
+    execFileSync('git', ['clone', '-q', '--branch', branch, pathToFileURL(gl.bare).href, result], { stdio: ['ignore', 'pipe', 'pipe'] });
+    rec.verifyDir = result;
+    rec.fix = {
+      proposed: proposed.map((r) => ({ n: r.n, do: r.do, why: r.why })), closed: sent.closed === true, error: sent.error,
+      threads: (gl.discussions.get(1) ?? []).map((d) => ({ id: d.id, resolved: d.notes.some((n) => n.resolved), replies: gl.replies.filter((r) => r.discussion === d.id).map((r) => r.body) })),
+      commits: gl.git(['log', '--format=%s', `${before}..refs/heads/${branch}`], gl.bare).split('\n').filter(Boolean),
+      mainKept: !gl.git(['log', '--format=%s', 'refs/heads/main'], gl.bare).includes('what the review asked for'),
+    };
+    writeFileSync(join(dirOut, 'fix.json'), JSON.stringify(rec.fix, null, 2));
   } finally {
     await gl.close();
     writeFileSync(harness.cfgFile, harness.cfgSaved);
