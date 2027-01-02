@@ -851,7 +851,10 @@ export class GitRepo {
     for (let asked = false; ; asked = true) {
       if (there !== undefined && (!there || (await this.had(branch, there)))) {
         // (the lease names the commit – none: the server may not have the branch –, so a fetch meanwhile changes nothing)
-        const r = await this.git(['push', `--force-with-lease=${branch}:${there}`, ...options.flatMap((o) => ['-o', o]), '-u', at, branch], { allowFail: true, timeoutMs: 30 * 60_000 });
+        const send = (opts: string[]) => this.git(['push', `--force-with-lease=${branch}:${there}`, ...opts.flatMap((o) => ['-o', o]), '-u', at, branch], { allowFail: true, timeoutMs: 30 * 60_000 });
+        let r = await send(options);
+        // (a server that takes none gets the push without them: the work is there, its request is opened by hand)
+        if (r.code && options.length && /does not support push options/i.test(r.stderr)) r = await send([]);
         if (!r.code) return r;
         if (asked || !/stale info/.test(r.stderr)) throw new GitError(`git push failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
       } else if (asked) {

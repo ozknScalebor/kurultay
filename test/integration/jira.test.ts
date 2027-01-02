@@ -363,6 +363,31 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(git(bare, 'branch', '--list', 'kurultay/T-1'), /kurultay\/T-1/);
   });
 
+  it('… and a server that takes none gets the push without them (was: the work failed at its last step) – what it refuses for another reason stays refused', async () => {
+    const bare = remote();
+    const issue: FakeIssue = { key: 'PO-1', summary: 'make a.txt', description: '@kurultay make a.txt' };
+    const fake = await fakeServers([issue]);
+    const home = tmpProject({});
+    const config = configFile(home, fake.url, bare);
+    const set = JSON.parse(readFileSync(config, 'utf8')) as { gitlab: Record<string, unknown> };
+    delete set.gitlab.token;
+    writeFileSync(config, JSON.stringify(set));
+    const pass = async () => (await new JiraWorker({ handedOver: () => true, config, home, run: async (root) => {
+      writeFileSync(join(root, 'a.txt'), `${Date.now()}\n`);
+      return ok(['a.txt']);
+    } }).pass()).done[0];
+    const first = await pass();
+    assert.deepEqual([first.status, first.error], ['merge-request', undefined]);
+    assert.match(git(bare, 'log', '--format=%s', '-1', 'kurultay/PO-1'), /make a\.txt/);
+    assert.match(fake.comments('PO-1').at(-1) ?? '', /^Kurultay pushed the branch; open its merge request on the server\./);
+    const repo = new GitRepo(join(tmpProject({}), 'w'), {});
+    await repo.prepare(pathToFileURL(bare).href, 'kurultay/PO-2');
+    writeFileSync(join(bare, 'hooks', 'pre-receive'), '#!/bin/sh\necho "no such branches here" >&2\nexit 1\n', { mode: 0o755 });
+    writeFileSync(join(repo.dir, 'b.txt'), 'b\n');
+    assert.equal(await repo.commit('PO-2: b'), true);
+    await assert.rejects(repo.push('kurultay/PO-2', ['merge_request.create']), /git push failed[\s\S]*no such branches here/);
+  });
+
   it('writes and removes the start-up entry', () => {
     const appData = tmpProject({});
     const w = installStartup({ platform: 'win32', appData, node: 'C:\\node\\node.exe', nodeArgs: ['--use-system-ca', '--inspect=9229'], script: 'C:\\k\\bin\\kurultay.js' });
