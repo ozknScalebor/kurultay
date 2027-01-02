@@ -5,8 +5,8 @@
  */
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
@@ -22,7 +22,8 @@ import { windowOf, type KurultayTool } from './gateway.js';
 import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
-import { atHome, childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
+import { childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
+import { commandDir, inProject, isInside, searchPlaces } from './places.js';
 
 /** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
 const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
@@ -812,12 +813,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // ("../**" in the project was free), so it asks about every one of them (specs.ts); where it cannot be told, it is outside
     let away = false;
     if (step.kind === 'search' && (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'glob') {
-      const { at, inside } = searchPlace(step.input as { pattern?: unknown; path?: unknown } | undefined, this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd);
-      if (inside || (at && this.spec.outputs && isInside(at, join(this.opts.home, this.spec.outputs)))) return pick('allow_once');
-      [step.paths, away] = [at === undefined ? [] : [at], true];
+      const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const outside = searchPlaces(step.input as { pattern?: unknown; path?: unknown } | undefined, root)?.filter((p) => !inProject(p, root));
+      if (outside && !outside.length) return pick('allow_once');
+      [step.paths, away] = [outside ?? [], true];
     }
-    // reading the skills Kurultay pointed the agent at
-    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    // reading the skills Kurultay pointed the agent at, and what the agent itself keeps for reading (it does not ask about
+    // these where it decides – a sub-agent's reading outside the project comes here whatever it is, see `subAgentHook`)
+    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? []), ...(this.spec.reads?.(this.opts.home) ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
     // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
     const reads = (k: string): boolean => k === 'read' || k === 'search';
@@ -987,59 +990,6 @@ export function commandIn(input: unknown): string | undefined {
   return undefined;
 }
 
-/** the folder a command is to run in, when the step names one (Qwen Code's directory, OpenCode's workdir) */
-function commandDir(input: unknown, root: string): string {
-  const raw = (input ?? {}) as Record<string, unknown>;
-  const dir = [raw.directory, raw.workdir, raw.cwd].find((d): d is string => typeof d === 'string' && !!d.trim());
-  return dir ? inFull(dir, root) : root;
-}
-
-/** a path as an agent gave it, in full (on Windows "D:x" is on that drive, wherever the project is) */
-function inFull(p: string, root: string): string {
-  const at = atHome(p);
-  return /^([a-zA-Z]:)?[\\/]/.test(at) || (/^[a-zA-Z]:/.test(at) && /^[a-zA-Z]:/.test(root)) ? at : join(root, at);
-}
-
-/**
- * The folder a search by file name looks in, and whether that is in `root` (by where links lead, too: a folder opened through
- * one has two names). No folder: the pattern may go up again further on.
- */
-function searchPlace(input: { pattern?: unknown; path?: unknown } | undefined, root: string): { at?: string; inside: boolean } {
-  const { pattern, path } = input ?? {};
-  if (typeof pattern !== 'string') return { inside: false };
-  // as far as it is plain: a folder may be called "project (1)". (A "\" is part of a name's writing, not of a path, except on Windows)
-  const [plain] = (process.platform === 'win32' ? /^(?:(?![@+!]\()[^*?[{])*/ : /^(?:(?![@+!]\()[^*?[{\\])*/).exec(pattern)!;
-  const dir = plain === pattern ? plain : plain.replace(/[^\\/]*$/, '');
-  // (from the first part that is not plain on: ".{.,x}" begins with a plain ".")
-  if (goesUp(pattern.slice(dir.length))) return { inside: false };
-  const base = typeof path === 'string' && path ? inFull(path, root) : root;
-  const at = posix.normalize((dir ? inFull(dir, base) : base).replace(/\\/g, '/')).replace(/(.)\/$/, '$1');
-  const [real, top] = [placeOf(at), placeOf(root) ?? root];
-  // (one that is not there is where it says)
-  const inside = real ? isInside(real, top) : isInside(at, root) || isInside(at, top);
-  return { at: real && !inside && isInside(at, root) ? real : at, inside };
-}
-
-/** where a path leads to when links are followed; none: there is nothing */
-function placeOf(p: string): string | undefined {
-  try { return realpathSync.native(p); } catch { return undefined; }
-}
-
-/** may a part of a search pattern be ".."? Also one written with what a pattern may have: [.][.], .{.,x}, \.\. */
-function goesUp(pattern: string): boolean {
-  let all = [pattern.replace(/\{-?\w+\.\.-?\w+(\.\.-?\w+)?\}/g, 'x')];
-  for (let i = 0; i < 20 && all.length < 1000 && all.some((p) => /\{[^{}]*\}/.test(p)); i++) {
-    all = all.flatMap((p) => {
-      const m = /\{([^{}]*)\}/.exec(p);
-      if (!m) return [p];
-      const parts = m[1].split(',');
-      return (parts.length > 1 ? parts : [`(${m[1]})`]).map((x) => p.slice(0, m.index) + x + p.slice(m.index + m[0].length));
-    });
-  }
-  const win = process.platform === 'win32';
-  return all.some((p) => /\{[^{}]*\}/.test(p) || p.split(win ? /[\\/]/ : '/').some((x) => (win ? x : x.replace(/\\(.)/g, '$1')).replace(/\[(.)\]/g, '$1') === '..'));
-}
-
 /** "45 s", "10 min" */
 export function spanText(ms: number): string {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
@@ -1048,14 +998,6 @@ export function spanText(ms: number): string {
 /** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, mcp__kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */
 export function isKurultayTool(title: string): boolean {
   return /^(mcp__)?kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
-}
-
-/** is p (absolute, or relative to root) inside root? By where it points: root/../x is not. */
-export function isInside(p: string, root: string): boolean {
-  const norm = (x: string): string => { const s = posix.normalize(x.replace(/\\/g, '/')).replace(/\/+$/, ''); return process.platform === 'win32' ? s.toLowerCase() : s; };
-  const a = norm(inFull(p, root));
-  const r = norm(root);
-  return a === r || a.startsWith(r + '/');
 }
 
 /**

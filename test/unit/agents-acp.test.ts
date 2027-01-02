@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
 import { descendants } from '../../src/util/process-tree.js';
-import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { inProject, isInside, searchPlaces } from '../../src/agents/places.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 import { TREE_WAIT } from '../helpers.js';
@@ -513,19 +514,19 @@ describe('agent runtime', () => {
       return said;
     };
     assert.equal(await look('read-only', '/state/skills/**/*.md'), 'chose:yes');
-    for (const up of ['{a,../../secret}/*', '../secret/*', '[.][.]/secret/*', '.{.,x}/secret/*', '{.,a}./secret/*', '{a,{b,..}}/secret/*', ...(process.platform === 'win32' ? [] : ['\\.\\./secret/*', '*/\\.\\./\\.\\./secret/*'])]) {
+    for (const up of ['{a,../../secret}/*', '../secret/*', '[.][.]/secret/*', '.{.,x}/secret/*', '{.,a}./secret/*', '{a,{b,..}}/secret/*', '\\.\\./secret/*', '*/\\.\\./\\.\\./secret/*', 'x{,/../../other}/*']) {
       assert.equal(await look('read-only', `/state/skills/${up}`), 'chose:no', `${up}: a pattern that goes up again is not where it begins`);
     }
     for (const stays of ['{a,b}/*.md', 'one/../*.md', '{1..3}/*.md', '[ab]/...x', '{a}/..b/*']) assert.equal(await look('read-only', `/state/skills/${stays}`), 'chose:yes', stays);
     assert.equal(await look('read-only', '/state/other/*.md'), 'chose:no');
-    for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['{a,../b}/*', []]] as const) {
+    for (const [pattern, paths] of [['../lib/**/*.ts', ['/w/lib']], ['/etc/*.conf', ['/etc']], ['/etc/hosts', ['/etc/hosts']], ['*/../../x', []], ['{a,../b}/*', ['/w/b']], ['{/etc,a}/*.conf', ['/etc']], ['{a.txt,/etc/*.conf,/srv/x/*}', ['/etc', '/srv/x']]] as const) {
       asks.length = 0;
       assert.equal(await look('ask-commands', pattern), 'chose:no', pattern);
       assert.deepEqual(asks.map((a) => a.step.paths), [paths], pattern);
     }
   });
 
-  it('… and one that stays in the folder, only written so that the agent asks, is done without a question; a link out of it is not', async () => {
+  it('… and one that stays in the folder, only written so that the agent asks, is done without a question, also through a link of it, as for a reading', async () => {
     const root = mkdtempSync(join(tmpdir(), 'k-acp-glob-'));
     const [name, second] = ['app (1)!', 'second'];
     for (const d of [`${name}/src`, `${name}/lib`, 'beside']) mkdirSync(join(root, d), { recursive: true });
@@ -533,21 +534,31 @@ describe('agent runtime', () => {
     symlinkSync(join(root, 'beside'), join(app, 'link'), 'junction');
     // (the project's folder has another name, too)
     symlinkSync(app, join(root, second), 'junction');
-    const real = realpathSync.native(join(root, 'beside')).replace(/\\/g, '/');
     for (const over of [{ permissions: 'read-only' as const }, { permissions: 'ask-commands' as const }, { permissions: 'ask-all' as const }, { permissions: 'auto' as const, unattendedRoot: app }, { permissions: 'read-only' as const, cwd: join(root, second) }]) {
       const app = over.cwd ?? join(root, name);
-      let place: string[] | undefined;
-      const rt = runtime({ cwd: app, ...over, askPermission: async (a) => { place = a.step.paths; return 'reject'; } });
+      const rt = runtime({ cwd: app, ...over, askPermission: async () => 'reject' });
       await rt.start();
       const s = await rt.newSession(app);
       let said = '';
       rt.on('event', (_sid, e) => { if (e.type === 'text') said = e.text; });
-      for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], [`${app}/src/@(a|b).ts`, 'chose:yes'], [`../${name}/src/*.ts`, 'chose:yes'], [`${root}/${name}/lib/*.ts`, 'chose:yes'], [`${root}/${second}/src/*.ts`, 'chose:yes'], [`${app}/none/*.ts`, 'chose:yes'], ['../beside/*.ts', 'chose:no'], [`${root}/*/src/*.ts`, 'chose:no'], ['link/*.ts', 'chose:no'], [`${app}/./link/*.ts`, 'chose:no'], ['src/../link/*.ts', 'chose:no']] as const) {
+      for (const [pattern, want] of [[`${app}/./src/*.ts`, 'chose:yes'], [`${app}/src/../lib/*.ts`, 'chose:yes'], [`${app}/src/@(a|b).ts`, 'chose:yes'], [`../${name}/src/*.ts`, 'chose:yes'], [`${root}/${name}/lib/*.ts`, 'chose:yes'], [`${root}/${second}/src/*.ts`, 'chose:yes'], [`${app}/none/*.ts`, 'chose:yes'], ['../beside/*.ts', 'chose:no'], [`${root}/*/src/*.ts`, 'chose:no'], ['link/*.ts', 'chose:yes'], [`${app}/./link/*.ts`, 'chose:yes'], ['src/../link/*.ts', 'chose:yes'], [`{${app}/src,lib}/*.ts`, 'chose:yes'], [`{${root}/beside,lib}/*.ts`, 'chose:no']] as const) {
         await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: pattern, title: `'${pattern}'`, kind: 'search', locations: [], rawInput: { pattern }, _meta: { toolName: 'glob' } } })}`);
         assert.equal(said, want, `${JSON.stringify(over)} ${pattern}`);
-        if (place && pattern.includes('link')) assert.deepEqual(place.map((p) => p.replace(/\\/g, '/')), [real], 'the person sees where the link leads');
       }
       await rt.close();
+    }
+  });
+
+  it('… on Windows: the root of a drive is not the folder Kurultay is in there, and a "\\" stands in a path or writes a "."', () => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...real, value: 'win32' });
+    try {
+      const inside = (input: { pattern: string; path?: string }) => searchPlaces(input, 'C:\\proj')?.every((p) => inProject(p, 'C:\\proj')) ?? false;
+      for (const i of [{ pattern: '**/*.ts' }, { pattern: 'src\\**\\*.ts' }, { pattern: 'C:\\proj\\src\\*.ts' }, { pattern: 'c:/Proj/src/*.ts' }, { pattern: '*.ts', path: 'C:\\proj\\src' }, { pattern: '..\\lib\\*.ts', path: 'C:\\proj\\src' }, { pattern: '{src,C:\\proj\\lib}/*.ts' }]) assert.equal(inside(i), true, JSON.stringify(i));
+      for (const i of [{ pattern: '**/*.pem', path: 'C:/' }, { pattern: '**/*.pem', path: 'C:\\' }, { pattern: '**/*.pem', path: 'C:' }, { pattern: 'C:/**/id_rsa' }, { pattern: 'C:*.pem' }, { pattern: 'D:/proj/*' }, { pattern: '..\\x\\*' }, { pattern: 'sub/\\.\\./\\.\\./x/*' }, { pattern: '*/\\.\\./\\.\\./x/*' }, { pattern: '{C:/other,src}/*' }, { pattern: '{\\other,src}/*' }]) assert.equal(inside(i), false, JSON.stringify(i));
+      assert.deepEqual(searchPlaces({ pattern: '**/id_rsa', path: 'C:\\' }, 'C:\\proj'), ['C:/'], 'what the person is shown');
+    } finally {
+      Object.defineProperty(process, 'platform', real);
     }
   });
 

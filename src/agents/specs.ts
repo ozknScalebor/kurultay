@@ -5,6 +5,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { partOf } from './long-read.js';
@@ -103,8 +104,8 @@ export interface AgentSpec {
   behind?(o: { home: string; id: string }): Promise<boolean>;
   /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one */
   anew?: RegExp;
-  /** the folder in its home where it keeps the long outputs of its steps, and tells the model so: a search there is asked of nobody */
-  outputs?: string;
+  /** the folders outside the project it reads by itself, by its home: what it keeps of long outputs and tells the model of, its skills. Nobody is asked about a reading there */
+  reads?(home: string): string[];
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -321,7 +322,8 @@ export const qwen: AgentSpec = {
   askPersonTool: true,
   // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
   anew: /^\/(clear|reset|new)(\s|$)/,
-  outputs: join('qwen', 'tmp'),
+  // (Storage.getProjectTempDir, getUserSkillsDirs, … of its own: a sub-agent's reading outside the project comes to Kurultay, see subAgentHook)
+  reads: (home) => [...['tmp', 'skills', 'extensions', 'workflows', 'plans'].map((d) => join(home, 'qwen', d)), join(homedir(), '.agents', 'skills')],
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [
@@ -366,10 +368,11 @@ export const qwen: AgentSpec = {
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
       // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too.
       // A search by file name, too: by itself it is asked about only when the folder it names is outside, not for "../**" in
-      // one inside (Kurultay allows those that stay in the project, see `decide`)
+      // one inside (Kurultay allows those that stay in the project, see `decide` – in its own terminal interface nobody
+      // does, and the person was asked about every search)
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
-        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'glob'] }),
+        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', ...(ctx.ownScreen ? [] : ['glob'])] }),
         deny: denied,
       },
       privacy: { usageStatisticsEnabled: false },
@@ -408,11 +411,11 @@ export const qwen: AgentSpec = {
     const skills = (cfg.skills ?? {}) as { disabled?: unknown };
     if (!ctx.ownScreen) cfg.skills = { ...skills, disabled: [...(Array.isArray(skills.disabled) ? skills.disabled.filter((x) => x !== 'loop') : []), 'loop'] };
     // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
-    // has the edits and commands asked of a sub-agent whose own file says it asks nothing
+    // has the edits and commands asked of a sub-agent whose own file says it asks nothing, and what any sub-agent reads outside
     const hooks = { ...(cfg.hooks as Record<string, unknown> | undefined) };
     // (the person may switch off hooks of their own by name – not this one)
     if (Array.isArray(hooks.disabled)) hooks.disabled = hooks.disabled.filter((x) => !/^(kurultay$|v1:PreToolUse:\^\(agent\|)/.test(String(x)));
-    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
+    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor|glob|read_file|grep_search|list_directory|zoom_image)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
     cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {

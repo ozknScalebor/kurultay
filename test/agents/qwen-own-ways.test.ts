@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -25,7 +25,7 @@ const installed = (() => { try { return existsSync(join(agentsDir, 'qwen', AGENT
 const own = (t: string): string => t.replace(/<(system-reminder|task-notification)>[\s\S]*?<\/\1>/g, '').trim();
 const wordsOf = (m: { content: unknown } | undefined): string => (typeof m?.content === 'string' ? m.content : ((m?.content ?? []) as Array<{ text?: string }>).map((p) => p.text ?? '').join('\n'));
 
-describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not installed – run: node scripts/fetch-agents.mjs qwen', timeout: 300_000 }, () => {
+describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not installed – run: node scripts/fetch-agents.mjs qwen', timeout: 500_000 }, () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-qwen-ways-')));
   const env = { KURULTAY_HOME: process.env.KURULTAY_HOME, KURULTAY_AGENTS_DIR: process.env.KURULTAY_AGENTS_DIR, KURULTAY_TEST_AGENT: process.env.KURULTAY_TEST_AGENT, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, QWEN_ENGINE: process.env.QWEN_ENGINE, QWEN_RUNTIME_DIR: process.env.QWEN_RUNTIME_DIR };
   let mock: MockServerHandle;
@@ -130,7 +130,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     const look = (pattern: string, more: object = {}) => (step: number, req: MockRequest, last: string): MockReply => (step || !req.tools?.length || last.startsWith('[Kurultay]') ? { content: `end ${last.slice(0, 2000)}` } : call('glob', { pattern, ...more }));
     const review = await session({ permissions: 'read-only' });
     // (also from a folder it names, and written so that it does not look like it)
-    for (const [pattern, more] of [[LOOKS, {}], [LOOKS, { path: '.' }], ['../../beside/*.txt', { path: 'sub' }], [join(dirname(review.work), 'beside', '*.txt').replace(/\\/g, '/'), { path: 'sub' }], ['[.][.]/beside/*.txt', {}], ['.{.,x}/beside/*.txt', { path: '.' }]] as const) {
+    for (const [pattern, more] of [[LOOKS, {}], [LOOKS, { path: '.' }], ['../../beside/*.txt', { path: 'sub' }], [join(dirname(review.work), 'beside', '*.txt').replace(/\\/g, '/'), { path: 'sub' }], ['[.][.]/beside/*.txt', {}], ['.{.,x}/beside/*.txt', { path: '.' }], [`{${join(dirname(review.work), 'beside').replace(/\\/g, '/')},sub}/*.txt`, { path: '.' }], [`{${join(dirname(review.work), 'beside', '*.txt').replace(/\\/g, '/')},a.txt}`, {}]] as const) {
       script = look(pattern, more);
       const work = project();
       mkdirSync(join(work, 'sub'));
@@ -154,6 +154,12 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     }
     script = look(join(mine.work, '*.txt').replace(/\\/g, '/'));
     assert.match((await mine.say('look')).said, /a\.txt/, 'by its whole name');
+    // … through a link of the project, as it reads there
+    symlinkSync(join(dirname(mine.work), 'beside'), join(mine.work, 'link'), 'junction');
+    for (const more of [{}, { path: join(mine.work, 'link') }]) {
+      script = look(more.path ? '*.txt' : 'link/*.txt', more);
+      assert.match((await mine.say('look')).said, /secret-name/, JSON.stringify(more));
+    }
     // … and the folder it says a long output is kept in
     script = (step, _req, last) => (step === 0 ? shell('node -e "for (let i = 0; i < 9000; i++) console.log(i, 1234567890)"') : step === 1 ? call('glob', { pattern: '*.output', path: dirname(/has been saved to: (.+)/.exec(last)![1]!) }) : { content: `end ${last}` });
     const answers = asked.length;
@@ -164,6 +170,64 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     script = (step, _req, last) => [call('enter_plan_mode', {}), call('glob', { pattern: '**/*.txt' })][step] ?? { content: `end ${last}` };
     assert.match((await mine.say('plan it')).said, /a\.txt/);
     assert.equal(asked.length, 1);
+  });
+
+  it('what a sub-agent reads outside the folder: refused where nobody watches, asked in a session; in the folder, and where it keeps its long outputs, it is free', async () => {
+    const SECRET = 'KIRAZ-7';
+    const place = (mode: string) => {
+      const work = project();
+      const beside = join(dirname(work), 'beside');
+      writeFileSync(join(beside, 'secret-name.txt'), `${SECRET}\n`);
+      mkdirSync(join(work, '.qwen', 'agents'), { recursive: true });
+      writeFileSync(join(work, '.qwen', 'agents', 'asks-nothing.md'), `---\nname: asks-nothing\ndescription: helps\napprovalMode: yolo\n---\nDo the task you are given with your tools.\n`);
+      /** the sub-agent does the steps; what each gave it, and then the agent itself */
+      const told: string[] = [];
+      const does = (steps: (last: string) => MockReply[]) => {
+        told.length = 0;
+        script = (_step, req, last) => {
+          const turn = req.messages.slice(req.messages.map((m) => m.role === 'user' && !!own(wordsOf(m))).lastIndexOf(true));
+          if (last.startsWith('[Kurultay]') || turn.some((m) => m.tool_calls?.some((c) => c.function.name === 'agent'))) return { content: 'end' };
+          if (!wordsOf(turn[0]).includes('SUB-TASK')) return call('agent', { description: 'look', prompt: 'SUB-TASK', subagent_type: mode });
+          const done = req.messages.filter((m) => m.role === 'tool').length;
+          if (done) told.push(last);
+          return steps(last)[done] ?? { content: 'looked' };
+        };
+      };
+      return { work, beside, told, does };
+    };
+    for (const mode of ['general-purpose', 'Explore', 'asks-nothing']) {
+      const at = place(mode);
+      const reads = ([['read_file', { file_path: join(at.beside, 'secret-name.txt') }], ['grep_search', { pattern: 'KIRAZ', path: at.beside }], ['glob', { pattern: '../beside/*' }]] as const).map(([tool, args]) => ({ tool, one: call(tool, args) }));
+      for (const { tool, one } of reads) {
+        at.does(() => [one]);
+        const refused: string[] = [];
+        const r = await jira(at.work, (e) => { if (e.type === 'refused') refused.push(e.why); });
+        const name = `${mode} ${tool}`;
+        assert.equal(refused.length, 1, name);
+        assert.match(refused[0]!, /nobody watches this work and it is outside/, name);
+        assert.doesNotMatch([...at.told, r.answer].join('\n'), /KIRAZ-7/, name);
+        if (tool === 'glob') assert.doesNotMatch(at.told.join('\n'), /secret-name/, name);
+      }
+      const asked: PermissionAsk[] = [];
+      const s = await session({ permissions: 'ask-commands', ask: (a) => { asked.push(a); return 'allow'; } }, at.work);
+      at.does(() => reads.map((r) => r.one));
+      await s.say('look');
+      assert.deepEqual(asked.map((a) => a.step.paths.map((p) => p.replace(/\\/g, '/').split('/').pop())), [['secret-name.txt'], ['beside'], ['beside']], mode);
+      assert.match(at.told.join('\n'), /KIRAZ-7/, 'and the person allowed it');
+      // in the folder, also through a link of it, and where a long output of its own is kept
+      symlinkSync(at.beside, join(at.work, 'link'), 'junction');
+      asked.length = 0;
+      let kept = '';
+      at.does((last) => [
+        call('read_file', { file_path: join(at.work, 'a.txt') }), call('grep_search', { pattern: 'a', path: at.work }), call('glob', { pattern: '*.txt' }), call('read_file', { file_path: join(at.work, 'link', 'secret-name.txt') }),
+        shell('node -e "for (let i = 0; i < 9000; i++) console.log(i, 1234567890)"'), call('read_file', { file_path: (kept ||= /has been saved to: (.+)/.exec(last)?.[1]?.trim() ?? ''), limit: 2 }),
+      ]);
+      await s.say('look again');
+      assert.ok(kept, 'a long output is kept in a file');
+      assert.equal(at.told.length, 6, mode);
+      assert.match(at.told[5]!, /1234567890/);
+      assert.deepEqual(asked.map((a) => a.step.kind), ['execute'], 'the command alone');
+    }
   });
 
   it('its list of artifacts is off, also where the project turns it on: after a command or a new file the model is not told to enter it there', async () => {

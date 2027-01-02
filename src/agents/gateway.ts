@@ -28,6 +28,7 @@ import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 import { partOf, Reading } from './long-read.js';
+import { inProject } from './places.js';
 import { ForOpencode, isShortened, summaryAsked } from './opencode-answers.js';
 import { CallsIn, endless, enough, LookUps, withWord } from './look-ups.js';
 import { conversationOf, orderAgain, summaryEnding, Talks, WithEnding, withoutPlace, type Asked, type Conversation, type RunningTurn } from './summary.js';
@@ -211,19 +212,29 @@ function bringsProgram(cwd: string, name: string): boolean {
   });
 }
 
+/** the tools of Qwen Code that read at a place they name (`glob` is asked by rule: its pattern is a place, too) */
+const READS = new Set(['read_file', 'grep_search', 'list_directory', 'zoom_image']);
+
 /**
  * The answer to an agent's hook before it starts a sub-agent (Qwen Code's PreToolUse): the sub-agent runs in the turn
  * that starts it. In the background the turn ended before the sub-agent did – the work looked done, and what came
  * later reached nobody. A copy of the conversation ("fork") only runs in the background here: refused, with what to do.
  * So is one that is another program on this computer: Kurultay would neither hear it nor keep it off the network.
- * Also asked before an edit or a command: what no rule of Kurultay would see is asked.
+ * Also asked before an edit, a command or a reading: what no rule of Kurultay would see is asked.
  */
 export function subAgentHook(input: { tool_name?: string; permission_mode?: string; cwd?: string; tool_input?: Record<string, unknown> }, /** in its own terminal interface: there it is woken */ ownScreen = false): Record<string, unknown> {
   const t = input.tool_input ?? {};
   const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
-  // an edit or a command: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
+  if (input.tool_name && READS.has(input.tool_name)) {
+    // a reading outside the project is asked about where the agent itself works. A sub-agent has another mode ("auto-edit"),
+    // which allows that by itself: it read any file of the computer, with nobody asked, also where nobody watches
+    const place = t.file_path ?? t.path;
+    const free = ownScreen || /^(default|plan)$/.test(input.permission_mode ?? '') || (typeof place === 'string' ? !!input.cwd && inProject(place, input.cwd) : place === undefined);
+    return free ? {} : say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about what is read outside the project.' });
+  }
+  // an edit, a command, a search by file name: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
   if (input.tool_name && input.tool_name !== 'agent') {
-    const asked = /^(yolo|auto)$/.test(input.permission_mode ?? '') ? { permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' } : undefined;
+    const asked = /^(yolo|auto)$/.test(input.permission_mode ?? '') && !(ownScreen && input.tool_name === 'glob') ? { permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about this step.' } : undefined;
     // (Qwen Code tells the agent to end its turn while a command runs in the background, it would be woken: nobody
     // follows it then, and the work of a Jira issue is over)
     const behind = (input.tool_name === 'monitor' || (input.tool_name === 'run_shell_command' && t.is_background === true)) && !ownScreen ? { additionalContext: NOT_WOKEN } : undefined;

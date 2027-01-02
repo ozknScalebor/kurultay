@@ -34,6 +34,26 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     assert.deepEqual(subAgentHook({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'npm test', is_background: true } }, true), {}, 'in its own terminal it is woken');
   });
 
+  it('what one reads outside the project is asked about, as when the agent itself reads there; the agent\'s own readings and those in the project are not', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'k-hook-'));
+    const asked = (tool_name: string, tool_input: Record<string, unknown>, permission_mode = 'auto-edit', ownScreen = false) => (subAgentHook({ tool_name, tool_input, permission_mode, cwd }, ownScreen).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
+    const outside = join(cwd, '..', 'secret.txt');
+    for (const [tool, name] of [['read_file', 'file_path'], ['zoom_image', 'file_path'], ['grep_search', 'path'], ['list_directory', 'path']] as const) {
+      for (const mode of ['auto-edit', 'auto', 'yolo']) {
+        assert.equal(asked(tool, { [name]: outside }, mode), 'ask', `${tool} ${mode}`);
+        for (const place of [cwd, join(cwd, 'src', 'a.ts'), 'src/a.ts']) assert.equal(asked(tool, { [name]: place }, mode), undefined, `${tool} ${place}`);
+      }
+      // (the agent itself asks by its own rule, and in its own terminal interface Kurultay decides nothing)
+      for (const mode of ['default', 'plan']) assert.equal(asked(tool, { [name]: outside }, mode), undefined, `${tool} ${mode}`);
+      assert.equal(asked(tool, { [name]: outside }, 'auto-edit', true), undefined);
+      assert.equal(asked(tool, { [name]: [outside] }), 'ask', 'a place that is none');
+    }
+    assert.equal(asked('grep_search', { pattern: 'x' }), undefined, 'in the project');
+    // (a search by file name is asked about by rule, but not in a mode that asks nothing)
+    assert.deepEqual([asked('glob', { pattern: '*' }), asked('glob', { pattern: '*' }, 'yolo'), asked('glob', { pattern: '*' }, 'yolo', true)], [undefined, 'ask', undefined]);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
   it('one the project gives a program to start is refused, however its file writes that; the project\'s others start', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'k-hook-'));
     const dir = join(cwd, '.qwen', 'agents');
