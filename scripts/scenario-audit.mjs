@@ -150,6 +150,30 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   return f;
 }
 
+/** The agent a log names ("OpenCode 2.7.0 works on it"; in a conversation only where it is another one than before). */
+export const agentSaid = (logText) => /^\S+ MODEL (.+?) works on it/m.exec(logText)?.[1];
+
+/**
+ * Who worked on it, where the scenario chose: the model chosen answered (another one beside it is worth a look: the chosen
+ * one failed a request, or Kurultay did not keep to the choice), and the agent chosen is the one the log names.
+ * `worked`: the models asked for the agent, or those that answered, as "name" or "name@endpoint"; `ran`: the agent that did
+ * it, where that is known without the log.
+ */
+export function auditChosen(what, { on, by, worked = [], ran, logText = '' }) {
+  const f = [];
+  const names = [...new Set(worked.map((m) => m.split('@')[0]))];
+  if (on) {
+    const others = names.filter((m) => m !== on);
+    if (!names.includes(on)) f.push({ level: 'fail', check: `${what}: the model chosen`, detail: `${on} was chosen, ${names.join(', ') || 'none'} worked on it` });
+    else f.push({ level: others.length ? 'warn' : 'ok', check: `${what}: the model chosen`, detail: others.length ? `${on} was chosen, ${others.join(', ')} worked on it, too` : `${on}, and no other one` });
+  } else if (on === '') f.push({ level: names.length ? 'ok' : 'fail', check: `${what}: Auto again`, detail: names.join(', ') || 'no model worked on it' });
+  if (by) {
+    const who = ran ?? agentSaid(logText);
+    f.push({ level: who?.startsWith(by) ? 'ok' : 'fail', check: `${what}: the agent chosen`, detail: who?.startsWith(by) ? who : `${by} was chosen, ${who ?? 'nobody'} did it` });
+  }
+  return f;
+}
+
 /** The expectations of a scenario. */
 export function auditExpect(sc) {
   const x = sc.expect ?? {};
@@ -164,6 +188,12 @@ export function auditExpect(sc) {
     add(base.passed ? 'fail' : 'ok', 'base fails', base.passed ? 'the tests already pass without a change – they do not show the problem' : `the tests fail without a change (${base.reason})`);
     add(fix.passed ? 'ok' : 'fail', 'fix passes', fix.passed ? `the upstream fix passes (${fix.seconds} s)` : `the upstream fix does not pass: ${fix.reason}`);
     return f;
+  }
+  for (const t of turns) f.push(...auditChosen(t.jira ? t.id : `turn ${t.n}`, t));
+  if (x.models) {
+    // so many models worked in this scenario, each as chosen
+    const all = [...new Set(turns.flatMap((t) => (t.worked ?? []).map((m) => m.split('@')[0])))];
+    add(all.length >= x.models ? 'ok' : 'fail', 'models', `${all.length} of ${x.models} worked: ${all.join(', ') || 'none'}`);
   }
   const allDiff = turns.map((t) => t.diff ?? '').join('\n');
   const files = diffFiles(allDiff);
@@ -325,6 +355,10 @@ export function auditExpect(sc) {
     if (!g) add('fail', 'together', 'the works were not run');
     else {
       const endOk = { session: ['done', 'answered', 'no_change'], jira: ['mr'], review: ['draft'] };
+      // (each on the model and the agent chosen for it)
+      const answeredBy = (w) => Object.entries(w.models ?? {}).filter(([, v]) => v.answered > 0).map(([k]) => k);
+      for (const w of g.works) f.push(...auditChosen(w.work, { ...w, worked: answeredBy(w) }));
+      for (const r of g.reviews) f.push(...auditChosen(`review !${r.iid}`, { ...r, worked: answeredBy(r) }));
       for (const w of g.works) {
         const kind = w.work === 'session' ? 'session' : 'jira';
         const ok = endOk[kind].includes(w.status);
@@ -401,6 +435,8 @@ export function auditAll(out, title = 'Scenarios') {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
       t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
+      // (those asked for the agent: a title or a summary may be another one's)
+      t.worked = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source && /^agent\./.test(e.data?.purpose ?? '')).map((e) => e.source))];
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });

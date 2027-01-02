@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { auditAll } from './scenario-audit.mjs';
+import { agentSaid, auditAll } from './scenario-audit.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -239,6 +239,23 @@ export function suggestedAnswers(questions) {
   });
 }
 
+/**
+ * The model a step names: 1 is the first main model of the run's configuration, 2 the second; 'auto' (''): Kurultay
+ * chooses. Undefined: the step says nothing of it. A scenario that needs more models than the run has does not run on one.
+ */
+export function modelOf(cfg, no) {
+  if (no === undefined) return undefined;
+  if (no === 'auto') return '';
+  const main = (cfg.endpoints ?? []).filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
+  if (!main[no - 1]) throw new Error(`this scenario needs ${no} main models, the run has ${main.length} (scripts/bench-config.mjs: BENCH_SECOND_PROVIDER, BENCH_ZAI_MODELS)`);
+  return main[no - 1];
+}
+
+/** The agent a step names: 'other' is the next bundled one after the run's own (undefined: the run's own) */
+export function agentOf(all, own, named) {
+  return named === 'other' ? all[(all.indexOf(own ?? all[0]) + 1) % all.length] : named ?? own;
+}
+
 async function main() {
   const f = flags(process.argv.slice(2));
   const out = resolve(f.out ?? 'scenario-out');
@@ -265,7 +282,8 @@ async function main() {
   const cfgFile = join(home, 'config.json');
   // a catalog check runs no model: no configuration needed
   const cfgSaved = existsSync(cfgFile) ? readFileSync(cfgFile, 'utf8') : '{}';
-  harness = { home, cfgFile, cfgSaved };
+  const { AGENT_IDS, AGENTS } = await import(pathToFileURL(join(root, 'dist', 'src', 'agents', 'specs.js')).href);
+  harness = { home, cfgFile, cfgSaved, agents: AGENT_IDS, title: (id) => AGENTS[id].title };
   const svc = new DesktopService({});
   // the agent of every session of this run (Settings › Agents › Sessions)
   const agent = typeof f.agent === 'string' ? f.agent : undefined;
@@ -407,10 +425,18 @@ async function main() {
         }
         if (step.send) {
           // no mode: the agent reads from the message whether to answer, plan or change
-          if (!id) id = (await svc.call('sessions.start', { project, text: step.send })).id;
-          else await svc.call('sessions.send', { id, text: step.send });
+          // (`model`, `agent`: chosen for this message and those after it, as in the conversation's two lists)
+          const on = modelOf(JSON.parse(cfgSaved), step.model);
+          const by = step.agent ? agentOf(harness.agents, agent, step.agent) : undefined;
+          const pick = { ...(on === undefined ? {} : { model: on }), ...(by ? { agent: by } : {}) };
+          if (on !== undefined || by) rec.events.push({ at: Date.now() - t0, what: `chosen: ${[on === '' ? 'the model Auto' : on, by && harness.title(by)].filter(Boolean).join(', ')}` });
+          if (!id) id = (await svc.call('sessions.start', { project, text: step.send, ...pick })).id;
+          else await svc.call('sessions.send', { id, text: step.send, ...pick });
         }
+        const had = rec.turns.length;
         await drive(svc, id, step, rec, dirOut, project, t0);
+        // (what the audit looks for: who was to do it)
+        for (const t of rec.turns.slice(had)) Object.assign(t, step.model ? { on: modelOf(JSON.parse(cfgSaved), step.model) } : {}, step.agent ? { by: harness.title(agentOf(harness.agents, agent, step.agent)) } : {});
       }
       // the skills the agent wrote: in Kurultay's skills of the project, with their files – nothing in the project
       if (skillsBefore && !validate) {
@@ -662,6 +688,9 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   const start = Date.now();
   try {
     rec.events.push({ at: Date.now() - t0, what: `Jira issue ${key}: ${issue.summary}` });
+    // (the model beside Run: this issue's own)
+    const on = modelOf(JSON.parse(harness.cfgSaved), j.model);
+    if (on !== undefined) await svc.call('jira.setModel', { key, model: on || 'auto' });
     const workOn = async () => {
       await svc.call('jira.run', { key, ...(agent ? { agent } : {}), source, mode: j.mode ?? 'auto', ...(j.note ? { note: j.note } : {}) });
       // an issue worked on with the person runs beside the one running by itself (the app keeps it by its key)
@@ -746,7 +775,7 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
     if (conv) writeFileSync(join(dirOut, 'conversation.json'), JSON.stringify(conv.turns.map((t) => ({ text: t.text, result: t.result })), null, 2));
     rec.jira = { status: run.result?.status, error: run.result?.error, branch, log: text, ...(conv ? { turns: conv.turns.length } : {}), ...(local ? { localKept: existsSync(join(local, 'yerel-not.txt')) && !(branch ? execFileSync('git', ['-C', local, 'show', '--name-only', '--format=', branch], { encoding: 'utf8' }) : '').includes('yerel-not.txt') } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
     writeFileSync(join(dirOut, 'jira.json'), JSON.stringify(rec.jira, null, 2));
-    rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
+    rec.turns.push({ n: 1, id: key, jira: true, ...(on ? { on } : {}), text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
   } finally {
     await fake.close();
     writeFileSync(harness.cfgFile, harness.cfgSaved);
@@ -888,7 +917,7 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
   const reviews = (t.mrReview ?? []).map((m, i) => {
     gl.commit(m.branch, m.change, m.title);
     gl.open({ iid: i + 1, title: m.title, description: m.description ?? '', author: 'dev', branch: m.branch, reviewers: ['reviewer'] });
-    return { id: `${gl.projectId}!${i + 1}`, iid: i + 1, title: m.title, files: Object.keys(m.change), mark: m.mark };
+    return { id: `${gl.projectId}!${i + 1}`, iid: i + 1, title: m.title, files: Object.keys(m.change), mark: m.mark, chosen: { model: m.model, agent: m.agent } };
   });
   const heads = Object.fromEntries((t.mrReview ?? []).map((m) => [m.branch, git(gl.bare, 'rev-parse', m.branch)]));
   // the developer's own folder: a clone, with a note of theirs not committed
@@ -936,7 +965,17 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
       return true;
     };
     // all of them at once
-    const sid = t.send ? (await svc.call('sessions.start', { project: mine, text: t.send })).id : undefined;
+    // (`model`, `agent` of a work: chosen for it, beside those of the others)
+    const cfgNow = JSON.parse(harness.cfgSaved);
+    const chosen = (x) => {
+      const on = modelOf(cfgNow, x.model);
+      const by = agentOf(harness.agents, agent, x.agent);
+      return { on, by, pick: { ...(on ? { model: on } : {}), ...(by ? { agent: by } : {}) } };
+    };
+    /** … as the audit reads it: the model and the agent chosen, and the agent that did it */
+    const told = ({ on, by }, named, ran) => ({ ...(on !== undefined ? { on } : {}), ...(named ? { by: harness.title(by), ran: ran ?? 'nobody' } : {}) });
+    const talk = chosen(t);
+    const sid = t.send ? (await svc.call('sessions.start', { project: mine, text: t.send, ...talk.pick })).id : undefined;
     if (sid) say(`conversation in the developer's folder: ${t.send}`);
     const sources = {};
     let auto = false;
@@ -944,15 +983,17 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
       const source = j.place === 'local' ? { kind: 'local', dir: mine } : { kind: 'git', repo, target: 'main' };
       sources[j.key] = source;
       const mode = j.mode ?? 'auto';
+      const { on, by } = chosen(j);
+      if (on !== undefined) await svc.call('jira.setModel', { key: j.key, model: on || 'auto' });
       // one Auto issue at a time: a second one goes into the queue behind it
       if (mode === 'auto' && auto) await svc.call('jira.queue.add', { key: j.key, source });
-      else await svc.call('jira.run', { key: j.key, source, mode, ...(agent ? { agent } : {}) });
+      else await svc.call('jira.run', { key: j.key, source, mode, ...(by ? { agent: by } : {}) });
       if (mode === 'auto') auto = true;
       say(`Jira ${j.key} (${mode}, ${j.place ?? 'git'}): ${j.summary}`);
     }
     await svc.call('reviews.list', { refresh: true });
     for (const r of reviews) {
-      await svc.call('reviews.start', { id: r.id, ...(agent ? { agent } : {}) });
+      await svc.call('reviews.start', { id: r.id, ...chosen(r.chosen).pick });
       say(`review of !${r.iid}: ${r.title}`);
     }
     // each one to its end (or the limit)
@@ -1030,7 +1071,7 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
       writeFileSync(join(dirOut, `turn-${n}.diff`), diff);
       writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), ev.map((e) => JSON.stringify(e)).join('\n') + (ev.length ? '\n' : ''));
       rec.turns.push({ n, id: tt.id, text: tt.text, model: tt.model, result: tt.result, hasAnswer: !!tt.answer, events: ev.length, seconds: out.seconds });
-      out.works.push({ work: 'session', mark: t.mark, status: tt.result?.status ?? 'failed', error: tt.result?.error, diff, models: modelsOf(ev) });
+      out.works.push({ work: 'session', ...told(talk, t.agent, s.agent && harness.title(s.agent.id)), mark: t.mark, status: tt.result?.status ?? 'failed', error: tt.result?.error, diff, models: modelsOf(ev) });
       out.mine = { path: mine, head: git(mine, 'rev-parse', 'HEAD') === mineHead, branch: git(mine, 'rev-parse', '--abbrev-ref', 'HEAD'), note: existsSync(join(mine, 'yerel-not.txt')) && readFileSync(join(mine, 'yerel-not.txt'), 'utf8') === NOTE, changed: status.filter((p) => p !== 'yerel-not.txt') };
     }
     for (const j of t.jira ?? []) {
@@ -1058,7 +1099,7 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
       writeFileSync(join(dirOut, `turn-${n}.answer.md`), comments.join('\n\n---\n\n'));
       const mr = fake.mrs.find((m) => m.source_branch === branch);
       rec.turns.push({ n, id: j.key, jira: true, text: `${j.summary}\n${j.description}`, result: { status: v.row.state === 'mr' ? 'done' : v.row.state, files: diffFilesOf(diff) }, hasAnswer: comments.length > 0, events: ev.length, seconds: out.seconds });
-      out.works.push({ work: j.key, mode: j.mode ?? 'auto', place: j.place ?? 'git', mark: j.mark, status: v.row.state, detail: v.row.detail, branch, mr: !!mr, files, diff, tree: conv?.project, models: modelsOf(ev) });
+      out.works.push({ work: j.key, ...told(chosen(j), j.agent, conv?.agent ? harness.title(conv.agent.id) : agentSaid(readFileSync(join(dirOut, `turn-${n}.log.txt`), 'utf8'))), mode: j.mode ?? 'auto', place: j.place ?? 'git', mark: j.mark, status: v.row.state, detail: v.row.detail, branch, mr: !!mr, files, diff, tree: conv?.project, models: modelsOf(ev) });
     }
     for (const r of reviews) {
       const d = await svc.call('reviews.get', { id: r.id });
@@ -1069,7 +1110,7 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
       writeFileSync(join(dirOut, `turn-${n}.answer.md`), [s.summary ?? '', ...findings.map((f) => `- ${f.path}:${f.line} [${f.severity}] ${f.body}`)].join('\n'));
       writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), ev.map((e) => JSON.stringify(e)).join('\n') + (ev.length ? '\n' : ''));
       rec.turns.push({ n, id: r.id, review: true, text: r.title, result: { status: s.status === 'draft' ? 'answered' : s.status ?? 'failed', files: [], ...(s.error ? { error: s.error } : {}) }, hasAnswer: !!s.summary || findings.length > 0, events: ev.length, seconds: out.seconds });
-      out.reviews.push({ id: r.id, iid: r.iid, title: r.title, own: r.files, status: s.status, error: s.error ?? d.error, findings, summary: s.summary, models: modelsOf(ev) });
+      out.reviews.push({ id: r.id, ...told(chosen(r.chosen), r.chosen.agent, s.agent), iid: r.iid, title: r.title, own: r.files, status: s.status, error: s.error ?? d.error, findings, summary: s.summary, models: modelsOf(ev) });
     }
     // the merge requests reviewed: their branches as they were; nothing published (a review by hand is a draft)
     out.branchesKept = Object.entries(heads).every(([b, h]) => git(gl.bare, 'rev-parse', b) === h);
