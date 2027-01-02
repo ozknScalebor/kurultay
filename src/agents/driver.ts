@@ -14,7 +14,7 @@ import { AcpClient, AcpError, TREE_MS, contentText, killTree, type AcpFormReply,
 import { agentEnv } from './fence.js';
 import { abortable, sleep } from '../util/async.js';
 import { isRunning, readySoon } from '../util/process-tree.js';
-import { AGENTS, endsTalk, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
+import { AGENTS, mayEndTalk, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
@@ -23,7 +23,7 @@ import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
 import { childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
-import { commandDir, inProject, isInside, realPlace, searchPlaces } from './places.js';
+import { commandDirs, inOneOf, inProject, isInside, realPlace, searchPlaces } from './places.js';
 
 /** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
 const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
@@ -330,6 +330,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   async newSession(cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<AcpSessionInfo> {
+    this.listed = false;
     const s = await this.need().newSession(cwd, this.mcp(mcpServers));
     await this.partThere();
     this.cwds.set(s.sessionId, cwd);
@@ -396,6 +397,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (await this.spec.behind?.({ home: this.opts.home, id: sessionId })) throw new Error(`it went on in an earlier version of ${this.spec.title} meanwhile, and this one does not know what was said there`);
     this.cwds.set(sessionId, cwd);
     this.said.set(sessionId, said.filter((x) => x.trim()).toSorted((a, b) => b.length - a.length));
+    this.listed = false;
     try {
       await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
       await this.partThere();
@@ -411,17 +413,20 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** the commands the agent says it has, and whether one is its own (not the project's): a message may begin with one ("/init") */
   private commands = new Map<string, boolean>();
 
-  /** which commands it has, it says a moment after the conversation is open */
+  /** … which it says for each conversation, a moment after that is open */
+  private listed = false;
   private async commandsSaid(): Promise<void> {
-    for (let i = 0; !this.commands.size && i < 40; i++) await sleep(50);
+    for (let i = 0; !this.listed && i < 40; i++) await sleep(50);
+    this.listed = true;
   }
 
-  /** does this message end the agent's conversation (see `endsTalk`)? */
+  /** will this message end the agent's conversation, by the commands the agent said it has? (Whether it did, its answer tells: `endedTalk`) */
   async ends(message: string): Promise<boolean> {
-    if (!this.spec.anew?.test(message)) return false;
+    if (!mayEndTalk(this.spec, message)) return false;
     await this.commandsSaid();
-    // (other names of a command of its own, as "/new" for "/clear", are not in its list)
-    return endsTalk(this.spec, message, this.opts.cwd, this.commands.size ? (name) => this.commands.get(name) ?? true : undefined);
+    // (the other names of it, as "/new" for "/clear", are not in the list; it has none when the project has a command of its first one)
+    const name = /^\/(\S+)/.exec(message)![1];
+    return this.commands.get(name) ?? this.commands.get(this.spec.anew!.name) ?? true;
   }
 
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
@@ -687,7 +692,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
       // (the window is the model's: an agent may have been told another one – qwenWindow)
       case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
-      case 'available_commands_update': this.commands = new Map(((u.availableCommands as Array<{ name: string; _meta?: { source?: string } }> | undefined) ?? []).map((c) => [c.name, c._meta?.source === 'builtin-command'])); emit({ type: 'other', update: u }); return;
+      case 'available_commands_update': this.commands = new Map(((u.availableCommands as Array<{ name: string; _meta?: { source?: string } }> | undefined) ?? []).map((c) => [c.name, c._meta?.source === 'builtin-command'])); this.listed = true; emit({ type: 'other', update: u }); return;
       default: {
         // OpenCode shortens the conversation (one that is resumed: it did before)
         if (conversation === sid && shortening(u) === 'started' && this.turnsRunning.has(sid)) emit({ type: 'shortened' });
@@ -762,17 +767,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return reply;
   }
 
-  /** the folder the command of a step runs in */
-  private folderOf(step: ToolStep, known: ToolStep | undefined, cwd: string): string {
-    return commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd, this.spec.folder);
+  /** the folders the command of a step may run in */
+  private foldersOf(step: ToolStep, known: ToolStep | undefined, cwd: string): { dirs: string[]; inside: boolean } {
+    return commandDirs({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd, this.spec.folder, this.spec.tellsFolder);
   }
 
   /** a command that only looks at the project, in its folder (one opened through a link has two names) */
   private looksOnly(step: ToolStep, known: ToolStep | undefined, cwd: string): boolean {
     const cmd = commandIn(step.input) ?? commandIn(known?.input);
-    const dir = this.folderOf(step, known, cwd);
     const real = realPlace(cwd) ?? cwd;
-    return !!cmd && (resolve(dir) === resolve(cwd) || realPlace(dir) === real) && [cwd, real].some((root) => onlyReads(cmd, root));
+    return !!cmd && this.foldersOf(step, known, cwd).dirs.every((dir) => resolve(dir) === resolve(cwd) || realPlace(dir) === real) && [cwd, real].some((root) => onlyReads(cmd, root));
   }
 
   private async decide(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
@@ -838,7 +842,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // these where it decides – a sub-agent's reading outside the project comes here whatever it is, see `subAgentHook`)
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length) {
       const free = [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? []), ...(this.spec.reads?.({ home: this.opts.home, installDir: this.opts.installDir, project: this.opts.cwd, settings: this.opts.settings }) ?? [])];
-      if (step.paths.every((p) => free.some((r) => inProject(p, r)))) return pick('allow_once');
+      if (step.paths.every((p) => inOneOf(p, free))) return pick('allow_once');
     }
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
     // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
@@ -867,7 +871,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (step.kind === 'execute' || (step.kind === 'other' && commandIn(step.input) && commandIn(known?.input))) {
         // the task came from an issue anyone could write: what reaches outside the work tree is refused
         const cmd = commandIn(step.input) ?? commandIn(known?.input) ?? (step.tool ? '' : commandOf(step));
-        const risk = !cmd ? 'is not told' : unattendedCommandRisk(cmd, this.opts.unattendedRoot, this.folderOf(step, known, this.opts.unattendedRoot));
+        const { dirs, inside } = this.foldersOf(step, known, this.opts.unattendedRoot);
+        const own = [this.opts.unattendedRoot, ...(inside ? dirs : [])];
+        const risk = !cmd ? 'is not told' : dirs.map((dir) => unattendedCommandRisk(cmd, own, dir)).find(Boolean);
         if (risk) {
           this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
           return pick('reject_once');

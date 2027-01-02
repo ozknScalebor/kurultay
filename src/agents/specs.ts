@@ -103,28 +103,30 @@ export interface AgentSpec {
   ready?(o: { home: string; installDir: string; say?: (text: string) => void }): Promise<{ left?: string }>;
   /** a conversation went on in an earlier version of the agent after this one took it over: this one would go on without what was said there */
   behind?(o: { home: string; id: string }): Promise<boolean>;
-  /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one (see `endsTalk`) */
-  anew?: RegExp;
-  /** has the project, or the person, a command of this name? That one runs then, and the agent's own of that name does not */
-  hasCommand?(project: string, name: string): boolean;
+  /**
+   * The command of the agent that ends its conversation ("/clear"): what follows is kept under an id it does not tell, so
+   * Kurultay opens a new one. `command`: a message that is one; `name`: the name it has in the agent's list of commands;
+   * `said`: its answer, when it did so – it does not while something runs in the background, and a command of the
+   * project with that name runs instead of it (see `endedTalk`).
+   */
+  anew?: { command: RegExp; name: string; said: RegExp };
   /** the folders outside the project it reads by itself: what it keeps of long outputs and tells the model of, its skills, folders the person added in its settings. Nobody is asked about a reading there */
   reads?(o: { home: string; installDir: string; project: string; settings?: Record<string, unknown> }): string[];
   /** the arguments with which its command tool is told the folder to run in, the first one named counts (any other it leaves out, and runs in the project) */
   folder: string[];
+  /** it tells its shell that folder by the name the step gave it, so "cd .." goes up by the words of that name also behind a link */
+  tellsFolder?: boolean;
   /** a path as it takes it from the model, where that is not the path as it was written */
   path?(written: string): string;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
 
-/**
- * Does this message end the agent's conversation (AgentSpec.anew)? Not when the project has a command of that name: that one
- * runs. `own`: whether the agent lists one of that name as its own, once it has said which commands it has.
- */
-export function endsTalk(spec: AgentSpec, message: string, project: string, own?: (name: string) => boolean): boolean {
-  const [, name] = (spec.anew?.test(message) && /^\/(\S+)/.exec(message)) || [];
-  return !!name && (own ? own(name) : !spec.hasCommand?.(project, name));
-}
+/** Is this message a command that ends the agent's conversation – or one of the project with that name? */
+export const mayEndTalk = (spec: AgentSpec, message: string): boolean => !!spec.anew?.command.test(message);
+
+/** Did this message end the agent's conversation? Known by its answer: the files of a project's commands come and go while the agent runs, and it goes by its own rules for them */
+export const endedTalk = (spec: AgentSpec, message: string, answer: string): boolean => mayEndTalk(spec, message) && spec.anew!.said.test(answer);
 
 /**
  * "/clear" with more behind it, in other lines: to the agent all of it is the command, and what was to be done then was lost.
@@ -347,10 +349,7 @@ export const qwen: AgentSpec = {
   interactive: (args) => args.filter((a) => a !== '--acp'),
   askPersonTool: true,
   // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
-  anew: /^\/(clear|reset|new)(\s|$)/,
-  // (also a skill of that name)
-  hasCommand: (project, name) => ['md', 'toml'].some((x) => existsSync(join(project, '.qwen', 'commands', `${name}.${x}`)))
-    || [join(project, '.qwen'), join(project, '.agents'), join(homedir(), '.agents')].some((d) => existsSync(join(d, 'skills', name, 'SKILL.md'))),
+  anew: { command: /^\/(clear|reset|new)(\s|$)/, name: 'clear', said: /^Context cleared\. Previous messages are no longer in context\.$/m },
   // (Storage.getProjectTempDir, getUserSkillsDirs, … of its own: a sub-agent's reading outside the project comes to Kurultay, see subAgentHook)
   reads({ home, installDir, project, settings }) {
     const own = userSettings(qwen, settings) as { context?: { includeDirectories?: unknown }; advanced?: { runtimeOutputDir?: unknown } };
@@ -365,6 +364,7 @@ export const qwen: AgentSpec = {
     ];
   },
   folder: ['directory'],
+  tellsFolder: true,
   path: asQwenReads,
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },

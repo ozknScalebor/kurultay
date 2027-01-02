@@ -13,7 +13,7 @@ import { projectStateDir } from '../config.js';
 import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
 import { AgentHost, agentFor, userMcpServers } from './host.js';
-import { AGENTS, behindCommand, endsTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { AGENTS, behindCommand, endedTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
 import { textCallError } from './text-call.js';
 
 export interface CliRunOptions {
@@ -81,6 +81,9 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
   const label = o.ask ? 'cli-ask' : 'cli';
   const steps = new Set<string>();
   let answer = '';
+  let done: CliRunResult;
+  /** the message that stood below a "/clear" */
+  let next: string | undefined;
   try {
     const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), ...(o.signal ? { signal: o.signal } : {}), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
     const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
@@ -88,10 +91,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
     let sid: string | undefined;
     const file = lastFile(app.root, agent);
-    // ("/clear" with what is to be done then below it: that is a new conversation)
-    const { rest } = (endsTalk(h.rt.spec, message, app.root) && behindCommand(message)) || {};
-    if (rest) message = rest;
-    if (o.resume && !rest && existsSync(file) && h.rt.canLoad) {
+    if (o.resume && existsSync(file) && h.rt.canLoad) {
       const last = (JSON.parse(readFileSync(file, 'utf8')) as { sessionId?: string }).sessionId;
       if (last) sid = await h.rt.loadSession(last, app.root, h.mcp).then(() => last, () => undefined);
       if (!sid) note('the last conversation could not be resumed – a new one starts');
@@ -124,18 +124,22 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     });
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
-    // (a command that ends the conversation stands alone; --continue finds none after it)
-    const anew = await h.rt.ends(message);
-    const stop = await h.rt.prompt(sid, (anew ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
-    if (anew && stop === 'end_turn') rmSync(file, { force: true });
+    // (a command that ends the conversation stands alone)
+    const stop = await h.rt.prompt(sid, (await h.rt.ends(message) ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
     write('\n');
+    // (… --continue finds none after it; and what stood below it is done in a new one)
+    if (endedTalk(h.rt.spec, message, answer)) {
+      rmSync(file, { force: true });
+      if (!o.signal?.aborted) next = behindCommand(message)?.rest;
+    }
     // (the text of a tool call is no end of a work: the command says so, and ends with an error)
     const written = stop === 'end_turn' ? host.textCall(h) : undefined;
     // (nor is an answer the model had to give because it did the same again and again: an answer to a question may be good)
     const stalled = stop === 'end_turn' && host.repeated(h);
     if (stalled) note(`\n  · ${REPEATED}`);
-    return { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || (stalled && !o.ask ? REPEATED : stop), answer: answer.trim(), agent: title, sessionId: sid };
+    done = { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || (stalled && !o.ask ? REPEATED : stop), answer: answer.trim(), agent: title, sessionId: sid };
   } finally {
     await host.close().catch(() => undefined);
   }
+  return next ? cliRun(app, next, { ...o, resume: false }) : done;
 }

@@ -50,6 +50,10 @@ describe('sub-agents of an agent that reports them over ACP', () => {
         // (… which goes by the words of a path: "link/.." is another folder than it takes it for)
         assert.equal(asked(tool, { [name]: `${cwd}/link/../third/x` }, mode), process.platform === 'win32' ? undefined : 'ask', `${tool} ${mode}`);
         assert.equal(asked(tool, { [name]: `${cwd}/src/../third/x` }, mode), undefined);
+        // (… and takes " ../x" for a folder of the project, which its tool does not)
+        for (const place of [' ../third/x', `\t${resolve(outside)}`, `\u00a0${resolve(outside)}`, ' ~', '~ ']) assert.equal(asked(tool, { [name]: place }, mode), 'ask', `${tool} ${mode} "${place}"`);
+        assert.equal(asked(tool, { [name]: [outside] }, mode), 'ask', 'a place that is none');
+        for (const place of [` ${join(cwd, 'src')}`, ' src/a.ts ']) assert.equal(asked(tool, { [name]: place }, mode), undefined, `${tool} ${mode} "${place}"`);
       }
       assert.equal(asked(tool, { [name]: outside }, 'auto-edit', true), undefined);
       assert.equal(asked(tool, { [name]: [outside] }), 'ask', 'a place that is none');

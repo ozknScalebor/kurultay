@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
 import { descendants } from '../../src/util/process-tree.js';
 import { AgentRuntime, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
-import { asQwenReads, commandDir, inProject, isInside, searchPlaces } from '../../src/agents/places.js';
+import { asQwenReads, asSystem, commandDirs, inOneOf, inProject, isInside, searchPlaces } from '../../src/agents/places.js';
 import { NetworkFence } from '../../src/agents/fence.js';
-import type { AgentSpec } from '../../src/agents/specs.js';
+import { AGENTS, type AgentSpec } from '../../src/agents/specs.js';
 import { TREE_WAIT } from '../helpers.js';
 
 /** The ACP client and the agent runtime, against a scripted fake agent (no real agent, no model). */
@@ -596,7 +596,7 @@ describe('agent runtime', () => {
     };
     assert.deepEqual(await judged(app, calls), { plain: '', directory: '', workdir: 'jira', cwd: 'jira', both: '', empty: '', outside: 'jira' }, 'OpenCode: workdir, else cwd');
     assert.deepEqual(await judged(app, calls, { spec: { ...fakeSpec, folder: ['directory'] } }), { plain: '', directory: 'jira', workdir: '', cwd: '', both: 'jira', empty: '', outside: '' }, 'Qwen Code: directory');
-    assert.equal(commandDir({ directory: '/x' }, '/w', []), '/w', 'an agent without one');
+    assert.deepEqual(commandDirs({ directory: '/x' }, '/w', []), { dirs: ['/w'], inside: true }, 'an agent without one');
   });
 
   it('a path is judged as the agent takes it: without the blanks around it, and without the "\\" a shell would need', { skip: process.platform === 'win32' }, async () => {
@@ -648,6 +648,60 @@ describe('agent runtime', () => {
     }), { read: 'jira review session', edit: 'jira session', back: 'jira', deep: 'jira', plain: 'jira session', cat: 'jira session' });
   });
 
+  it('the folder of a command is judged by each way there is to it: by its words, as the system goes it, and where a link leads to', { skip: process.platform === 'win32' }, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-ways-'));
+    for (const d of ['app/releases/v1', 'app/packages/ui', 'app/node_modules/@org', 'beside', 'data/in']) mkdirSync(join(root, d), { recursive: true });
+    const app = join(root, 'app');
+    symlinkSync(join(app, 'releases', 'v1'), join(app, 'current'));
+    symlinkSync(join(app, 'packages', 'ui'), join(app, 'node_modules', '@org', 'ui'));
+    symlinkSync(join(root, 'data'), join(app, 'data'));
+    const ui = join(app, 'node_modules', '@org', 'ui');
+    assert.deepEqual(await judged(app, {
+      // (the project by the way of the system, the folder above it by the words – OpenCode runs it there)
+      up: command('rm -rf beside', { workdir: `${app}/current/../..` }), relative: command('touch a', { workdir: 'current/../..' }), cat: command('cat beside/secret.txt', { workdir: `${app}/current/../..` }), status: command('git status', { workdir: `${app}/current/../..` }),
+      // (its shell stands in packages/ui and knows of no other name for it)
+      cd: command('cd ../../.. && rm -rf beside', { workdir: ui }), ls: command('cd ../.. && ls', { workdir: ui }), deep: command('cd ../.. && rm -rf x', { workdir: ui }), build: command('npm run build', { workdir: ui }), words: command('cd ../../.. && rm -rf beside', { workdir: 'node_modules/@org/ui' }),
+      // (what a link of the project leads to belongs to it, what is beside that does not)
+      data: command('make && rm -rf x', { workdir: join(app, 'data') }), 'data by its name': command(`rm -rf ${root}/data/in`, { workdir: join(app, 'data') }), 'beside data': command('rm -rf ../beside', { workdir: join(app, 'data') }), 'up from data': command('cd .. && rm -rf beside', { workdir: join(app, 'data') }),
+      outside: command('ls && make', { workdir: join(root, 'data') }),
+    }), { up: '', relative: '', cat: 'jira', status: 'jira', cd: '', ls: 'jira', deep: 'jira', build: 'jira', words: '', data: 'jira', 'data by its name': 'jira', 'beside data': '', 'up from data': '', outside: '' });
+    // (an agent whose shell is told the name of the folder goes up from there by its words)
+    assert.deepEqual(await judged(app, { cd: command('cd ../../.. && npm test', { workdir: ui }), out: command('cd ../../../.. && rm -rf beside', { workdir: ui }), up: command('cd beside && rm -rf deep', { workdir: `${app}/current/../..` }), here: command('rm -rf x', { workdir: join(app, 'data') }) }, { spec: { ...fakeSpec, tellsFolder: true } }), { cd: 'jira', out: '', up: '', here: 'jira' });
+    // (the same for a file: some of the agents' tools take the ".." out by the words, others do not)
+    assert.deepEqual(await judged(app, { read: read(`${app}/current/../../beside/a.txt`), edit: edit(`${app}/current/../../beside/b.txt`) }), { read: '', edit: '' });
+    mkdirSync(join(app, 'beside'));
+    writeFileSync(join(app, 'beside', 'a.txt'), '');
+    assert.equal(inProject(`${app}/current/../../beside/a.txt`, app), false);
+  });
+
+  it('where a path leads to costs next to nothing: one that never ends, one on a slow drive beside many folders', { skip: process.platform === 'win32' }, () => {
+    const app = mkdtempSync(join(tmpdir(), 'k-acp-long-'));
+    for (const p of [`${app}/../${'src/'.repeat(16_000)}x.ts`, `${app}/${'a/'.repeat(16_000)}${'../'.repeat(16_000)}x.ts`, `${app}/${'a/../'.repeat(800)}x.ts`]) {
+      const from = Date.now();
+      for (let i = 0; i < 10; i++) inProject(p, app);
+      assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms for a path of ${p.length} letters`);
+    }
+    assert.equal(asSystem(`${app}/${'a/'.repeat(4000)}${'../'.repeat(4000)}x.ts`), join(app, 'x.ts'));
+    const { native } = realpathSync;
+    const asked: string[] = [];
+    realpathSync.native = ((p: string) => { asked.push(p); return native(p); }) as typeof native;
+    try {
+      assert.equal(inOneOf('/mnt/slow/a.txt', Array.from({ length: 50 }, (_, i) => join(app, String(i)))), false);
+      mkdirSync(join(app, '1'));
+      assert.equal(inOneOf('/mnt/slow/a.txt', ['1', '1', '1'].map((n) => join(app, n))), false);
+    } finally { realpathSync.native = native; }
+    assert.deepEqual(asked.filter((p) => p.startsWith('/mnt')), ['/mnt/slow/a.txt']);
+  });
+
+  it('a search by name: a "\\" in the name of the project, a row of letters that holds a "["', { skip: process.platform === 'win32' }, async () => {
+    const app = join(mkdtempSync(join(tmpdir(), 'k-acp-name-')), 'pro\\ject');
+    mkdirSync(join(app, 'sub'), { recursive: true });
+    assert.deepEqual(await judged(app, {
+      all: glob('**/*.txt'), sub: glob('*.txt', join(app, 'sub')), row: glob('{a..c}{1..3}/*.txt'), capitals: glob('{A..Z}/*'), up: glob('../*'),
+      bracket: glob('{Z..a}.]{Z..a}.]/beside/*'), other: glob('{a..Z}.]./beside/*'),
+    }), { all: 'jira review session', sub: 'jira review session', row: 'jira review session', capitals: 'jira review session', up: '', bracket: '', other: '' });
+  });
+
   it('a turn of a session that only reads: a command that only looks is allowed, any other step is refused and said; a review says nothing', async () => {
     const command = (cmd: string) => JSON.stringify({ call: { toolCallId: cmd, title: cmd, kind: 'execute', rawInput: { command: cmd } } });
     const edit = JSON.stringify({ call: { toolCallId: 'e', title: 'write a.txt', kind: 'edit', locations: [{ path: '/w/a.txt' }] } });
@@ -669,8 +723,8 @@ describe('agent runtime', () => {
     }
   });
 
-  it('a command that ends the conversation is none when the project has one of that name', async () => {
-    const spec = { ...fakeSpec, anew: /^\/(clear|reset|new)(\s|$)/ };
+  it('a command that ends the conversation is none when the project has one of that name, by the agent\'s list', async () => {
+    const spec = { ...fakeSpec, anew: AGENTS.qwen.anew };
     let rt = runtime({ spec });
     await rt.start();
     let s = await rt.newSession('/w');
@@ -686,9 +740,16 @@ describe('agent runtime', () => {
     await list(['clear', 'builtin-command'], ['new', 'skill-dir-command']);
     assert.equal(await early, false);
     assert.deepEqual(await ends(), [true, false, false, true, false, false], '(its own list has "clear" and not the other names of it)');
-    // … also "clear" itself; and a command that is taken out of the project again is none
-    await list(['clear', 'skill-dir-command']);
-    assert.deepEqual(await ends(), [false, true, true, true, false, false]);
+    // … "clear" itself: its other names are none of the agent's then
+    await list(['clear', 'skill-dir-command'], ['reset', 'builtin-command']);
+    assert.deepEqual(await ends(), [false, false, false, true, false, false]);
+    // (it says them for each conversation, a moment after that is open – one that says none goes by what it said before)
+    await rt.newSession('/w');
+    const next = rt.ends('/clear');
+    await list(['clear', 'builtin-command']);
+    assert.equal(await next, true);
+    await rt.newSession('/w');
+    assert.equal(await rt.ends('/clear'), true);
     await rt.close();
     const other = runtime();
     assert.equal(await other.ends('/clear'), false, 'an agent without such a command');

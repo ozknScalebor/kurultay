@@ -8,11 +8,21 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { atHome } from './opencode-acp.js';
 
-/** the folder a command is to run in, when the step names one: `names` are the arguments the agent's tool has for it (AgentSpec.folder) – it leaves out any other, and the command runs in the project */
-export function commandDir(input: unknown, root: string, names: string[]): string {
+/**
+ * The folders a command may be in when it starts: `names` are the arguments the agent's tool has for the folder of a step
+ * (AgentSpec.folder) – it leaves out any other, and the command runs in the project. "link/.." is another folder by its
+ * words (OpenCode takes it so, and a shell that is told it) than as the system goes it; and a shell that is not told how
+ * it came there (`told`: it is, AgentSpec.tellsFolder) is in the folder a link leads to: "cd .." goes up from that one.
+ * `inside`: the path stays in the project, whichever way it is gone (so the folder its link leads to belongs to it).
+ */
+export function commandDirs(input: unknown, root: string, names: string[], told = false): { dirs: string[]; inside: boolean } {
   const raw = (input ?? {}) as Record<string, unknown>;
   const dir = raw[names.find((n) => raw[n] !== undefined) ?? ''];
-  return typeof dir === 'string' && dir.trim() ? asSystem(inFull(dir, root)) : root;
+  const at = typeof dir === 'string' && dir.trim() ? inFull(dir, root) : root;
+  const ways = at === root ? [root] : [...new Set([join(at), asSystem(at)])];
+  // (Windows starts it under the name it is given)
+  const led = told || process.platform === 'win32' ? [] : ways.map((d) => realPlace(d) ?? d);
+  return { dirs: [...new Set([...ways, ...led])], inside: ways.every((d) => inProject(d, root)) };
 }
 
 /** a path as an agent gave it, in full, its ".." left in it (on Windows "D:x" is on that drive, wherever the project is) */
@@ -28,9 +38,19 @@ function inFull(p: string, root: string): string {
 export function asSystem(p: string): string {
   if (process.platform === 'win32' || !p.startsWith('/')) return join(p);
   if (!/\/\.\.(\/|$)/.test(p)) return p;
-  let at = '/';
-  for (const part of p.split('/')) at = part === '..' ? posix.dirname(isLink(at) ? realPlace(at) ?? at : at) : posix.join(at, part);
-  return at;
+  // (the system goes no path as long as this)
+  if (p.length > 4096) return posix.normalize(p);
+  let at: string[] = [];
+  for (const part of p.split('/')) {
+    if (part !== '..') {
+      if (part && part !== '.') at.push(part);
+      continue;
+    }
+    const here = `/${at.join('/')}`;
+    if (isLink(here)) at = (realPlace(here) ?? here).split('/').slice(1);
+    at.pop();
+  }
+  return `/${at.join('/')}`;
 }
 
 function isLink(p: string): boolean {
@@ -40,24 +60,46 @@ function isLink(p: string): boolean {
 /** is p (absolute, or relative to root) inside root? By where it points: root/../x is not. */
 export function isInside(p: string, root: string): boolean {
   const at = inFull(p, root);
+  return under(at, root) && under(asSystem(at), root);
+}
+
+/** is a full path in this folder, by the words of both */
+function under(at: string, root: string): boolean {
   const win = process.platform === 'win32' || /^[a-zA-Z]:/.test(root);
-  const norm = (x: string, parts = true): string => {
+  const norm = (x: string, parts: boolean): string => {
     // (Windows may take the blanks and dots behind a ".." for nothing)
     const y = parts ? x.replace(/\\/g, '/') : x;
     const s = posix.normalize(win ? y.replace(/(^|\/)\.[. ]*\.[. ]*(?=\/|$)/g, '$1..') : y).replace(/\/+$/, '');
     return process.platform === 'win32' ? s.toLowerCase() : s;
   };
-  const within = (a: string, r: string): boolean => a === r || a.startsWith(r + '/');
   // (elsewhere a "\" is a letter of a name: "/w\x" is not in /w)
-  return [at, asSystem(at)].every((a) => within(norm(a), norm(root)) && (win || within(norm(a, false), norm(root, false))));
+  return (win ? [true] : [true, false]).every((parts) => { const [a, r] = [norm(at, parts), norm(root, parts)]; return a === r || a.startsWith(`${r}/`); });
 }
 
 /** is p inside the project at root, also by another name of it? (A project opened through a link has two.) */
 export function inProject(p: string, root: string): boolean {
-  if (isInside(p, root)) return true;
-  const at = inFull(p, root);
-  const top = realPlace(root);
-  return !!top && (isInside(at, top) || isInside(realPlace(at) ?? at, top));
+  return inOneOf(p, [root]);
+}
+
+/** … in one of these folders (what the path leads to is asked once: it may be on a slow drive, and there can be a hundred of them) */
+export function inOneOf(p: string, roots: string[]): boolean {
+  const seen = new Map<string, { ways: string[]; real?: string[] }>();
+  const of = (root: string): { ways: string[]; real?: string[] } => {
+    const at = inFull(p, root);
+    const known = seen.get(at) ?? { ways: [...new Set([at, asSystem(at)])] };
+    seen.set(at, known);
+    return known;
+  };
+  if (roots.some((r) => of(r).ways.every((a) => under(a, r)))) return true;
+  return roots.some((r) => {
+    const top = realPlace(r);
+    if (!top) return false;
+    const it = of(r);
+    if (it.ways.every((a) => under(a, top))) return true;
+    // (by its words, too: some of the agents' tools take the ".." out first)
+    it.real ??= [...new Set([it.ways[0], join(it.ways[0])])].flatMap((a) => realPlace(a) ?? it.ways);
+    return it.real.every((a) => under(a, top));
+  });
 }
 
 /** where a path leads to when links are followed; none: there is nothing, or it is "C:" – the folder Kurultay itself is in on that drive */
@@ -84,7 +126,8 @@ export function searchPlaces(input: { pattern?: unknown; path?: unknown } | unde
   // (on Windows a "\" stands in paths, but the agent may take it for a part of a name's writing, as elsewhere: "\.\." is "..")
   const places = each.flatMap((p) => (process.platform === 'win32' ? [true, false] : [false]).map((parts) => searchPlace(p, base, parts)));
   // (a drive stays "C:/": "C:" alone is another folder)
-  return places.every((p): p is string => p !== undefined) ? [...new Set(places.flatMap((p) => [p, asSystem(p)]).map((p) => posix.normalize(p.replace(/\\/g, '/')).replace(/(?<=[^:/])\/$/, '')))] : undefined;
+  const win = process.platform === 'win32' || /^[a-zA-Z]:/.test(root);
+  return places.every((p): p is string => p !== undefined) ? [...new Set(places.flatMap((p) => [p, asSystem(p)]).map((p) => posix.normalize(win ? p.replace(/\\/g, '/') : p).replace(/(?<=[^:/])\/$/, '')))] : undefined;
 }
 
 /** … of a pattern without alternatives: as far as it is plain (a folder may be called "project (1)", also written "project\ \(1\)") */
@@ -103,8 +146,11 @@ const GROUP = process.platform === 'win32' ? /\{([^{}]*)\}/ : /(?<!\\)\{([^{}]*)
 
 /** the patterns a pattern with {a,b} stands for; none: too many to look at */
 function alternatives(pattern: string): string[] | undefined {
-  // (a row of numbers or letters is a name, whichever it is)
-  let all = [pattern.replace(/\{-?\w+\.\.-?\w+(\.\.-?\w+)?\}/g, 'x')];
+  // (a row of numbers or letters is a name, whichever it is – but between "Z" and "a" there is a "[", which begins a part
+  // of the pattern: {Z..a}.] is [.], too)
+  const row = /\{(-?\w+)\.\.(-?\w+)(?:\.\.-?\w+)?\}/g;
+  if ([...pattern.matchAll(row)].some(([, a, b]) => /^[A-Z]$/i.test(a) && /^[A-Z]$/i.test(b) && /[a-z]/.test(a) !== /[a-z]/.test(b))) return undefined;
+  let all = [pattern.replace(row, 'x')];
   for (let i = 0; i < 20 && all.length < 1000; i++) {
     if (!all.some((p) => GROUP.test(p))) return all;
     all = all.flatMap((p) => {

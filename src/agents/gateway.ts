@@ -240,10 +240,11 @@ export function subAgentHook(input: { tool_name?: string; permission_mode?: stri
     // a reading outside the project is asked about where the agent itself works. A sub-agent has another mode ("auto-edit"),
     // which allows that by itself: it read any file of the computer, with nobody asked, also where nobody watches
     // – and so did the agent itself where the project's own settings allow it, which count for nothing where nobody watches,
-    // and with a ".." in the path, which it judges by the words: "link/.." is not in the project.
+    // and where it judges the path as it is written and not as its tool takes it: "link/.." is not in the project, " ../x"
+    // neither.
     // (every place it names: a tool leaves out an argument it does not have)
     const places = [t.file_path, t.path].filter((p) => p !== undefined && p !== null);
-    const decides = !alone && /^(default|plan)$/.test(input.permission_mode ?? '') && !places.some((p) => /(^|[\\/])\.\.([\\/]|$)/.test(String(p)));
+    const decides = !alone && /^(default|plan)$/.test(input.permission_mode ?? '') && places.every((p) => typeof p === 'string' && asQwenReads(p) === p && !/(^|[\\/])\.\.([\\/]|$)/.test(p));
     const free = ownScreen || decides || places.every((p) => typeof p === 'string' && !!input.cwd && inProject(asQwenReads(p), input.cwd));
     return free ? (here ? say(here) : {}) : say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about what is read outside the project.' });
   }

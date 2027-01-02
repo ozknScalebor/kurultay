@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { cliRun } from '../../src/agents/cli.js';
 import { agentHomeFor } from '../../src/agents/host.js';
 import { createApp } from '../../src/app.js';
+import { wordsOf } from '../../src/attachments/store.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { file } from '../attachment-files.js';
 import { desktopAgentKit, say, told, until, write, type DesktopAgentKit } from '../desktop-agent.js';
@@ -125,6 +126,7 @@ describe('a message that begins the agent\'s conversation anew', () => {
       for (const text of ['/clear', 'Three']) await svc.call('sessions.send', { id, text });
       const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 3 ? x : undefined; }, 60_000, 'the turns after Stop');
       assert.deepEqual([s.turns.map((t) => t.text), ((await svc.call('sessions.takeUnsent', { id })) as { text: string }).text], [['Begin', '/clear', 'Three'], 'One\n\n/clear\n\nTwo']);
+      assert.ok(!('wrote' in s), 'what the box was made of is Kurultay\'s own');
       // … and sent from there again: three turns, as it was meant – also when the app was closed meanwhile
       const sent = async (text: string, n: number) => {
         const { turns: { length } } = await kit.session(svc, id);
@@ -161,6 +163,56 @@ describe('a message that begins the agent\'s conversation anew', () => {
       assert.ok(heard[0].startsWith(told(project)) && heard[0].includes(rest.replace(pic.mark, '').trim()), heard[0]);
       if (rest.includes(pic.mark)) assert.match(heard[0], /picture\.png/);
     }
+  });
+
+  it('… also when more was written while it ran: that comes after it; and when it is stopped, all of it is in the box', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const go = join(project, 'go');
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    try {
+      const first = await start(project, 'Begin');
+      await until(async () => (await kit.session(svc, first)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+      // (it waits for the folder, so what is written meanwhile waits behind it)
+      const id = await start(project, '/clear\n\nNow do Y');
+      for (const text of ['and Z', '/new', 'Two']) await svc.call('sessions.send', { id, text });
+      writeFileSync(go, '');
+      const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 4 ? x : undefined; }, 60_000, 'its turns');
+      assert.deepEqual(s.turns.map((t) => [t.text, !!t.anew]), [['/clear', true], ['Now do Y\n\nand Z', false], ['/new', true], ['Two', false]]);
+    } finally { kit.script = script; }
+  });
+
+  it('what was written and stopped, sent from the box: the messages it was, with their files and every word', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const { mark } = (await svc.call('files.add', { name: 'picture.png', path: file('picture.png') })) as { mark: string };
+    const go = join(project, 'go');
+    const script = kit.script;
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    const about = 'Add these commands to the help page:\n\n/clear\n\n/export\n\nEach with one line.';
+    try {
+      for (const [written, turns] of [
+        [[about], [about]],
+        [[`What is in it?\n\n${mark}`, '/clear', 'Now do Y'], [`What is in it?\n\n${mark}`, '/clear', 'Now do Y']],
+        [['/new Build the login page\n\nIt has two fields.'], ['/new', 'Build the login page\n\nIt has two fields.']],
+        [['One', `/clear\nNow do Y\n\n${mark}`], ['One', '/clear', `Now do Y\n\n${mark}`]],
+      ]) for (const closed of [false, true]) {
+        rmSync(go, { force: true });
+        const id = await start(project, 'Begin');
+        await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+        for (const text of written) await svc.call('sessions.send', { id, text });
+        if (closed) await again(); else await svc.call('sessions.stop', { id });
+        await kit.ended(svc, id);
+        const { text } = (await svc.call('sessions.takeUnsent', { id })) as { text: string };
+        assert.equal(text, written.join('\n\n'));
+        // (the window keeps all files below all words)
+        const box = [wordsOf(text), ...(text.includes(mark) ? [mark] : [])].join('\n\n');
+        await svc.call('sessions.box', { id, text: box });
+        await svc.call('sessions.send', { id, text: box });
+        const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length > turns.length ? x : undefined; }, 60_000, 'the turns of the box');
+        assert.deepEqual(s.turns.slice(1).map((t) => t.text), turns, String(closed));
+        assert.deepEqual(s.turns.slice(1).map((t) => !!t.anew), turns.map((t) => /^\/(clear|new)$/.test(t)));
+      }
+    } finally { kit.script = script; }
   });
 
   it('one the agent refuses – a command still runs in the background – ends nothing, and what was to be told is told with the next message', async () => {
@@ -286,6 +338,38 @@ describe('a message that begins the agent\'s conversation anew', () => {
       }
       assert.deepEqual([heard.length, heard[0].split('Earlier in this session').length], [1, 2], heard[0]);
     }
+  });
+
+  it('such a command that is written or deleted while the agent runs: what it did counts, not the list it gave at the start', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const id = await start(project, 'The word is ANANAS');
+    await kit.ended(svc, id);
+    const own = (name: string) => join(project, '.qwen', 'commands', `${name}.md`);
+    mkdirSync(dirname(own('clear')), { recursive: true });
+    for (const [name, text] of [['clear', '/clear prod'], ['new', '/new component Button\n\nin blue'], ['clear', '/reset returns 500 in our app, why?']]) {
+      writeFileSync(own(name), 'Do it: {{args}}\n');
+      await svc.call('skills.save', { target: project, name: 'kod-stili', body: `---\nname: kod-stili\ndescription: style\n---\nSTYLE ${text.length}\n`, enabled: true, always: true, keywords: [] });
+      const turn = (await send(id, text)).turns.at(-1)!;
+      assert.deepEqual([!!turn.anew, turn.text, heard.at(-1)], [false, text, text]);
+      // (nothing was told beside it: it is, with the next message, and once)
+      await send(id, 'Go on');
+      assert.ok(heard[0].includes('ANANAS'), heard.join('\n---\n'));
+      assert.match(heard.at(-1)!, new RegExp(`The instructions changed since[\\s\\S]*STYLE ${text.length}[\\s\\S]*Go on$`));
+      await send(id, 'And now?');
+      assert.equal(heard.at(-1), 'And now?');
+      rmSync(own(name));
+    }
+    // it is gone: "/clear" is the agent's own again, and the conversation after it is the one that goes on
+    await again();
+    writeFileSync(own('clear'), 'Do it\n');
+    await send(id, 'Once more');
+    rmSync(own('clear'));
+    assert.equal((await send(id, '/clear')).turns.at(-1)!.anew, true);
+    await send(id, 'The word is KIRAZ');
+    assert.deepEqual([heard.length, heard[0].startsWith('[Kurultay]')], [1, true], heard.join('\n---\n'));
+    await again();
+    await send(id, 'Which word?');
+    assert.deepEqual([heard.length, heard[0].includes('KIRAZ')], [2, true], heard.join('\n---\n'));
   });
 
   it('… also after a restart, with the pictures of before, and stopped before the agent had it: it is told of it', async () => {

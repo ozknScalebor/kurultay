@@ -181,7 +181,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       // (as OpenCode with Kurultay's part in it: a command it has comes as a message that names it)
       const text = parts.map((x) => x.text ?? '').join('').replace(/^\[Kurultay\] Run the command \/init\b/, 'Create AGENTS.md.');
       const word = /^\/(clear|reset|new)(\s|$)/.exec(text)?.[1];
-      if (word && !commandsOf(s.cwd).includes(word)) {
+      // (the files of the project's commands as they are now; the other names of "clear" are none when the project has that one)
+      if (word && !commandsOf(s.cwd).some((name) => name === word || name === 'clear')) {
         if (s.busy) {
           s.busy = false;
           throw new Error("Stop the current session's running background tasks before starting a new session.");

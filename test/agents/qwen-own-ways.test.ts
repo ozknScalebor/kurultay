@@ -6,14 +6,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AgentEvent, PermissionAsk } from '../../src/agents/driver.js';
 import { AgentHost, type RunHandle } from '../../src/agents/host.js';
 import { jiraAgentRun, STALLED_NOTE } from '../../src/agents/jira-run.js';
-import { AGENTS } from '../../src/agents/specs.js';
+import { AGENTS, endedTalk } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
@@ -242,7 +242,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     const review = await session({ permissions: 'read-only' }, work);
     const asked: PermissionAsk[] = [];
     const mine = await session({ permissions: 'ask-commands', second: true, ask: (a) => { asked.push(a); return 'reject'; } }, work);
-    for (const tool of ['glob', 'grep_search'] as const) for (const path of [' ../beside', `\t${outside}`, ` ${outside} `]) {
+    for (const tool of ['glob', 'grep_search'] as const) for (const path of [' ../beside', `\t${outside}`, ` ${outside} `, `\u00a0${outside}`, ` ~/${relative(homedir(), outside).replace(/\\/g, '/')}`]) {
       look(tool, path);
       const refused: string[] = [];
       const r = await jira(work, (e) => { if (e.type === 'refused') refused.push(e.why); });
@@ -418,11 +418,11 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     const s = await session();
     await s.say('The word is ANANAS');
     seen = [];
-    for (const command of ['/clear', '/reset', '/new x']) {
-      assert.match(command, AGENTS.qwen.anew!);
+    for (const command of ['/clear', '/reset', '/new x', '/clear\nNow do Y']) {
+      assert.match(command, AGENTS.qwen.anew!.command);
       assert.equal(await s.h.rt.ends(command), true, 'it lists "clear" as its own');
       const r = await s.say(command);
-      assert.deepEqual([r.stop, r.said, seen.length], ['end_turn', 'Context cleared. Previous messages are no longer in context.', 0]);
+      assert.deepEqual([r.stop, endedTalk(AGENTS.qwen, command, r.said), seen.length], ['end_turn', true, 0], r.said);
     }
     await s.say('The word is KIRAZ');
     assert.doesNotMatch(seen.at(-1)!.messages.map(wordsOf).join('\n'), /ANANAS/);
@@ -439,7 +439,8 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     script = (step) => (step ? { content: 'It runs.' } : shell('node -e "setTimeout(()=>{},20000)"', { is_background: true }));
     const busy = await session();
     await busy.say('The word is CEVIZ');
-    assert.match((await busy.say('/clear')).stop, /background tasks/);
+    const refused = await busy.say('/clear');
+    assert.deepEqual([/background tasks/.test(refused.stop), endedTalk(AGENTS.qwen, '/clear', refused.said)], [true, false], refused.said);
     script = () => ({ content: 'Heard.' });
     await busy.say('Which word?');
     assert.match(seen.at(-1)!.messages.map(wordsOf).join('\n'), /CEVIZ/);
@@ -457,12 +458,31 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     await s.say('The word is ANANAS');
     for (const [command, heard] of [['/clear prod\n\nand test', /EMPTY THE CACHE OF prod\n\nand test/], ['/new Button\nin blue', /SCAFFOLD Button\nin blue/], ['/reset', /DROP ALL TABLES/]] as const) {
       const name = /\w+/.exec(command)![0];
-      assert.deepEqual([AGENTS.qwen.hasCommand!(work, name), await s.h.rt.ends(command)], [true, false], name);
+      assert.equal(await s.h.rt.ends(command), false, name);
       seen = [];
-      assert.equal((await s.say(command)).said, 'Heard.');
+      const r = await s.say(command);
+      assert.deepEqual([r.said, endedTalk(AGENTS.qwen, command, r.said)], ['Heard.', false]);
       const all = seen.at(-1)!.messages.map(wordsOf).join('\n');
       assert.match(all, heard);
       assert.match(all, /ANANAS/, 'the conversation goes on');
     }
+  });
+
+  it('… also when that is written, or deleted, while it runs: its list does not say so, its answer does', async () => {
+    script = () => ({ content: 'Heard.' });
+    const s = await session();
+    await s.say('The word is ANANAS');
+    const file = join(s.work, '.qwen', 'commands', 'clear.md');
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, 'EMPTY THE CACHE OF {{args}}\n');
+    const ended = async (message: string) => { seen = []; return endedTalk(AGENTS.qwen, message, (await s.say(message)).said); };
+    // (the other names of its own one are none any more, either)
+    for (const message of ['/clear prod', '/reset returns 500 in our app, why?']) {
+      assert.equal(await ended(message), false, message);
+      assert.match(seen.at(-1)!.messages.map(wordsOf).join('\n'), /ANANAS/, message);
+    }
+    rmSync(file);
+    assert.equal(await ended('/clear'), true);
+    assert.equal(seen.length, 0);
   });
 });

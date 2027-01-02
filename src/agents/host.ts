@@ -138,8 +138,8 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
     interactive: (args) => [...args, '--interactive'],
     losesPictures: AGENTS[id].losesPictures,
     anew: AGENTS[id].anew,
-    hasCommand: AGENTS[id].hasCommand,
     folder: AGENTS[id].folder,
+    tellsFolder: AGENTS[id].tellsFolder,
     path: AGENTS[id].path,
     askPersonTool: AGENTS[id].askPersonTool,
     // what it says before it can start, and of earlier conversations it could not take over

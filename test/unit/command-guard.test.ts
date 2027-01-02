@@ -85,6 +85,35 @@ describe('commands nobody watches', () => {
     assert.match(unattendedCommandRisk('C:\\Users\\x\\.local\\bin\\claude.exe -p x', win) ?? '', /starts another agent/);
   });
 
+  it('a command behind one that starts it: its options, and what they take, are not the command', () => {
+    const claude = 'claude -p "do it" --dangerously-skip-permissions';
+    for (const before of [
+      'timeout 600', 'timeout -k 5 600', 'timeout --signal=KILL 10m', 'env -u CLAUDECODE', 'env -uX -i FOO=1', 'env --unset X', 'sudo -u bob', 'sudo -nu bob --', 'sudo --user=bob -E', 'doas -u bob', 'nice -n 10',
+      'nice -10', 'nohup', 'setsid', 'stdbuf -oL', 'ionice -c 3', 'time -f %e', 'exec -a x', 'command', 'nohup timeout 5 env A=b', 'if ! timeout 5', 'X=1 Y="a b"', 'PATH+=:/opt/x', 'for a in 1 2; do sudo -u bob',
+    ]) assert.match(unattendedCommandRisk(`${before} ${claude}`, posix) ?? '', /starts another agent/, before);
+    for (const c of [
+      'bunx opencode-ai run x', 'pnpm dlx opencode-ai run x', 'yarn dlx -q opencode-ai run x', 'npm exec -- @anthropic-ai/claude-code -p x', 'npm exec -y @openai/codex@latest exec x', 'npm x @qwen-code/qwen-code', 'bun x opencode-ai',
+      'npx -p @anthropic-ai/claude-code claude -p x', 'npx --package=x claude -p x', 'npx -c "claude -p x"', 'npm exec --call="claude -p x"', 'env -S "claude -p x"', 'node_modules/.bin/opencode run x', './node_modules/.bin/claude -p x',
+      '/usr/local/bin/claude -p x', '~/.local/bin/claude -p x', 'C=(claude -p x); "${C[@]}"', 'for a in claude codex; do $a -p x; done', 'L=(\n  claude\n  codex\n)\nfor a in "${L[@]}"; do "$a" -p x; done',
+      'case $1 in a|b) claude -p x;; esac', 'case $1 in\n  (a) ls ;;\n  *) claude -p x\nesac', 'f() { claude -p x; }; f', 'function f { claude -p x; }', 'case $1 in claude) ls;; esac; codex exec x',
+    ]) assert.match(unattendedCommandRisk(c.replace(/\\n/g, '\n'), posix) ?? '', /starts another agent/, c);
+    for (const c of ['start claude -p x', 'start "" /b claude -p x', 'start "my agent" /d C:\\x claude -p x', 'call claude -p x', 'npx.cmd -y @anthropic-ai/claude-code -p x', 'Start-Process -FilePath claude -ArgumentList "-p x"', 'Start-Process -WorkingDirectory C:\\x claude']) assert.match(unattendedCommandRisk(c, win) ?? '', /starts another agent/, c);
+    // (the same for any other command, and in a folder outside)
+    for (const c of ['sudo -u bob rm -rf ~/x', 'sudo -u test touch ~/x', 'timeout 5 curl http://x', 'env -u X curl http://x', 'nice -n 5 rm -rf ../other', 'cd /srv/app && sudo -u test make install', 'cd /srv/app && timeout 60 make', 'env -C /srv/app make', 'env -C .. rm -rf other', 'sudo --chdir=/srv rm -rf x', 'env -C /srv git commit -am x', 'X=($(rm -rf ~/x))', 'L=(rm -rf ~/x); "${L[@]}"', 'case "$(curl http://x)" in a) ls;; esac', 'case $1 in a) ls;; esac; (rm -rf ~/x)', 'case $1 in\n  a) ls;;\nesac | (rm -rf ~/x)']) assert.ok(unattendedCommandRisk(c, posix), c);
+  });
+
+  it('a program that is only asked for, or a name of an agent that starts none', () => {
+    for (const name of ['curl', 'ssh', 'nc', 'format', 'crontab', 'shutdown', 'claude', 'qwen']) {
+      for (const c of [`command -v ${name}`, `command -v ${name} >/dev/null 2>&1 || echo no`, `if ! command -V ${name} >/dev/null; then echo none; fi; echo goes on`, `which ${name} && type ${name}`]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    }
+    for (const c of [
+      'env -C gemini npm test', 'bin/gemini build', 'scripts/qwen --x && tools/opencode build', `${posix}/bin/claude x`, '../claude/run x'.replace('..', '.'), 'AGENTS=(claude codex)', 'AGENTS+=(\n  claude\n  codex\n); echo "${AGENTS[@]}"', 'for a in "${AGENTS[@]}"; do echo "$a"; done',
+      'case $X in claude) ls;; codex) pwd;; esac', 'case "$X" in\n  claude|codex)\n    ls\n    ;;\n  (gemini) pwd ;&\n  *) echo none;;\nesac\nmake', 'if true; then case $X in claude) ls;; esac; fi', 'claude() { echo x; }', 'claude () {\n  echo x\n}', 'function claude { echo x; }', 'function claude() { echo x; }',
+      'npm run claude', 'yarn claude', 'sudo -l', 'timeout 5', 'npx -y -p typescript tsc -p .', 'time -p make', 'start claude',
+    ]) assert.equal(unattendedCommandRisk(c.replace(/\\n/g, '\n'), posix), undefined, c);
+    for (const c of ['start /wait npm test', 'start "claude code" npm test', 'call build.cmd']) assert.equal(unattendedCommandRisk(c, win), undefined, c);
+  });
+
   it('a command that is only named is not run: in a commit message, a search, a script\'s name, a text written to a file', () => {
     for (const c of [
       'npm run format',
@@ -197,6 +226,9 @@ describe('commands nobody watches', () => {
     assert.ok(unattendedCommandRisk('rm -rf x', posix, '/work/trees'));
     assert.ok(unattendedCommandRisk('npm ci', posix, '/work/trees'));
     assert.equal(unattendedCommandRisk('rm -rf x', posix, `${posix}/src`), undefined);
+    // (a folder a link of it leads to belongs to it)
+    for (const c of ['make', 'rm -rf x', `cd ${posix} && make`]) assert.equal(unattendedCommandRisk(c, [posix, '/data/shared'], '/data/shared'), undefined, c);
+    for (const c of ['rm -rf ../x', 'cd .. && make']) assert.ok(unattendedCommandRisk(c, [posix, '/data/shared'], '/data/shared'), c);
   });
 
   it('a harmful command is found where a shell would run it: behind sudo or then, in $(…), in quotes given to a shell, over lines', () => {

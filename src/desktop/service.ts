@@ -12,6 +12,7 @@ import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMess
 import { hostName, mrApi, openRequest, repoPathOf, requestName, sameServer, serverName, serverOf, signsInTo, webOf } from '../integrations/git-host.js';
 import { JiraClient, JiraError, projectRepo, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
+import { asWritten } from './box.js';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
 import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, readStateFile, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
@@ -43,7 +44,7 @@ import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import type { StuckAnswer } from '../agents/gateway.js';
 import { textCallError } from '../agents/text-call.js';
-import { AGENT_IDS, AGENTS, behindCommand, endsTalk, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
+import { AGENT_IDS, AGENTS, behindCommand, endedTalk, isAgentId, mayEndTalk, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
@@ -406,6 +407,8 @@ export interface SessionData {
   notes?: string[];
   /** written and not sent (the turn it waited for was stopped, the app closed): it goes back into the box */
   box?: string;
+  /** … the messages that is, each as it was written (see box.ts) */
+  wrote?: string[];
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -1080,7 +1083,7 @@ export class DesktopService extends EventEmitter {
       case 'sessions.send': {
         // (a turn that runs: what waits for it is looked at when it begins)
         if (!this.running.has(s('id'))) this.windowHolds('session', s('agent') || this.get(s('id')).agent?.id || '', typeof p.model === 'string' ? p.model : this.get(s('id')).model);
-        const [first, ...later] = this.asWritten(this.get(s('id')), fewFiles(s('text')));
+        const [first, ...later] = asWritten(fewFiles(s('text')), this.get(s('id')).wrote ?? [], (x) => this.mayEndTalk(this.get(s('id')), x));
         const r = this.sendWritten(s('id'), first, modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
         for (const text of later) this.sendWritten(s('id'), text, modeOf(s('mode')));
         this.setBox(s('id'), '');
@@ -1418,7 +1421,7 @@ export class DesktopService extends EventEmitter {
     // (at once: the end of the turn it waits for may take longer than the app has to close)
     for (const id of [...this.early.keys()]) this.unwait(id);
     for (const [id, r] of this.running) {
-      for (const w of [r.next, r.after]) if (w) this.intoBox(id, w.text);
+      for (const w of [r.next, r.after]) if (w) this.intoBox(id, w.parts);
       r.next = r.after = undefined;
       r.ctl.abort(new Error('Kurultay was closed'));
     }
@@ -2008,7 +2011,7 @@ export class DesktopService extends EventEmitter {
     const unsent = this.unsent.get(s.id);
     // the conversation the findings of a local review are worked on in: how many are left, and the way back to it
     const local = s.mr ? undefined : this.local.of(s.project, s.id);
-    const { turns: _turns, box, ...head } = s;
+    const { turns: _turns, box, wrote: _wrote, ...head } = s;
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
     const stopping = own ? own.ctl.signal.aborted : this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
@@ -2040,37 +2043,29 @@ export class DesktopService extends EventEmitter {
     const turns: Array<{ parts: string[]; weigh: boolean }> = [];
     for (const [i, part] of w.parts.entries()) {
       const weigh = !!w.weigh?.[i];
-      const last = i && !this.endsTalk(s, part) && !this.endsTalk(s, w.parts[i - 1]) ? turns.at(-1)! : undefined;
+      const last = i && !this.mayEndTalk(s, part) && !this.mayEndTalk(s, w.parts[i - 1]) ? turns.at(-1)! : undefined;
       if (last) [last.parts, last.weigh] = [[...last.parts, part], last.weigh && weigh];
       else turns.push({ parts: [part], weigh });
     }
     return turns.map((t) => ({ ...t, text: t.parts.join('\n\n') }));
   }
 
-  /** Does this text end the conversation of the session's agent ("/clear")? */
-  private endsTalk(s: SessionData, text: string): boolean {
-    return endsTalk(AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))], text, s.project);
+  /** Is this a command that ends the conversation of the session's agent ("/clear") – or one of the project with that name? */
+  private mayEndTalk(s: SessionData, text: string): boolean {
+    return mayEndTalk(AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))], text);
   }
 
-  /**
-   * A text that is sent, as the messages it was written as: where a stopped turn put what waited back into the box, a line
-   * "/clear" in it was a message of its own – with words before it the agent took it for one of them. (In a text written as
-   * one, a pasted one say, it is a line like any other.)
-   */
-  private asWritten(s: SessionData, text: string): [string, ...string[]] {
-    if (!s.box) return [text];
-    const parts = [''];
-    for (const x of text.split(/(\n\s*\n)/)) {
-      if (!x.includes('\n') && this.endsTalk(s, x.trim())) parts.push(x, '');
-      else parts.push(parts.pop()! + x);
-    }
-    const [first = text, ...later] = parts.filter((x) => x.trim());
-    return [first, ...later];
+  /** … with no word behind it */
+  private onlyClears(s: SessionData, text: string): boolean {
+    return this.mayEndTalk(s, text) && !/\s\S/.test(text);
   }
 
   /** A message to wait for the turn that runs: the next turn has all that was written, in order (see `waiting`) */
   private static queue(live: LiveTurn, text: string, mode: Turn['mode'], weigh = false) {
-    const at = live.ctl.signal.aborted ? 'after' : 'next';
+    DesktopService.wait(live, live.ctl.signal.aborted ? 'after' : 'next', text, mode, weigh);
+  }
+
+  private static wait(live: LiveTurn, at: 'after' | 'next', text: string, mode: Turn['mode'], weigh: boolean) {
     const was = live[at];
     live[at] = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], weigh: [...(was?.parts ?? []).map((_, i) => !!was!.weigh?.[i]), weigh] };
   }
@@ -2090,7 +2085,10 @@ export class DesktopService extends EventEmitter {
     const box = [text.trim(), this.unsent.get(id)].filter(Boolean).join('\n\n');
     if (box !== (s.box ?? '')) {
       if (box) s.box = box;
-      else delete s.box;
+      else {
+        delete s.box;
+        delete s.wrote;
+      }
       this.save(s);
     }
     return { ok: true };
@@ -2243,7 +2241,7 @@ export class DesktopService extends EventEmitter {
     })().catch(() => {
       // (it could not be sent – the models are being tested, say: what was written is not lost)
       if (this.early.get(id) === waiting) this.early.delete(id);
-      this.intoBox(id, waiting.parts.join('\n\n'));
+      this.intoBox(id, waiting.parts);
     });
     return { queued: true, next: false };
   }
@@ -2263,13 +2261,15 @@ export class DesktopService extends EventEmitter {
   }
 
   /** What was written and is not sent goes back into the box, as it was written */
-  private intoBox(id: string, text: string): void {
+  private intoBox(id: string, parts: string[]): void {
+    const text = parts.join('\n\n');
     const add = (had: string | undefined) => (had ? `${had}\n\n${text}` : text);
     this.unsent.set(id, add(this.unsent.get(id)));
     // (kept with the session: the app may be closing)
     const s = this.sessions.get(id);
     if (s) {
       s.box = add(s.box);
+      s.wrote = [...(s.wrote ?? []), ...parts];
       this.save(s);
     }
     this.changed('session', id);
@@ -2280,7 +2280,7 @@ export class DesktopService extends EventEmitter {
     const waiting = this.early.get(id);
     if (!waiting) return;
     this.early.delete(id);
-    this.intoBox(id, waiting.parts.join('\n\n'));
+    this.intoBox(id, waiting.parts);
   }
 
   /** The run of a Manual issue while Kurultay itself is at it: its work tree is made ready, or the work is handed on */
@@ -3538,9 +3538,6 @@ export class DesktopService extends EventEmitter {
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
-    // "/clear" with what is to be done then below it: the command is a turn of its own, and the rest the next one
-    const { command, rest } = (this.endsTalk(s, text) && behindCommand(text)) || {};
-    if (command) text = command;
     const log = new WorkLog('session');
     // one kind of turn: the agent reads from the message whether to answer, plan or change – no mode is chosen
     const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
@@ -3549,7 +3546,6 @@ export class DesktopService extends EventEmitter {
     const ctl = new AbortController();
     const live: LiveTurn = { ctl, log };
     this.running.set(s.id, live);
-    if (rest) DesktopService.queue(live, rest, mode, extra.weigh);
     // its agent works again: not ended while it waits for this turn
     clearTimeout(this.idleAgents.get(s.id));
     this.idleAgents.delete(s.id);
@@ -3566,7 +3562,7 @@ export class DesktopService extends EventEmitter {
       const [next, ...later] = live.next && !ctl.signal.aborted ? this.waiting(s, live.next) : [];
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${titleOf(next.text).split('\n')[0].slice(0, 160)}`);
       // stopped: what waited is not sent – it goes back into the box, as it was written
-      else if (live.next) this.intoBox(s.id, live.next.text);
+      else if (live.next) this.intoBox(s.id, live.next.parts);
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
@@ -3596,9 +3592,9 @@ export class DesktopService extends EventEmitter {
           log.step('warn', `your message could not be sent: ${errorMessage(e)} – it is in the box again`);
           t.log = log.snapshot();
           this.save(s);
-          this.intoBox(s.id, after.text);
+          this.intoBox(s.id, after.parts);
         }
-      } else if (after) this.intoBox(s.id, after.text);
+      } else if (after) this.intoBox(s.id, after.parts);
       this.endWhenIdle(s);
     });
   }
@@ -3741,6 +3737,8 @@ export class DesktopService extends EventEmitter {
     /** the message is a command that ends the agent's conversation: nothing is told beside it – and it did end it */
     let alone = false;
     let ended = false;
+    /** what it would have been told with any other message */
+    let untold: string[] = [];
     /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
     const has = () => heard || (sent && !!sid && !!h?.rt.answered.has(sid));
     let agentWas: SessionData['agent'];
@@ -3849,7 +3847,7 @@ export class DesktopService extends EventEmitter {
       // the conversation the agent has: all turns, or those after the one that ended it (/clear)
       const since = s.turns.slice(s.turns.findLastIndex((x) => x.anew) + 1);
       // (… of which no agent has one that was stopped before it had it – told as it was written, see unreadNote –, or a "/clear" that ended nothing)
-      const earlierOnes = () => since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text)) && (x.answer || !this.endsTalk(s, x.text)));
+      const earlierOnes = () => since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text)) && (x.answer || !this.onlyClears(s, x.text)));
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       const again = !!sid && !h.rt.has(sid);
@@ -3999,6 +3997,7 @@ export class DesktopService extends EventEmitter {
       const asked = withWords(t.text);
       // (a command that ends the conversation is one only when it stands alone)
       alone = await h.rt.ends(asked);
+      if (alone) untold = [...told, ...(earlier ? [withHistory([earlier], '').trim()] : [])];
       const message = alone ? asked : [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
@@ -4027,14 +4026,21 @@ export class DesktopService extends EventEmitter {
         stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
-      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error)
-      ended = alone && stop === 'end_turn' && !ctl.signal.aborted;
+      ended = endedTalk(h.rt.spec, asked, said.text);
       if (ended) {
         this.forgetTalks(this.talkOf(s));
         s.agent = { id: agent };
         // (what was to be told of the conversation until here – not what was done in the folder for other work, or came just now)
         s.notes = s.notes?.filter((n) => n.startsWith(OTHER_WORK) || !had.includes(n));
         t.anew = true;
+        // what is to be done then stood below it: to the agent all of it was the command. It is the next message, before any written since
+        const { command, rest } = behindCommand(t.text) ?? {};
+        if (command && rest) {
+          t.text = command;
+          const { next } = live;
+          live.next = undefined;
+          for (const [i, part] of [rest, ...(next?.parts ?? [])].entries()) DesktopService.wait(live, 'next', part, next?.mode ?? t.mode, i ? !!next?.weigh?.[i - 1] : !!t.weigh);
+        }
         log.step('info', 'the conversation starts anew: the agent is told nothing of what was said until here', [], { stage: 'agent' });
       }
       // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)
@@ -4105,9 +4111,11 @@ export class DesktopService extends EventEmitter {
     } finally {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
-      if ((!has() || (alone && !ended)) && agentWas) s.agent = agentWas;
+      if (!has() && agentWas) s.agent = agentWas;
       if (has()) notesTold();
-      else if (!this.endsTalk(s, t.text)) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      // (a "/clear" that ended nothing – it was refused, or the project has a command of that name now: told with the next message)
+      if (has() && !ended && untold.length) s.notes = [...untold, ...(s.notes ?? [])];
+      if (!has() && !this.onlyClears(s, t.text)) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
