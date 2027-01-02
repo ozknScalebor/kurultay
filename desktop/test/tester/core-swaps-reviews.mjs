@@ -107,6 +107,7 @@ export const swaps = [
   // ---- Stop of a review
   ['integration/desktop-stop-review.test.js', "reviewer((step) => [finding(2, 'const'), deaf][step]);", "globalThis.__bridge.deaf = undefined;\n        reviewer((step) => [finding(2, 'const'), deaf][step]);", PROGRAMS],
   ['integration/desktop-stop-review.test.js', "const pid = Number(/build in (\\d+)/.exec(JSON.stringify((await get(2)).review))[1]);\n        await wait(200);", `${DEAF}\n        const pids = globalThis.__bridge.deaf.flatMap((x) => x.pids);`, PROGRAMS],
+  ['integration/desktop-stop-review.test.js', "until(() => h.seen > 0, 10_000 + TREE_WAIT, 'the second comment')", "until(() => h.seen > 0, 60_000, 'the second comment')", 'a real agent takes some seconds for each of the two steps before it, more on a busy machine; the time of the Stop itself is measured after this'],
   ['integration/desktop-stop-review.test.js', 'until(() => !lives(pid),', 'until(() => pids.every((p) => !lives(p)),', PROGRAMS],
   ['integration/desktop-stop-review.test.js', "reviewer((step) => [deaf][step], /You review a change in a project/);", "globalThis.__bridge.deaf = undefined;\n        reviewer((step) => [deaf][step], /You review a change in a project/);", PROGRAMS],
   ['integration/desktop-stop-review.test.js', "'the command');\n        await wait(200);\n        const t0 = Date.now();\n        await svc.call('local.stop', { root });", `'the command');\n        ${DEAF}\n        const t0 = Date.now();\n        await svc.call('local.stop', { root });`, PROGRAMS],

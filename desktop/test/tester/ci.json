@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:13:13.285153422",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/2","what":"files:gitlab","only":""}]
+  "at": "2027-01-02T12:13:19.001990313",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"jira2:gitlab","only":"manual in project: my,finish with a commit,refuses the push,a weak model,a sub-agent does,a feature branch that is only here,run pressed twice,the jira query,too small for the agent,for a reason outside"}]
 }
