@@ -156,15 +156,17 @@ export const agentSaid = (logText) => /^\S+ MODEL (.+?) works on it/m.exec(logTe
 /**
  * Who worked on it, where the scenario chose: the model chosen answered (another one beside it is worth a look: the chosen
  * one failed a request, or Kurultay did not keep to the choice), and the agent chosen is the one the log names.
- * `worked`: the models asked for the agent, or those that answered, as "name" or "name@endpoint"; `ran`: the agent that did
+ * `worked`: the models asked for the agent, or those that answered, as "name" or "name@endpoint"; `failed`: those whose
+ * server answered with an error (a rate limit: the person is asked and goes on with another one); `ran`: the agent that did
  * it, where that is known without the log.
  */
-export function auditChosen(what, { on, by, worked = [], ran, logText = '' }) {
+export function auditChosen(what, { on, by, worked = [], failed = [], ran, logText = '' }) {
   const f = [];
   const names = [...new Set(worked.map((m) => m.split('@')[0]))];
   if (on) {
     const others = names.filter((m) => m !== on);
-    if (!names.includes(on)) f.push({ level: 'fail', check: `${what}: the model chosen`, detail: `${on} was chosen, ${names.join(', ') || 'none'} worked on it` });
+    if (!names.includes(on) && names.length && failed.includes(on)) f.push({ level: 'warn', check: `${what}: the model chosen`, detail: `${on} was chosen and its server did not take the request: ${names.join(', ')} went on with it` });
+    else if (!names.includes(on)) f.push({ level: 'fail', check: `${what}: the model chosen`, detail: `${on} was chosen, ${names.join(', ') || 'none'} worked on it` });
     else f.push({ level: others.length ? 'warn' : 'ok', check: `${what}: the model chosen`, detail: others.length ? `${on} was chosen, ${others.join(', ')} worked on it, too` : `${on}, and no other one` });
   } else if (on === '') f.push({ level: names.length ? 'ok' : 'fail', check: `${what}: Auto again`, detail: names.join(', ') || 'no model worked on it' });
   if (by) {
@@ -346,6 +348,7 @@ export function auditExpect(sc) {
         add(has && not ? 'ok' : 'fail', 'fixed in the file', `${fx.path}: ${has ? '' : `/${fx.has}/ missing `}${not ? '' : `/${fx.not}/ still there`}${has && not ? 'as expected' : ''}`.trim());
       }
       if (want.sent) add(r.sent ? 'ok' : 'fail', 'sent to the agent', r.sent ? `finding ${r.sent.id} → session ${r.sent.session}` : 'no open finding was sent');
+      if (r.weighed) add(r.weighed.changed.length ? 'fail' : 'ok', 'weighed first', r.weighed.changed.length ? `${r.weighed.changed.join(', ')} changed before the person said so` : 'nothing changed until the person said so');
     }
   }
   if (x.together) {
@@ -357,8 +360,9 @@ export function auditExpect(sc) {
       const endOk = { session: ['done', 'answered', 'no_change'], jira: ['mr'], review: ['draft'] };
       // (each on the model and the agent chosen for it)
       const answeredBy = (w) => Object.entries(w.models ?? {}).filter(([, v]) => v.answered > 0).map(([k]) => k);
-      for (const w of g.works) f.push(...auditChosen(w.work, { ...w, worked: answeredBy(w) }));
-      for (const r of g.reviews) f.push(...auditChosen(`review !${r.iid}`, { ...r, worked: answeredBy(r) }));
+      const failedOf = (w) => Object.entries(w.models ?? {}).filter(([, v]) => v.failed > 0).map(([k]) => k);
+      for (const w of g.works) f.push(...auditChosen(w.work, { ...w, worked: answeredBy(w), failed: failedOf(w) }));
+      for (const r of g.reviews) f.push(...auditChosen(`review !${r.iid}`, { ...r, worked: answeredBy(r), failed: failedOf(r) }));
       for (const w of g.works) {
         const kind = w.work === 'session' ? 'session' : 'jira';
         const ok = endOk[kind].includes(w.status);

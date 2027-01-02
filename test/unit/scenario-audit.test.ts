@@ -195,6 +195,9 @@ describe('scenario audit: how the agent worked', () => {
     const work = { work: 'KUR-81', on: 'm2', by: 'Agent B', ran: 'Agent B', status: 'mr', mr: true, branch: 'b', files: [], models: { m2: { answered: 3, failed: 0 } } };
     const g = (w: object) => a.auditExpect({ expect: { together: true }, turns: [], together: { works: [w], reviews: [{ iid: 1, on: 'm1', by: 'Agent A', ran: 'Agent A 1.2.3', status: 'draft', findings: [], own: [], models: { m1: { answered: 1, failed: 0 }, m2: { answered: 0, failed: 1 } } }], models: {}, posts: 0, branchesKept: true } });
     assert.deepEqual([levels(g(work), 'KUR-81: the model chosen'), levels(g(work), 'KUR-81: the agent chosen'), levels(g(work), 'review !1: the model chosen'), levels(g(work), 'review !1: the agent chosen')], [['ok'], ['ok'], ['ok'], ['ok']]);
+    // its server did not take the request (a rate limit), the person was asked and went on with another: worth a look, no fault
+    assert.deepEqual(levels(g({ ...work, models: { m2: { answered: 0, failed: 1 }, m1: { answered: 3, failed: 0 } } }), 'KUR-81: the model chosen'), ['warn']);
+    assert.deepEqual(levels(g({ ...work, models: { m2: { answered: 0, failed: 1 } } }), 'KUR-81: the model chosen'), ['fail'], 'and no other one answered');
     assert.deepEqual([levels(g({ ...work, models: { m1: { answered: 3, failed: 0 } } }), 'KUR-81: the model chosen'), levels(g({ ...work, ran: 'nobody' }), 'KUR-81: the agent chosen')], [['fail'], ['fail']]);
   });
 
@@ -244,6 +247,9 @@ describe('scenario audit: how the agent worked', () => {
     // sent to the agent: the file as the agent left it decides
     const sent = a.auditExpect({ expect: { review: { findings: 1, sent: true, fixed: want.fixed } }, turns: [], review: { status: 'done', findings: [{ ...finding, suggestion: undefined }], before: { 'c.py': bug }, sent: { id: 'f1', session: 's1' }, final: { 'c.py': fixedText } } });
     assert.deepEqual(['sent to the agent', 'fixed in the file'].map((c) => levels(sent, c)[0]), ['ok', 'ok']);
+    // it is asked to weigh it first: nothing changes before the person says so
+    const weighed = (changed: string[]) => levels(a.auditExpect({ expect: { review: { sent: true } }, turns: [], review: { status: 'done', findings: [finding], before: { 'c.py': bug }, sent: { id: 'f1', session: 's1' }, weighed: { changed } } }), 'weighed first');
+    assert.deepEqual([weighed([]), weighed(['c.py'])], [['ok'], ['fail']]);
     assert.deepEqual(levels(a.auditExpect({ expect: { review: want }, turns: [] }), 'review'), ['fail'], 'no review ran');
   });
 

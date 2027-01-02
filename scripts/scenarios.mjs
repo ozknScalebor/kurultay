@@ -416,10 +416,11 @@ async function main() {
         if (step.localReview) {
           const sent = await localReview(svc, project, step, rec, dirOut, agent);
           if (sent) {
+            // (the agent weighs it and changes nothing; what then happens, the person says in the same conversation: the next step)
+            id = sent;
             await drive(svc, sent, step, rec, dirOut, project, t0);
-            // the files as the agent left them
-            rec.review.final = Object.fromEntries(Object.keys(rec.review.before).map((p) => [p, existsSync(join(project, p)) ? readFileSync(join(project, p), 'utf8') : null]));
-            writeFileSync(join(dirOut, 'review.json'), JSON.stringify(rec.review, null, 2));
+            const now = readAll(project, Object.keys(rec.review.before));
+            rec.review.weighed = { changed: Object.keys(now).filter((p) => now[p] !== (rec.review.after ?? rec.review.before)[p]) };
           }
           continue;
         }
@@ -437,6 +438,11 @@ async function main() {
         await drive(svc, id, step, rec, dirOut, project, t0);
         // (what the audit looks for: who was to do it)
         for (const t of rec.turns.slice(had)) Object.assign(t, step.model ? { on: modelOf(JSON.parse(cfgSaved), step.model) } : {}, step.agent ? { by: harness.title(agentOf(harness.agents, agent, step.agent)) } : {});
+      }
+      // the files of a review's finding as the agent left them
+      if (rec.review?.sent) {
+        rec.review.final = readAll(project, Object.keys(rec.review.before));
+        writeFileSync(join(dirOut, 'review.json'), JSON.stringify(rec.review, null, 2));
       }
       // the skills the agent wrote: in Kurultay's skills of the project, with their files – nothing in the project
       if (skillsBefore && !validate) {
@@ -490,10 +496,15 @@ async function main() {
   process.exit(0);
 }
 
+/** files of a folder by their paths in it (null: there is none) */
+function readAll(dir, paths) {
+  return Object.fromEntries([...new Set(paths)].map((p) => [p, existsSync(join(dir, p)) ? readFileSync(join(dir, p), 'utf8') : null]));
+}
+
 /**
  * A local review of the project by the agent, as the Review › Local screen does it: its findings,
  * then Apply all (the fixes go into the files) and/or a finding sent to the agent (a session that
- * fixes it: returned, to be driven as a turn). Kept in rec.review and review.json.
+ * weighs it: returned, to be driven as a turn). Kept in rec.review and review.json.
  */
 async function localReview(svc, project, step, rec, dirOut, agent) {
   await svc.call('projects.add', { path: project }).catch(() => undefined);
@@ -509,7 +520,7 @@ async function localReview(svc, project, step, rec, dirOut, agent) {
       break;
     }
   }
-  const files = (paths) => Object.fromEntries([...new Set(paths)].map((p) => [p, existsSync(join(project, p)) ? readFileSync(join(project, p), 'utf8') : null]));
+  const files = (paths) => readAll(project, paths);
   const review = {
     status: st?.status,
     error: st?.error,
