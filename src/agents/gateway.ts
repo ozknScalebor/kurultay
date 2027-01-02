@@ -991,15 +991,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const forSummary = (h: ModelHandle): { messages: unknown[]; pictures: string[]; size: Size } => {
       const window = h.caps.contextWindow;
       const most = window - summaryRoom(window, body.max_tokens);
-      /** how many of these pictures it gets for sure */
-      const sees = (size: Size, which: readonly string[]): number => size.pictures - (size.tokens - this.costs(h, key, size.tokens, which)) / IMAGE_TOKENS;
       const over = (size: Size, which: readonly string[]): number => {
-        const given = sees(size, which);
-        const has = size.tokens - (size.pictures - given) * IMAGE_TOKENS;
-        const real = this.atMost(h, key, talk, { ...size, tokens: has, pictures: given });
+        const has = this.costs(h, key, size.tokens, which);
+        const sees = size.pictures - (size.tokens - has) / IMAGE_TOKENS;
+        const real = this.atMost(h, key, talk, { ...size, tokens: has, pictures: sees });
         // (whether a model can take a request is asked by the estimate alone: it has to fit by that, too – one that is
         // cut and then refused here comes again and again)
-        return Math.max((real - most) * (size.weight / Math.max(1, real - given * IMAGE_TOKENS)), (has - window + answerRoom(window)) * (size.weight / size.tokens));
+        return Math.max((real - most) * (size.weight / Math.max(1, real - sees * IMAGE_TOKENS)), (has - window + answerRoom(window)) * (size.weight / size.tokens));
       };
       // (its pictures go before anything of its text does, as many as it takes)
       const gone = new Set<number>();
@@ -1007,7 +1005,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const its = sizeOf(all, toolText);
       const without = (): Size => ({ ...its, tokens: its.tokens - gone.size * IMAGE_TOKENS, pictures: its.pictures - gone.size });
       for (const i of its.pictures === pictures.length ? leastPictures(all) : []) {
-        if (over(without(), left) <= 0 || !sees(without(), left)) break;
+        if (over(without(), left) <= 0) break;
         gone.add(i);
         left = pictures.filter((_, n) => !gone.has(n));
       }

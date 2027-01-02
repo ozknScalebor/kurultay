@@ -377,17 +377,18 @@ describe('the gateway for Claude Code', () => {
     await Promise.all(servers.map((s) => s.close()));
   });
   const setup = (...models: MockModel[]) => setupWith({}, ...models);
-  async function setupWith(o: { pauseWaitMs?: number; run?: Partial<Parameters<LlmGateway['issueKey']>[0]> }, ...models: MockModel[]) {
+  async function setupWith(o: ConstructorParameters<typeof LlmGateway>[2] & { run?: Partial<Parameters<LlmGateway['issueKey']>[0]> }, ...models: MockModel[]) {
     const s = await startMockServer(models);
     servers.push(s);
     const cfg = config({ endpoints: [{ name: 'a', baseUrl: s.url, apiKey: 'REAL' }] });
     const bus = recordingBus();
     const router = routerFor(cfg, models.map((m) => caps(m.id, 'a', { contextWindow: m.ctx, nativeTools: m.tools })), bus);
     router.speedBand = 0;
-    const g = new LlmGateway(router, bus, { pauseWaitMs: o.pauseWaitMs });
+    const { run, ...gw } = o;
+    const g = new LlmGateway(router, bus, gw);
     gateways.push(g);
     await g.start();
-    const key = g.issueKey({ purpose: 'session', ...o.run });
+    const key = g.issueKey({ purpose: 'session', ...run });
     const ask = async (body: object, o: { headers?: Record<string, string>; path?: string; key?: string } = {}) => {
       const res = await fetch(`http://127.0.0.1:${g.port}${o.path ?? '/v1/messages?beta=true'}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${o.key ?? key}`, 'x-claude-code-session-id': 's1', ...o.headers }, body: JSON.stringify({ model: 'auto', max_tokens: 1000, stream: true, messages: [{ role: 'user', content: 'hi' }], tools, ...body }) });
       const text = await res.text();
@@ -798,11 +799,16 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
     assert.equal(s.status, 200, `${JSON.stringify(asked)} ${s.text.slice(0, 200)}`);
     assert.deepEqual(asked.map((x) => x[2]), [400, 200]);
     assert.ok(asked[1]![1] >= 4096 && asked[1]![0] > 20_000, JSON.stringify(asked));
+    // … also where a short one would have room beside it as it is
+    asked.length = 0;
+    const near = await setup(counting(32_768, 0.325));
+    assert.equal((await near.ask({ messages: [...steps(12, 2000), { role: 'user', content: 'Sum up.' }], max_tokens: 8192 }, sum)).status, 200);
+    assert.ok(asked[0]![0] < 31_000 && asked.length === 2 && asked[1]![1] >= 4096, JSON.stringify(asked));
   });
 
   it('a server that says no count: an answer keeps its usual room as long as it may be there – held short it broke off each time in the middle of the same file', async () => {
-    const code = (i: number): string => `  if (this.rows.at(${i % 9}) !== undefined) { rows.push({ id: row.id, name: 'row', value: row.value }); }\n`.repeat(140);
-    const files = (n: number): object[] => [{ role: 'user', content: 'Read them' }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant', content: [use(`call${i}`, 'Read', { file_path: `/f${i}` })] }, { role: 'user', content: [result(`call${i}`, code(i))] }]).flat()];
+    const code = (i: number, lines = 140): string => `  if (this.rows.at(${i % 9}) !== undefined) { rows.push({ id: row.id, name: 'row', value: row.value }); }\n`.repeat(lines);
+    const files = (n: number, lines?: number): object[] => [{ role: 'user', content: 'Read them' }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant', content: [use(`call${i}`, 'Read', { file_path: `/f${i}` })] }, { role: 'user', content: [result(`call${i}`, code(i, lines))] }]).flat()];
     const { ask, s } = await setup(model({ ctx: 65_536, handler: () => ({ raw: sse(d({ content: 'Yes.' }), d({}, 'stop'), done) }) }));
     const rooms: Array<[number, number]> = [];
     for (let n = 8; n < 24; n++) {
@@ -811,18 +817,27 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
     }
     assert.ok(rooms.some(([has]) => has > 48_000 && has < 61_000), JSON.stringify(rooms));
     for (const [has, room] of rooms) assert.ok(room >= Math.min(4096, Math.max(1024, 65_536 - has - 300)), `${Math.round(has)}: ${room}`);
+    // (one that says it, and much more than was estimated, is believed: nothing it would refuse)
+    const asked: number[] = [];
+    const more = await setup(strict('m1', 32_768, 1.6, asked));
+    let n = 2;
+    for (let r = await more.ask({ messages: files(1, 30), max_tokens: 8192 }); r.status === 200; n++) r = await more.ask({ messages: files(n, 30), max_tokens: 8192 });
+    assert.ok(asked.length === n - 1 && asked.at(-2)! > 29_500, `${n}: ${asked.join(' ')}`);
   });
 
   it('a summary on a smaller model: pictures go before anything that was said does, those a tool gave first', async () => {
     const shots = (n: number, size: number): object[] => [{ role: 'user', content: [text('Make it look like this'), picture('THEIRS')] }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant', content: [use(`e${i}`, 'Edit', { file_path: '/a', text: `step ${i} ${'word '.repeat(size)}end ${i}` }), use(`p${i}`, 'Read', { file_path: `/s${i}.png` })] }, { role: 'user', content: [result(`e${i}`, 'ok'), result(`p${i}`, [picture(`SHOT${i}`)])] }]).flat()];
-    const { ask, s, router } = await setup(model({ ctx: 131_072, images: true, handler: (r) => (r.body.max_tokens === 8192 ? { status: 500, error: 'boom' } : { content: 'Yes.' }) }), model({ id: 'm2', images: true, handler: () => ({ content: '<summary>S</summary>' }) }));
+    const { ask, s, router, bus } = await setup(model({ ctx: 131_072, images: true, handler: (r) => (r.body.max_tokens === 8192 ? { status: 500, error: 'boom' } : { content: 'Yes.' }) }), model({ id: 'm2', images: true, handler: () => ({ content: '<summary>S</summary>' }) }));
     for (const h of router.list()) h.caps.images = true;
     const got = async (n: number, size: number): Promise<{ images: string[]; words: string }> => {
       for (const h of router.list()) Object.assign(h.health, { circuitOpenUntil: 0, consecutiveFailures: 0, failedAt: 0 });
+      const before = bus.ofType('llm.pictures').length;
       const r = await ask({ messages: [...shots(n, size), { role: 'user', content: 'Sum up.' }], max_tokens: 8192 }, sum);
       assert.equal(r.status, 200, r.text.slice(0, 200));
       const last = s.log.at(-1)!;
       assert.equal(last.body.model, 'm2');
+      const told = bus.ofType('llm.pictures').slice(before).filter((e) => e.source === 'm2@a').at(-1)?.data as { of: number; left: unknown[] } | undefined;
+      assert.deepEqual([told?.of ?? 0, told?.left.length ?? 0], [last.images.length, 0], 'what its server is asked about are these');
       return { images: last.images, words: JSON.stringify(last.body.messages) };
     };
     // 24 pictures alone are more than its window: as many stay as have room beside the words, the newest and the person's own
@@ -917,6 +932,12 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
       assert.equal(well.message().content[0]!.text, '<summary>All of it.</summary>', well.text);
       assert.deepEqual(bodies(once.s).map((b) => b.model), ['m1', 'm1']);
     }
+    // (silent in the middle of it: the person was asked while it was waited for, and the one they chose writes it)
+    const stuck: number[] = [];
+    const silent = await setupWith({ idleMs: 150, run: { pinned: 'm1@a', onStuck: (m) => { stuck.push(m.waitedMs); return Promise.resolve({ model: 'm2@a' }); } } }, model({ handler: () => ({ stallAfter: ['<summary>Half of ', 'it'], stallMs: 60_000 }) }), model({ id: 'm2', handler: () => ({ content: '<summary>All of it.</summary>' }) }));
+    const then = await silent.ask({ messages: [...steps(3, 500), { role: 'user', content: 'Sum up.' }] }, sum);
+    assert.equal(then.message().content[0]!.text, '<summary>All of it.</summary>', then.text);
+    assert.deepEqual([bodies(silent.s).map((b) => b.model), stuck.length], [['m1', 'm2'], 1]);
     // (any other answer is given while it is written)
     let end!: () => void;
     const { g, key } = await setup(model({ handler: () => ({ content: 'One. Two.', chunkMs: 1, thinks: new Promise<void>((r) => { end = r; }) }) }));
