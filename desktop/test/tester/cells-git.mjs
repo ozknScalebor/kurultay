@@ -1288,6 +1288,30 @@ cell('The agent makes the repository itself: the panel comes by itself', { featu
   await check('no remote: Push and Create are off and say why', () => shows(k, (s) => !s.push.on && !s.create.on && /has no remote/.test(s.flow)));
 });
 
+cell('The agent commits with a trailer, takes the commit back, makes a work tree of its own: the panel follows each, is locked while it asks, and a branch of the other tree is refused', { features: ['session-agent-uses-git', 'git-busy-lock', 'git-switch-branch', 'git-auto-look'] }, async (k, check) => {
+  const { dir } = await ownServer(k);
+  const text = plan(k, `İmzalı kaydet ${++n}`, [write('src/iz.js', '1\n'), run('git add -A && git commit -q -m "feat: ajanın işi" -m "Co-Authored-By: Ajan <ajan@corp.local>"')]);
+  const id = await begin(k, dir, text);
+  await k.asks().first().waitFor({ timeout: 60_000 });
+  await k.sideTab('Git');
+  await check('locked while the agent waits for an answer', () => shows(k, (s) => s.warns.some((x) => /A session works/.test(x)) && !s.commit.on && s.files.every((f) => f.off)));
+  await k.sideTab('Session');
+  await allowed(k, id);
+  await k.sideTab('Git');
+  await check('its commit stands in the list, nothing is left to commit', () => shows(k, (s) => s.commits[0] === 'feat: ajanın işi' && !s.files.length));
+  await k.sideTab('Session');
+  const t2 = plan(k, `Geri al ${n}`, [run('git reset -q --soft HEAD~1'), run('git worktree add -q ../yan -b yan/dal')]);
+  await k.send(t2);
+  await k.until(() => asked(k, t2).length, 'the turn');
+  await allowed(k, id);
+  await k.sideTab('Git');
+  await check('taken back: the commit is off the list, its file is there, ticked', () => shows(k, (s) => s.commits[0] === 'init: app' && s.files.length === 1 && s.files[0].on && s.files[0].st === 'A'));
+  const sw = await press(k, () => fromMenu(k, 'yan/dal', 'menuitemradio'));
+  await check('a branch that is checked out in the other work tree: refused, and where it is', () => (/already (checked out|used by)/.test(sw.error) && sw.error.includes('yan') && git(dir, 'branch', '--show-current') === 'main') || JSON.stringify(sw));
+  const c = await commits(k, [], 'feat: benim', { stay: true });
+  await check('the person commits it', () => same([c.error, git(dir, 'log', '-1', '--format=%s'), git(dir, 'status', '--porcelain')], ['', 'feat: benim', '']));
+});
+
 cell('The agent leaves a rebase half done: said, and what the panel cannot do is refused; it ends it in the next turn', { features: ['git-warnings', 'session-agent-uses-git', 'git-conflict-resolve', 'session-during-merge'] }, async (k, check) => {
   const { dir, bare } = await ownServer(k);
   const b = `is/rebase-${++n}`;
