@@ -75,9 +75,11 @@ describe('bundled agents', () => {
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
     // Kurultay's part in it, with the window of each model for what a read may take; told where to say that it is there
     const part = text.plugins.at(-1);
-    assert.deepEqual([part.package, part.options], [join(c.home, 'kurultay-plugin'), { windows: { auto: 32768, fast: 16384 }, sets: AGENTS.opencode.sets!.source }]);
+    assert.deepEqual([part.package, part.options], [join(c.home, 'kurultay-plugin'), { windows: { auto: 32768, fast: 16384 }, outside: 'ask', sets: AGENTS.opencode.sets!.source }]);
     // (what takes effect at once is asked about where edits are not: not where nothing is asked, or everything)
     for (const permissions of ['auto', 'ask-all', 'read-only'] as const) assert.equal(oc({ permissions }).text.plugins.at(-1).options.sets, undefined, permissions);
+    // … and what is beside the project in its repository, where outside is asked about
+    assert.deepEqual([{ permissions: 'auto' as const }, { permissions: 'auto' as const, unattended: true }, { permissions: 'ask-all' as const }, { permissions: 'read-only' as const }].map((o) => oc(o).text.plugins.at(-1).options.outside), ['allow', 'ask', 'ask', 'ask']);
     for (const f of ['opencode.json', '/w/OpenCode.jsonc', 'a/.opencode/plugins/x.js', '.opencode', 'C:\\w\\.opencode\\agents\\a.md']) assert.match(f, AGENTS.opencode.sets!);
     for (const f of ['my-opencode.json', 'opencode.json5', 'a.opencode/x', 'opencode/x.js', '.opencode-old/x']) assert.doesNotMatch(f, AGENTS.opencode.sets!);
     for (const f of ['package.json', 'server.js']) assert.equal(readFileSync(join(part.package, f), 'utf8'), readFileSync(fileURLToPath(new URL(`../../../agents/opencode/${f}`, import.meta.url)), 'utf8'));
@@ -163,8 +165,11 @@ describe('bundled agents', () => {
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     // a session and the Jira work send the model the tools it seldom needs only when it looks for them (all of them made
     // every request nearly twice as long); a review has every tool at hand: its findings come with Kurultay's own
-    const shell = () => json(join(AGENTS.qwen.prepare(ctx({})).env.QWEN_HOME, 'settings.json')).tools.shell;
-    assert.deepEqual(shell(), process.platform === 'win32' ? { enableInteractiveShell: false } : undefined);
+    const shell = (o: Partial<LaunchContext> = {}) => { const { env } = AGENTS.qwen.prepare(ctx(o)); return [join(env.QWEN_HOME, 'settings.json'), env.QWEN_CODE_SYSTEM_SETTINGS_PATH].map((f) => json(f).tools.shell); };
+    const noTerminal = { enableInteractiveShell: false };
+    assert.deepEqual(shell(), process.platform === 'win32' ? [noTerminal, noTerminal] : [undefined, undefined]);
+    // (where nobody watches Kurultay judges where a command starts, and the shell is told that in its terminal only: not the project's to change)
+    assert.deepEqual(shell({ permissions: 'auto', unattended: true }), process.platform === 'win32' ? [noTerminal, noTerminal] : [undefined, { enableInteractiveShell: true }]);
     assert.equal(AGENTS.qwen.prepare(ctx({})).env.QWEN_SERVE_NO_MCP_POOL, process.platform === 'win32' ? '1' : undefined, 'on Windows no pool of MCP servers: closing it ended other programs');
     const search = (o: Partial<LaunchContext>): unknown => json(join(AGENTS.qwen.prepare(ctx(o)).env.QWEN_HOME, 'settings.json')).tools.toolSearch;
     for (const o of [{}, { permissions: 'ask-all' }, { permissions: 'auto' }, { permissions: 'auto', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: true }, JSON.stringify(o));

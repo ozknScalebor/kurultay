@@ -36,7 +36,7 @@ export function openCodePart(): void {
   describe(`${spec.title}: Kurultay's part in it, and answers as servers give them`, { skip: installed ? false : 'OpenCode is not installed – run: node scripts/fetch-agents.mjs opencode', timeout: 300_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-oc-part-')));
     const env = { KURULTAY_HOME: process.env.KURULTAY_HOME, KURULTAY_AGENTS_DIR: process.env.KURULTAY_AGENTS_DIR, KURULTAY_TEST_AGENT: process.env.KURULTAY_TEST_AGENT, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    const work = join(base, 'project');
+    let work = join(base, 'project');
     let mock: MockServerHandle;
     let host: AgentHost;
     let window = 200_000;
@@ -189,6 +189,42 @@ export function openCodePart(): void {
         model = calls(name, args);
         await turn('Go', 'read-only');
         assert.doesNotMatch(given(seen.at(-1)!).join('\n'), /of the/, `${name} in a review`);
+      }
+    });
+
+    it('a project that is a folder in a repository: what is beside it there is asked about like any other place outside; not read in a review', async () => {
+      const [was, lib] = [work, join(base, 'mono', 'packages', 'lib')];
+      [work, scope] = [join(base, 'mono', 'packages', 'app'), 'mono'];
+      for (const d of [join(base, 'mono', '.git', 'refs'), join(base, 'mono', '.git', 'objects'), work, lib]) mkdirSync(d, { recursive: true });
+      writeFileSync(join(base, 'mono', '.git', 'HEAD'), 'ref: refs/heads/main\n');
+      const beside = join(lib, 'b.txt');
+      writeFileSync(beside, 'of the library\n');
+      try {
+        const reads = [['read', { path: '../lib/b.txt' }], ['read', { path: beside }], ['grep', { path: '..', pattern: 'library' }], ['glob', { path: '../lib', pattern: '*.txt' }]] as const;
+        for (const [name, args] of [['write', { path: '../lib/b.txt', content: 'x' }], ['write', { path: join(lib, 'new.txt'), content: 'x' }], ['edit', { path: beside, oldString: 'library', newString: 'x' }], ...reads] as const) {
+          const { asked, out } = await asking(calls(name, args));
+          const tell = `${name} ${args.path}: ${JSON.stringify(asked)}, got ${out}`;
+          assert.equal(asked.length, 1, tell);
+          assert.ok(asked[0]!.paths.length && asked[0]!.paths.every((p) => !p.startsWith(work)), tell);
+          assert.doesNotMatch(out ?? '', /of the library|b\.txt\b.*\n/, tell);
+          assert.ok(readFileSync(beside, 'utf8') === 'of the library\n' && !existsSync(join(lib, 'new.txt')), tell);
+        }
+        // (the sub-agent that explores may read everything, by OpenCode's own rules for it)
+        const explore = (name: string, args: Record<string, unknown>) => (r: MockRequest): MockReply => (isChild(r) ? calls(name, args)(r) : /background-result/.test(last(r)) ? { content: 'DONE' } : { toolCall: { name: 'subagent', args: { agent: 'explore', description: 'looks', prompt: 'Look.' } } });
+        for (const [name, args] of reads) {
+          assert.equal((await asking(explore(name, args))).asked.length, 1, `${name} by a sub-agent`);
+          for (const how of [calls(name, args), explore(name, args)]) {
+            model = how;
+            await turn('Go', 'read-only');
+            assert.ok(seen.length && !/of the library/.test(JSON.stringify(seen)), `${name} in a review`);
+          }
+          assert.ok(seen.some(isChild));
+        }
+        assert.deepEqual((await asking(calls('write', { path: join(work, 'own.txt'), content: 'x' }))).asked, [], 'its own files are not asked about');
+        assert.equal((await asking(calls('write', { path: '../lib/new.txt', content: 'x' }), 'allow')).asked.length, 1);
+        assert.ok(existsSync(join(lib, 'new.txt')), 'allowed, it is written');
+      } finally {
+        [work, scope] = [was, 'part'];
       }
     });
 

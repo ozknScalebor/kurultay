@@ -49,6 +49,12 @@ describe('commands that only read', () => {
     assert.equal(onlyReads('dir', root, false), false, 'not a command there');
   });
 
+  it('Windows: a project on another computer', () => {
+    const w = '\\\\srv\\share\\app';
+    for (const c of ['type src\\a.txt', `type ${w}\\a.txt`, `dir "${w}\\src"`, `Get-Content "${w}\\src\\a.ts"`, `Get-ChildItem ${w} -Recurse`, 'cat //srv/share/app/a.txt']) assert.equal(onlyReads(c, w, true), true, c);
+    for (const c of ['type \\\\srv\\share\\other\\x', `type ${w}2\\x`, `type ${w}\\..\\x`, 'type \\\\other\\share\\app\\x', 'type C:\\x', 'type \\x', 'Get-Content "\\\\?\\C:\\x"', 'type \\\\.\\pipe\\x']) assert.equal(onlyReads(c, w, true), false, c);
+  });
+
   it('PowerShell: its cmdlets that only look, alone and in a pipe of such ones', () => {
     const w = 'C:\\work\\app';
     for (const c of [

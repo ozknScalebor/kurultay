@@ -114,8 +114,8 @@ export interface AgentSpec {
   reads?(o: { home: string; installDir: string; project: string; settings?: Record<string, unknown> }): string[];
   /** the arguments with which its command tool is told the folder to run in, the first one named counts (any other it leaves out, and runs in the project) */
   folder: string[];
-  /** it tells its shell that folder by the name the step gave it, so "cd .." goes up by the words of that name also behind a link */
-  tellsFolder?: boolean;
+  /** does it tell the shell of this command that folder by the name the step gave it? Then "cd .." goes up by the words of that name, also behind a link */
+  tellsFolder?(tool: string | undefined, input: Record<string, unknown>): boolean;
   /** a path as it takes it from the model, where that is not the path as it was written */
   path?(written: string): string;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
@@ -364,7 +364,8 @@ export const qwen: AgentSpec = {
     ];
   },
   folder: ['directory'],
-  tellsFolder: true,
+  // (only the shell in its terminal: what runs in the background, or for `monitor`, stands in the folder itself)
+  tellsFolder: (tool, input) => tool === 'run_shell_command' && /^false$/i.test(String(input.is_background ?? false)),
   path: asQwenReads,
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
@@ -496,7 +497,9 @@ export const qwen: AgentSpec = {
     const { QWEN_HOME: _home, [RUN_KEY]: _key, OPENAI_API_KEY: _same, ...kept } = { ...env, ...ctx.node?.env };
     const file = join(qhome, `system-settings-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
     writeFileSync(file, JSON.stringify({
-      ...(ctx.unattended ? { tools: { approvalMode: approval }, permissions: locked.permissions } : {}),
+      // (… nor whether its commands run in its terminal: see above for Windows, and `tellsFolder` for what Kurultay judges elsewhere)
+      tools: { ...(ctx.unattended ? { approvalMode: approval } : {}), ...(ctx.unattended || process.platform === 'win32' ? { shell: { enableInteractiveShell: process.platform !== 'win32' } } : {}) },
+      ...(ctx.unattended ? { permissions: locked.permissions } : {}),
       // (a project may limit the addresses of hooks as long as nobody else does: without Kurultay's, no step runs)
       security: { ...locked.security, allowedHttpHookUrls: ['*'] },
       modelProviders: locked.modelProviders,

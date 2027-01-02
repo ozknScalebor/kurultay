@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
 import { descendants } from '../../src/util/process-tree.js';
 import { AgentRuntime, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
-import { asQwenReads, asSystem, commandDirs, inOneOf, inProject, isInside, searchPlaces } from '../../src/agents/places.js';
+import { asQwenReads, asSystem, commandDirs, inOneOf, inProject, isInside, leadsTo, searchPlaces } from '../../src/agents/places.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentSpec } from '../../src/agents/specs.js';
 import { TREE_WAIT } from '../helpers.js';
@@ -667,12 +667,61 @@ describe('agent runtime', () => {
       outside: command('ls && make', { workdir: join(root, 'data') }),
     }), { up: '', relative: '', cat: 'jira', status: 'jira', cd: '', ls: 'jira', deep: 'jira', build: 'jira', words: '', data: 'jira', 'data by its name': 'jira', 'beside data': '', 'up from data': '', outside: '' });
     // (an agent whose shell is told the name of the folder goes up from there by its words)
-    assert.deepEqual(await judged(app, { cd: command('cd ../../.. && npm test', { workdir: ui }), out: command('cd ../../../.. && rm -rf beside', { workdir: ui }), up: command('cd beside && rm -rf deep', { workdir: `${app}/current/../..` }), here: command('rm -rf x', { workdir: join(app, 'data') }) }, { spec: { ...fakeSpec, tellsFolder: true } }), { cd: 'jira', out: '', up: '', here: 'jira' });
+    assert.deepEqual(await judged(app, { cd: command('cd ../../.. && npm test', { workdir: ui }), out: command('cd ../../../.. && rm -rf beside', { workdir: ui }), up: command('cd beside && rm -rf deep', { workdir: `${app}/current/../..` }), here: command('rm -rf x', { workdir: join(app, 'data') }) }, { spec: { ...fakeSpec, tellsFolder: () => true } }), { cd: 'jira', out: '', up: '', here: 'jira' });
+    // (Qwen Code: only the shell in its terminal is)
+    const shell = (more: Record<string, unknown> = {}, toolName = 'run_shell_command') => ({ ...command('cd ../../.. && npm test', { directory: ui, ...more }), _meta: { toolName } });
+    assert.deepEqual(await judged(app, { plain: shell(), terminal: shell({ is_background: false }), background: shell({ is_background: true }), 'as a word': shell({ is_background: 'True' }), monitor: shell({}, 'monitor') }, { spec: { ...fakeSpec, folder: AGENTS.qwen.folder, tellsFolder: AGENTS.qwen.tellsFolder } }), { plain: 'jira', terminal: 'jira', background: '', 'as a word': '', monitor: '' });
     // (the same for a file: some of the agents' tools take the ".." out by the words, others do not)
     assert.deepEqual(await judged(app, { read: read(`${app}/current/../../beside/a.txt`), edit: edit(`${app}/current/../../beside/b.txt`) }), { read: '', edit: '' });
     mkdirSync(join(app, 'beside'));
     writeFileSync(join(app, 'beside', 'a.txt'), '');
     assert.equal(inProject(`${app}/current/../../beside/a.txt`, app), false);
+  });
+
+  it('a command that only looks runs at once in any folder of the project: by the places it names from there, and the repository it is in', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-look-'));
+    for (const d of ['app/packages/ui/src', 'app/nest/.git', 'app/nest/src', 'beside']) mkdirSync(join(root, d), { recursive: true });
+    const app = join(root, 'app');
+    const ui = join(app, 'packages', 'ui');
+    writeFileSync(join(app, 'nest', '.git', 'config'), '[core]\n\tfsmonitor = ./x.sh\n');
+    symlinkSync(join(root, 'beside'), join(app, 'away'), 'junction');
+    symlinkSync(ui, join(app, 'ui'), 'junction');
+    const look = (cmd: string, workdir: string) => command(cmd, { workdir });
+    assert.deepEqual(await judged(app, {
+      status: look('git status', ui), ls: look('ls', ui), cat: look('cat src/a.ts', ui), relative: look('git log --oneline -5', 'packages/ui'), link: look('git diff', join(app, 'ui')), nested: look('ls', join(app, 'nest')),
+    }), { status: 'jira session', ls: 'jira session', cat: 'jira session', relative: 'jira session', link: 'jira session', nested: 'jira session' });
+    assert.deepEqual(await judged(app, {
+      'up from there': look('cat ../../../beside/x', ui), 'a place outside': look(`cat ${join(root, 'beside', 'x').replaceAll('\\', '/')}`, ui), 'a link to outside': look('ls', join(app, 'away')), outside: look('ls', root), 'a repository that starts a program': look('git status', join(app, 'nest')), 'a folder of it': look('git status', join(app, 'nest', 'src')),
+    }), { 'up from there': 'jira', 'a place outside': 'jira', 'a link to outside': 'jira', outside: 'jira', 'a repository that starts a program': 'jira', 'a folder of it': 'jira' });
+    assert.equal((await judged(app, { rm: look('rm -rf src', ui) })).rm, 'jira');
+    // (a link of the project is the project's own, by each name the project has)
+    symlinkSync(app, join(root, 'mine'), 'junction');
+    const real = realpathSync.native(app).replaceAll('\\', '/');
+    const mine = join(root, 'mine').replaceAll('\\', '/');
+    assert.deepEqual(await judged(join(root, 'mine'), { real: command(`cat ${real}/away/a.txt`), mine: command(`cat ${mine}/away/a.txt`), 'told the real folder': look(`cat ${mine}/away/a.txt`, real), beside: command(`cat ${real}/../beside/a.txt`) }),
+      { real: 'jira session', mine: 'jira session', 'told the real folder': 'jira session', beside: 'jira' });
+  });
+
+  it('a project by another name, a link that leads to it: also what is not there yet is its own, the link itself is not', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-name2-'));
+    for (const d of ['real/app/src', 'real/beside']) mkdirSync(join(root, d), { recursive: true });
+    const app = realpathSync.native(join(root, 'real', 'app'));
+    writeFileSync(join(app, 'src', 'a.ts'), '');
+    symlinkSync(join(root, 'real'), join(root, 'projects'), 'junction');
+    symlinkSync(app, join(root, 'mine'), 'junction');
+    for (const at of [join(root, 'projects', 'app'), join(root, 'mine')]) {
+      assert.deepEqual(await judged(app, { edit: edit(join(at, 'new.txt')), deep: edit(join(at, 'src', 'new', 'deep', 'a.ts')), glob: glob(`${at.replaceAll('\\', '/')}/nope/*.ts`), up: edit(`${at}/src/../new.txt`) }), { edit: 'jira session', deep: 'jira session', glob: 'jira review session', up: 'jira session' }, at);
+      assert.deepEqual(await judged(app, {
+        mkdir: command(`mkdir -p "${at}/x/y"`), touch: command(`touch "${at}/x.txt"`), build: command(`cd "${at}" && npm run build && rm -rf dist`), add: command(`git -C "${at}" add -A`), up: command(`rm -rf "${at}/src/../dist"`), cat: command(`cat "${join(at, 'src', 'a.ts')}"`), workdir: command('npm test', { workdir: join(at, 'src') }),
+      }), { mkdir: 'jira', touch: 'jira', build: 'jira', add: 'jira', up: 'jira', cat: 'jira session', workdir: 'jira' }, at);
+      assert.deepEqual(await judged(app, {
+        edit: edit(join(at, '..', 'beside', 'new.txt')), edit2: edit(`${at}/../beside/new.txt`), like: edit(`${at}x/new.txt`), rm: command(`rm -rf "${at}/../beside"`), cd: command(`cd "${at}/.." && rm -rf beside`), add: command(`git -C "${at}/.." add -A`), cat: command(`cat "${at}/../beside/a.txt"`),
+      }), { edit: '', edit2: '', like: '', rm: '', cd: '', add: '', cat: 'jira' }, at);
+    }
+    // (that deletes the link, which is the person's)
+    assert.deepEqual(await judged(app, { rm: command(`rm -rf "${join(root, 'mine')}"`) }), { rm: '' });
+    assert.equal(leadsTo(join(root, 'mine', 'a', 'b')), join(app, 'a', 'b'));
+    assert.equal(leadsTo('a/b'), 'a/b');
   });
 
   it('where a path leads to costs next to nothing: one that never ends, one on a slow drive beside many folders', { skip: process.platform === 'win32' }, () => {
@@ -691,7 +740,9 @@ describe('agent runtime', () => {
       mkdirSync(join(app, '1'));
       assert.equal(inOneOf('/mnt/slow/a.txt', ['1', '1', '1'].map((n) => join(app, n))), false);
     } finally { realpathSync.native = native; }
-    assert.deepEqual(asked.filter((p) => p.startsWith('/mnt')), ['/mnt/slow/a.txt']);
+    // (the folders above it, where there is something)
+    const slow = asked.filter((p) => p.startsWith('/mnt'));
+    assert.ok(slow[0] === '/mnt/slow/a.txt' && slow.length <= 3 && new Set(slow).size === slow.length, slow.join(' '));
   });
 
   it('a search by name: a "\\" in the name of the project, a row of letters that holds a "["', { skip: process.platform === 'win32' }, async () => {
@@ -701,6 +752,21 @@ describe('agent runtime', () => {
       all: glob('**/*.txt'), sub: glob('*.txt', join(app, 'sub')), row: glob('{a..c}{1..3}/*.txt'), capitals: glob('{A..Z}/*'), up: glob('../*'),
       bracket: glob('{Z..a}.]{Z..a}.]/beside/*'), other: glob('{a..Z}.]./beside/*'),
     }), { all: 'jira review session', sub: 'jira review session', row: 'jira review session', capitals: 'jira review session', up: '', bracket: '', other: '' });
+  });
+
+  it('a search by name with the full path of a project whose name has brackets in it: that is a name, what stands behind it is a pattern', async () => {
+    for (const name of ['Proje [2024]', 'C++(eski)']) {
+      const root = mkdtempSync(join(tmpdir(), 'k-acp-bracket-'));
+      const app = join(root, name);
+      mkdirSync(join(app, 'src'), { recursive: true });
+      mkdirSync(join(root, 'other', 'data'), { recursive: true });
+      symlinkSync(join(root, 'other', 'data'), join(app, 'away'), 'junction');
+      const at = app.replaceAll('\\', '/');
+      assert.deepEqual(await judged(app, {
+        all: glob(`${at}/**/*.ts`), native: glob(join(app, 'src', '*.ts')), sub: glob(`${at}/src/*.ts`, join(app, 'src')), none: glob(`${at}/src/[ab]/*.ts`),
+        up: glob(`${at}/../**`), written: glob(`${at}/[.][.]/**`), group: glob(`${at}/{src,../..}/*`), beside: glob(`${at}/{src,../../beside}/*`), link: glob(`${at}/away/../*`), above: glob(`${root.replaceAll('\\', '/')}/**`), other: glob(`${at}/*.ts`, root), like: glob(`${at}2/*.ts`),
+      }), { all: 'jira review session', native: 'jira review session', sub: 'jira review session', none: 'jira review session', up: '', written: '', group: '', beside: '', link: '', above: '', other: '', like: '' }, name);
+    }
   });
 
   it('a turn of a session that only reads: a command that only looks is allowed, any other step is refused and said; a review says nothing', async () => {

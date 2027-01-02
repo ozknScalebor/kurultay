@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix, resolve, win32 } from 'node:path';
-import { asSystem, realPlace } from './places.js';
+import { asSystem, leadsTo, realPlace } from './places.js';
 import { cmdletOf, cmdletReads, opensWhatComes, windowsParts, type WindowsPart } from './read-powershell.js';
 
 const LOOKS = /^(ls|cat|head|tail|wc|pwd|grep|egrep|fgrep)$/;
@@ -52,17 +52,19 @@ function inProject(word: string, root: string, win: boolean): boolean {
   if (value === undefined && /^-.*[\\/~]/.test(word)) return false;
   const p = value ?? word;
   const path = win ? win32 : posix;
-  if (p.startsWith('~') || /^[\\/]{2}/.test(p)) return false;
+  // (\\server\share is another computer, unless the project itself is on one)
+  if (p.startsWith('~') || (/^[\\/]{2}/.test(p) && !(win && /^[\\/]{2}/.test(root)))) return false;
   // Windows: two dots anywhere (it drops a blank behind them), and C:file, a place on another drive (HEAD:src/a.ts is not).
   // And a bash takes the backslash out of a word there: `.\./x` is a place above, `C:/work/app\2/x` one in app2
   if (win && /(^|[\\/:=])\s*\.[\s.]*\.\s*([\\/]|$)|(^|[\\/])\.\\\.([\\/]|$)|^[a-z](\\:|:(?![\\/]))/i.test(p)) return false;
   if (win && path.isAbsolute(p) && p.includes('/') && p.includes('\\')) return false;
   if (path.isAbsolute(p)) {
-    // (also as the system goes there: "link/.." is the folder above the one the link leads to)
-    return [p, win ? p : asSystem(p)].every((at) => {
-      const rel = path.relative(root, path.resolve(at));
+    const within = (at: string, top: string): boolean => {
+      const rel = path.relative(top, path.resolve(at));
       return rel === '' || (!/^\.\.([\\/]|$)/.test(rel) && !path.isAbsolute(rel));
-    });
+    };
+    // (also as the system goes there: "link/.." is the folder above the one the link leads to – or by another name the project has)
+    return [p, win ? p : asSystem(p)].every((at) => within(at, root)) || [p, path.normalize(p)].every((at) => within(leadsTo(at), realPlace(root) ?? root));
   }
   return !p.split(/[\\/:=]/).includes('..');
 }

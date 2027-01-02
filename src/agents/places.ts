@@ -5,7 +5,7 @@
  * belongs to the project, as for a command.
  */
 import { lstatSync, realpathSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { isAbsolute, join, parse, posix, relative, resolve, sep } from 'node:path';
 import { atHome } from './opencode-acp.js';
 
 /**
@@ -97,7 +97,7 @@ export function inOneOf(p: string, roots: string[]): boolean {
     const it = of(r);
     if (it.ways.every((a) => under(a, top))) return true;
     // (by its words, too: some of the agents' tools take the ".." out first)
-    it.real ??= [...new Set([it.ways[0], join(it.ways[0])])].flatMap((a) => realPlace(a) ?? it.ways);
+    it.real ??= [...new Set([it.ways[0], join(it.ways[0])])].map(leadsTo);
     return it.real.every((a) => under(a, top));
   });
 }
@@ -106,6 +106,20 @@ export function inOneOf(p: string, roots: string[]): boolean {
 export function realPlace(p: string): string | undefined {
   if (process.platform === 'win32' && /^[a-zA-Z]:(?![\\/])/.test(p)) return undefined;
   try { return realpathSync.native(p); } catch { return undefined; }
+}
+
+/** … also of a full path to what is not there yet: as far as there is something, and the rest of the path behind it */
+export function leadsTo(p: string): string {
+  const there = realPlace(p);
+  if (there || !isAbsolute(p)) return there ?? p;
+  let at = parse(p).root;
+  const parts = p.slice(at.length).split(process.platform === 'win32' ? /[\\/]+/ : /\/+/);
+  for (let i = 0; i < parts.length; i++) {
+    const next = realPlace(join(at, parts[i]));
+    if (!next) return join(at, parts.slice(i).join('/'));
+    at = next;
+  }
+  return at;
 }
 
 /**
@@ -120,9 +134,12 @@ export function asQwenReads(p: string): string {
 /** The folders a search by file name looks in, in full; none: its pattern may go up again further on, it can be anywhere. */
 export function searchPlaces(input: { pattern?: unknown; path?: unknown } | undefined, root: string): string[] | undefined {
   const { pattern, path } = input ?? {};
+  const base = typeof path === 'string' && path ? inFull(path, root) : root;
+  // (it takes the folder it searches off a full pattern as the folder is called: "Proje [2024]" is a name there, and no pattern)
+  const below = typeof pattern === 'string' && isAbsolute(pattern) && !/\{|(^|[\\/])\.\.([\\/]|$)/.test(pattern) ? relative(resolve(base), pattern) : '';
+  if (below && !/^\.\.([\\/]|$)/.test(below) && !isAbsolute(below)) return searchPlaces({ pattern: below.replaceAll(sep, '/'), path }, root);
   const each = typeof pattern === 'string' ? alternatives(pattern) : undefined;
   if (!each) return undefined;
-  const base = typeof path === 'string' && path ? inFull(path, root) : root;
   // (on Windows a "\" stands in paths, but the agent may take it for a part of a name's writing, as elsewhere: "\.\." is "..")
   const places = each.flatMap((p) => (process.platform !== 'win32' ? [false] : p.includes('\\') ? [true, false] : [true]).map((parts) => searchPlace(p, base, parts)));
   // (a drive stays "C:/": "C:" alone is another folder)

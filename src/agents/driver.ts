@@ -768,15 +768,19 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   /** the folders the command of a step may run in */
-  private foldersOf(step: ToolStep, known: ToolStep | undefined, cwd: string): { dirs: string[]; inside: boolean } {
-    return commandDirs({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd, this.spec.folder, this.spec.tellsFolder);
+  private foldersOf(step: ToolStep, known: ToolStep | undefined, cwd: string, tool?: string): { dirs: string[]; inside: boolean } {
+    const input = { ...(known?.input as Record<string, unknown> | undefined), ...(step.input as Record<string, unknown> | undefined) };
+    return commandDirs(input, cwd, this.spec.folder, this.spec.tellsFolder?.(tool, input));
   }
 
-  /** a command that only looks at the project, in its folder (one opened through a link has two names) */
+  /** a command that only looks at the project, in its folder or one in it (each may have two names, by a link) */
   private looksOnly(step: ToolStep, known: ToolStep | undefined, cwd: string): boolean {
     const cmd = commandIn(step.input) ?? commandIn(known?.input);
     const real = realPlace(cwd) ?? cwd;
-    return !!cmd && this.foldersOf(step, known, cwd).dirs.every((dir) => resolve(dir) === resolve(cwd) || realPlace(dir) === real) && [cwd, real].some((root) => onlyReads(cmd, root));
+    return !!cmd && this.foldersOf(step, known, cwd).dirs.every((dir) => {
+      const at = realPlace(dir) ?? dir;
+      return isInside(at, real) && [dir, at, ...(at === real ? [cwd] : [])].some((root) => onlyReads(cmd, root));
+    });
   }
 
   private async decide(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
@@ -831,7 +835,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // a search by file name looks where its pattern says, from the folder it names on. Qwen Code went by that folder alone
     // ("../**" in the project was free), so it asks about every one of them (specs.ts); where it cannot be told, it is outside
     let away = false;
-    if (step.kind === 'search' && (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'glob') {
+    if (step.kind === 'search' && toolName(req) === 'glob') {
       const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
       const { pattern, path } = (step.input ?? {}) as { pattern?: unknown; path?: unknown };
       const outside = searchPlaces({ pattern, path: typeof path === 'string' ? asRead(path) : path }, root)?.filter((p) => !inProject(p, root));
@@ -871,7 +875,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (step.kind === 'execute' || (step.kind === 'other' && commandIn(step.input) && commandIn(known?.input))) {
         // the task came from an issue anyone could write: what reaches outside the work tree is refused
         const cmd = commandIn(step.input) ?? commandIn(known?.input) ?? (step.tool ? '' : commandOf(step));
-        const { dirs, inside } = this.foldersOf(step, known, this.opts.unattendedRoot);
+        const { dirs, inside } = this.foldersOf(step, known, this.opts.unattendedRoot, toolName(req));
         const own = [this.opts.unattendedRoot, ...(inside ? dirs : [])];
         const risk = !cmd ? 'is not told' : dirs.map((dir) => unattendedCommandRisk(cmd, own, dir)).find(Boolean);
         if (risk) {
@@ -938,19 +942,25 @@ function bySubAgent(u: AcpUpdate): boolean {
 function toolTitles(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): string[] {
   if (typeof req.toolCall.name === 'string') return [req.toolCall.name];
   const steps = [req.toolCall, ...(known ? [{ title: known.title, kind: known.kind, rawInput: known.input }] : [])];
-  if (typeof (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'string') return [];
+  if (toolName(req) !== undefined) return [];
   return steps.some((s) => (s.kind ?? 'other') !== 'other' || commandIn(s.rawInput) !== undefined) ? [] : steps.flatMap((s) => (s.title ? [s.title] : []));
+}
+
+/** the tool a request is about, where the agent names it beside the step (Qwen Code) */
+function toolName(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
+  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
+  return typeof name === 'string' ? name : undefined;
 }
 
 /** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
 function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>, server = ''): boolean {
-  return String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? '').startsWith(server ? `mcp__${server}__` : 'mcp__');
+  return !!toolName(req)?.startsWith(server ? `mcp__${server}__` : 'mcp__');
 }
 
 /** the tool of an MCP server a request is about, as Qwen Code names it: mcp__server__tool */
 function mcpToolName(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
-  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
-  return typeof name === 'string' && name.startsWith('mcp__') ? name : undefined;
+  const name = toolName(req);
+  return name?.startsWith('mcp__') ? name : undefined;
 }
 
 /**
@@ -967,7 +977,7 @@ export function mcpTitle(req: Pick<AcpPermissionRequest, 'toolCall'>): string | 
 
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
 export function isSubAgentStart(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
-  return (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'agent';
+  return toolName(req) === 'agent';
 }
 
 /**
@@ -985,8 +995,7 @@ export function userQuestions(req: Pick<AcpPermissionRequest, 'toolCall'>): AskQ
 const ASK_PERSON = 'ask_person';
 /** Is this the call of Kurultay's own tool for a sub-agent's questions? */
 function isAskPerson(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): boolean {
-  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
-  return name === `mcp__kurultay__${ASK_PERSON}` || toolTitles(req, known).some((t) => /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
+  return toolName(req) === `mcp__kurultay__${ASK_PERSON}` || toolTitles(req, known).some((t) => /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
 }
 
 function asQuestions(raw: unknown): AskQuestion[] | undefined {

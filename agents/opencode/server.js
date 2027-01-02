@@ -12,6 +12,7 @@
  * Beside that, what cannot be done from outside:
  *  - a file is read in parts the window of the model has room for: OpenCode counts what was read before it asks the model,
  *    and shortened the conversation instead – the model never saw a line of a long file, and began it again and again,
+ *  - what is beside the project in its repository is asked about like any other place outside: to OpenCode all of it is inside,
  *  - a command is asked about as a whole: of a line it sees no command in (`X=1; cd . > file`) OpenCode told nobody,
  *  - a question says what OpenCode itself took a path for ("~/x" is in the home, not in the project), and what it reads
  *    its own settings from is asked about before it is written: they count at once, also the ones that lift a question, and
@@ -20,6 +21,8 @@
  * left out without a word, and Kurultay waits for the process to end before it calls the agent closed.
  */
 import { writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { parse, relative, resolve } from 'node:path';
 import { Effect, Exit, Semaphore, Stream } from 'effect';
 
 /** a command's time when the agent names none, as OpenCode has it */
@@ -135,7 +138,17 @@ export default {
       });
     });
     const sets = ctx.options.sets && new RegExp(ctx.options.sets, 'i');
+    /** is it in the repository, but not in the project? (What is outside of both OpenCode asks about; a search names only what it looks for.) */
+    const beside = ({ action, resources, metadata }) => {
+      if (action === 'read' || action === 'edit') return resources.some(up);
+      if (action !== 'grep' && action !== 'glob') return false;
+      const { directory, project } = ctx.location;
+      const at = resolve(directory, String(metadata?.path ?? '.').replace(/^~(?=[\\/]|$)/, () => homedir()));
+      return parse(project.directory).root !== project.directory && up(relative(directory, at)) && !up(relative(project.directory, at));
+    };
+    const up = (p) => /^\.\.([\\/]|$)/.test(p);
     yield* ctx.permission.hook('evaluate', (event) => Effect.sync(() => {
+      if (event.effect === 'allow' && ctx.options.outside === 'ask' && beside(event)) event.effect = 'ask';
       if (event.effect === 'allow' && event.action === 'edit' && sets && event.resources.some((r) => sets.test(r))) event.effect = 'ask';
       // (a command OpenCode does see: allowed as a whole, it is not asked about again)
       const call = event.action === 'shell' && event.effect === 'ask' && event.source && `${event.source.messageID} ${event.source.id}`;

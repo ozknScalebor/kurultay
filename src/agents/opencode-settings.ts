@@ -79,15 +79,17 @@ function projectRules(cwd: string): string[] {
   return dirs.map((d) => join(d, 'AGENTS.md'));
 }
 
+/** edits, commands and what is outside the folder it works in, in each mode (a run nobody watches, the Jira work: its commands are asked, and Kurultay refuses the ones that reach outside) */
+const modes = (o: OpencodeOptions) => ({
+  'ask-commands': ['allow', 'ask', 'ask'],
+  'ask-all': ['ask', 'ask', 'ask'],
+  auto: ['allow', o.unattended ? 'ask' : 'allow', o.unattended ? 'ask' : 'allow'],
+  'read-only': ['deny', 'deny', 'ask'],
+} as const)[o.permissions];
+
 /** what it may do by itself, what it asks, what it never does: the last rule that fits holds */
 function rules(o: OpencodeOptions): Rule[] {
-  // a run nobody watches (the Jira work): its commands are asked, and Kurultay refuses the ones that reach outside
-  const [edit, shell, outside] = ({
-    'ask-commands': ['allow', 'ask', 'ask'],
-    'ask-all': ['ask', 'ask', 'ask'],
-    auto: ['allow', o.unattended ? 'ask' : 'allow', o.unattended ? 'ask' : 'allow'],
-    'read-only': ['deny', 'deny', 'ask'],
-  } as const)[o.permissions];
+  const [edit, shell, outside] = modes(o);
   return [
     rule('edit', edit), rule('shell', shell), rule('external_directory', outside),
     ...outputs(o.home).map((dir) => rule('external_directory', 'allow', dir)),
@@ -210,7 +212,7 @@ export function opencodeSettings(o: OpencodeOptions, own: Json, plugin: string):
     $schema,
     ...never,
     // (a line "-opencode.config.agent" in the project's settings switched all of the rules off, also in the middle of a turn)
-    plugins: ['opencode.*', ...OFF, { package: plugin, options: { windows: Object.fromEntries(o.models.map((m) => [m.id, m.context])), ...(o.permissions === 'ask-commands' ? { sets: SETS_OPENCODE.source } : {}) } }],
+    plugins: ['opencode.*', ...OFF, { package: plugin, options: { windows: Object.fromEntries(o.models.map((m) => [m.id, m.context])), outside: modes(o)[2], ...(o.permissions === 'ask-commands' ? { sets: SETS_OPENCODE.source } : {}) } }],
     permissions: CLOSED,
     // (an agent has rules of its own, which come after those for all: also one the project calls "build")
     agents: { ...agents, ...(quiet(o) ? { plan: { disabled: true } } : {}) },
