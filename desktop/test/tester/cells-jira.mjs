@@ -1,6 +1,6 @@
 // Every way a Jira issue can be worked on: Auto / Manual × work tree / in the project / a clone × the best model / a
 // picked one – with the agent and the git server of the run. (× 3 agents × 3 servers: 108 cells)
-import { call, FIXED, git, NAMES, run, say, write } from './kit.mjs';
+import { FIXED, git, NAMES, run, say, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
 let n = 100;
@@ -102,6 +102,14 @@ async function one(k, check, { mode, place, source, model, host }) {
   const at = git(k.project, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (place === 'project') await check('In project: the folder is on the work\'s branch', () => (mine.includes(at) && k.fileOf(file)?.includes(key)) || at);
   else await check('the person\'s folder is as it was', () => (at === 'main' && git(k.project, 'rev-parse', 'HEAD') === head0 && !git(k.project, 'status', '--porcelain')) || `${at} ${git(k.project, 'status', '--porcelain')}`);
-  // the merge request is merged on the server: Kurultay sees it, and tidies up after the work
-  void call;
+  if (mode === 'manual') {
+    const before = k.jira.comments.length;
+    const words = await u.finish(key);
+    await check('Finish says what it does', () => /closed here/.test(words) || words);
+    // (one with an open merge request stands with those)
+    const end = plain ? 'done' : 'mr';
+    const r = await k.issueIn(key, [end, 'failed', 'paused'], 30_000);
+    await check('Finish closes the work', () => r.state === end || `${r.state}: ${r.detail}`);
+    await check('and the issue is told where the work is', () => k.jira.comments.slice(before).some((c) => c.key === key) || 'no comment');
+  }
 }

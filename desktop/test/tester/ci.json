@@ -1,6 +1,6 @@
 {
-  "max": 9,
+  "max": 7,
   "runs": [
-    { "kind": "core", "parts": 3 }
+    { "kind": "cells", "os": ["ubuntu", "windows"], "what": ["jira:gitlab", "jira:azure", "jira:plain"] }
   ]
 }

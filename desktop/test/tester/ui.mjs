@@ -49,6 +49,16 @@ export const ui = (k) => {
       }, note0, { timeout });
       return { asked: false, ...(await w.evaluate(() => ({ note: document.querySelector('[data-git] [role=status]')?.textContent ?? '', error: document.querySelector('[data-git] [role=alert]')?.textContent ?? '' }))) };
     },
+    /** Finish of a Jira work, with its question */
+    finish: async (key) => {
+      await w.locator('aside.details').getByRole('button', { name: 'Finish', exact: true }).click();
+      const dlg = w.getByRole('alertdialog', { name: `Finish ${key}?` });
+      await dlg.waitFor({ timeout: 10_000 });
+      const words = await dlg.innerText();
+      await dlg.getByRole('button', { name: 'Finish', exact: true }).click();
+      await dlg.waitFor({ state: 'detached', timeout: 20_000 });
+      return words;
+    },
     /** Run's window of a Jira issue, from its own page */
     runIssue: async (key, { where, place, mode, note, repo }) => {
       await k.call('jira.list', { refresh: true });
