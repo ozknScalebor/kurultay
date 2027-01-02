@@ -30,6 +30,8 @@ export const ui = (k) => {
         await dlg.waitFor({ state: 'detached', timeout: 15_000 });
       }
       await w.waitForFunction((n) => document.querySelectorAll('[data-git] .gcommit').length > n || /Committed/.test(document.querySelector('[data-git] [role=status]')?.textContent ?? ''), before, { timeout: 20_000 });
+      // (the list is there a moment before the panel's word of it: the next button waits for a new word)
+      await w.waitForFunction(() => (document.querySelector('[data-git] [role=status]')?.textContent ?? '') || document.querySelector('[data-git] [role=alert]'), null, { timeout: 5000 }).catch(() => undefined);
       return { asked, name };
     },
     /** a button of the Git panel: there, on, and what it says */

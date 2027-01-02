@@ -91,7 +91,7 @@ function watch(p, o) {
   p.stdin.write = (data, ...rest) => {
     let m;
     try { m = JSON.parse(String(data)); } catch { return write(data, ...rest); }
-    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), to: String(data).slice(0, 1500) })}\n`);
+    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), pid: process.pid, to: String(data).slice(0, 1500) })}\n`);
     if (m.method) a.heard.push(m.method);
     if (a.dies) { p.kill('SIGKILL'); return true; }
     const deaf = process.env.TEST_AGENT_DEAF;
@@ -111,7 +111,7 @@ function watch(p, o) {
   let rest = '';
   p.stdout.on = (ev, f) => on(ev, ev !== 'data' ? f : (d) => {
     if (a.silent) return;
-    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), from: String(d).slice(0, 3000) })}\n`);
+    if (log) appendFileSync(log, `${JSON.stringify({ t: Date.now(), pid: process.pid, from: String(d).slice(0, 3000) })}\n`);
     if (!S.silentAt) return f(d);
     const lines = (rest + d).split('\n');
     rest = lines.pop();
@@ -132,7 +132,7 @@ function quiet(a) {
   S.stop(a);
 }
 
-if (process.env.REAL_AGENT && MINE.test(process.argv[1] ?? '')) {
+if (process.env.REAL_AGENT && (MINE.test(process.argv[1] ?? '') || process.env.REAL_AGENT_ACP)) {
   const cp = createRequire(import.meta.url)('node:child_process');
   const spawnAsIs = cp.spawn;
   cp.spawn = function spawn(...args) {
@@ -166,7 +166,9 @@ export const swaps = [
   ['integration/desktop-agent-anew.test.js', "assert.deepEqual([s.turns.length, s.turns.at(-1).text, heard.at(-1)], [4, long, long]);", "assert.deepEqual([s.turns.length, s.turns.at(-1).text, heard.at(-1)], [4, long, 'Scaffold this: component Button\\n\\nIt has a label.']);", 'as above'],
   ['integration/desktop-agent-anew.test.js', "[`/${name} component Button`, 'make it blue', 'and now red'], 'one conversation'", "['Scaffold this: component Button', 'make it blue', 'and now red'], 'one conversation'", 'as above'],
   ['integration/desktop-agent-anew.test.js', "assert.deepEqual([!!turn.anew, turn.text, heard.at(-1)], [false, text, text]);", "assert.deepEqual([!!turn.anew, turn.text, heard.at(-1)], [false, text, text.startsWith('/reset') ? text : `Do it: ${text.replace(/^\\/\\w+ /, '')}`]);", 'as above'],
-  ['integration/desktop-agent-anew.test.js', "            await send(id, 'build it');\n            await svc.call('sessions.discard'", "            await svc.call('sessions.send', { id, text: 'build it' });\n            await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            await kit.ended(svc, id);\n            await svc.call('sessions.discard'", 'a command is asked about'],
+  ['integration/desktop-agent-anew.test.js', "await send(id, 'build it');", "await svc.call('sessions.send', { id, text: 'build it' });\n            await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            await kit.ended(svc, id);", 'a command is asked about'],
+  ['integration/desktop-agent-anew.test.js', "'build it');\n            await kit.ended(svc, id);", "'build it');\n            await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            await kit.ended(svc, id);", 'as above'],
+  ['integration/desktop-agent-anew.test.js', "            // ended: what was to be told of the conversation before is nothing the new one knows of\n", "            process.kill(globalThis.__sessions.command(project, 'sleep 600'));\n            await new Promise((r) => setTimeout(r, 2000));\n            // ended: what was to be told of the conversation before is nothing the new one knows of\n", 'the command in the background ends'],
 
   // ---- Settings › Agents
   ['integration/desktop-agent-settings.test.js', "name: 'tracker_review_comment', args:", "name: 'tracker_review_comment', server: 'tracker', args:", 'an agent connects to the servers of the person beside its first request (bridge.mjs waits for the tool)'],
@@ -185,10 +187,18 @@ export const swaps = [
   ['app/model-moved.test.js', ".repeat(4000)", ".repeat(10_000)", 'as above: a message too big for the small one'],
   ['app/model-moved.test.js', "its window \\(20K tokens\\)", "its window \\(60K tokens\\)", 'as above'],
 
+  // ---- a file in Windows-1254
+  ['integration/desktop-git-states.test.js', "kit.script = ({ step }) => [write('Fatura.java', seenAs),", "kit.script = ({ step }) => [runCmd(nodeCmd(\"require('fs').rmSync('Fatura.java')\")), write('Fatura.java', seenAs),", 'Claude Code writes over no file that is not UTF-8: it says "delete it first, then Write it"', { agents: ['claude'] }],
+  ['integration/desktop-git-states.test.js', "            // the next step of the agent (a command, here) asks once the file is back in its encoding – answered at once\n            await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');", "            // (the command that deletes it)\n            await until(async () => /rmSync/.test(JSON.stringify((await kit.session(svc, id)).ask ?? '')), 60_000, 'the first command question');\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            await until(async () => /copyFileSync/.test(JSON.stringify((await kit.session(svc, id)).ask ?? '')), 60_000, 'the command question');", 'as above', { agents: ['claude'] }],
+  ['integration/desktop-git-states.test.js', "kit.script = ({ step }) => [write('Fatura.java', seenAs),", "kit.script = ({ step, last }) => [{ toolCall: { name: 'read_file', args: { path: 'Fatura.java' } } }, write('Fatura.java', `${String(last ?? '').trimEnd()}\\n`.replace('1000', '100')),", 'what the agent was shown of the file is what its model writes', { agents: ['qwen'] }],
+  ['integration/desktop-git-states.test.js', "assert.equal(lines.filter((l) => l.startsWith('Fatura.java: the agent wrote it as UTF-8')).length, 1, lines.join(' | '));", "assert.equal(lines.filter((l) => l.startsWith('Fatura.java: the agent wrote it as UTF-8')).length, 0, lines.join(' | '));", 'Qwen Code finds out the encoding of the file itself, reads the true letters and writes it back in it: nothing is left to put back', { agents: ['qwen'] }],
+
   // ---- a model that answers with nothing
   ['integration/desktop-agent-silent.test.js', '`no answer came – m1 sent ${sent}. Send the message again, or choose another model.`', "`no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.`", 'a real agent asks an empty model again by itself, and says so'],
   ['integration/desktop-agent-silent.test.js', "'no answer came – m1 sent an empty answer. Send the message again, or choose another model.'", "'no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.'", 'as above'],
   ['integration/desktop-agent-silent.test.js', "agent: 'opencode'", (agent) => `agent: '${agent}'`, 'the agent of the run'],
+
+  ['integration/desktop-agent-silent.test.js', "user.startsWith('Create AGENTS.md')", (agent) => `user.includes('${{ opencode: 'Create or update `AGENTS.md` for this repository', qwen: 'Analyze the current directory and generate a comprehensive ', claude: 'Please analyze this codebase and create a CLAUDE.md file' }[agent]}')`, "what the agent's own /init asks of the model"],
 
   // ---- skills the agent writes
   ['integration/desktop-agent-skills.test.js', "        const done = await settled(id);\n        // a question here fails the test", "        let done = await settled(id);\n        const places = [];\n        while (/^The agent wants to change files: \\S*\\.opencode\\/skills\\/build-and-test\\//.test(done.ask?.questions[0].question ?? '')) {\n            places.push(done.ask.questions[0].question);\n            await svc.call('sessions.reply', { id, answers: ['Allow'] });\n            done = await settled(id);\n        }\n        assert.equal(new Set(places).size, 3, 'only what OpenCode would take as its own settings is asked, each file once');\n        assert.equal(places.length, 3);\n        // a question here fails the test", 'what OpenCode reads its settings and programs from in a project (.opencode) is asked about, for its skills, too (opencode-settings.ts SETS_OPENCODE); the others are not asked', { agents: ['opencode'] }],
@@ -227,6 +237,9 @@ export const swaps = [
   ['integration/desktop-sessions.test.js', '/\\(OpenCode\\).* works on it$/', '/^OpenCode [\\d.]+ works on it$/', ITS_NAME],
   ['integration/desktop-sessions.test.js', "step === 0 ? askUser('Should clamp swap min and max?') : say(", "step === 0 ? runCmd(`node -e \"console.log('the user said yes')\" \"Should clamp swap min and max?\"`) : say(", 'no agent asks with a bare permission: a command that says the question, and the answer when it was allowed'],
 
+  ['integration/desktop-sessions.test.js', "kit.script = ({ step, last }) => (step === 0 ? runCmd(nodeCmd(\"require('fs').writeFileSync('ran.txt','1')\")) :", "kit.script = ({ step, last, user }) => (/^\\[Kurultay\\] I rejected/.test(user) ? say('the command: the user refused to run it') : step === 0 ? runCmd(nodeCmd(\"require('fs').writeFileSync('ran.txt','1')\")) :", 'an agent that ends its turn at a refused step is told once to say so (service.ts): the model says it then'],
+  ['integration/desktop-sessions.test.js', "['Allow all steps like this for this session'] });\n        await ended(id);\n", "['Allow'] });\n        await ended(id);\n        svc.sessions.get(id).allowed = ['think'];\n", 'a real agent asks about no step of this kind but its plan: that all of them are allowed is set in the session itself'],
+
   // ---- pictures
   ['integration/desktop-sight.test.js', "r.messages[0]?.content === 'You are the test agent.'", 'globalThis.__sessions.isAgent(r)', "the agent's own requests"],
 
@@ -249,6 +262,8 @@ export const swaps = [
   ['integration/desktop-stop.test.js', "const pid = await until(async () => Number(/build in (\\d+)/.exec(JSON.stringify((await view(id)).turns[0].log))?.[1] ?? 0), 60_000, 'the command');", "const pid = await until(async () => { if ((await view(id)).ask) await svc.call('sessions.reply', { id, answers: ['Allow'] }); return globalThis.__sessions.command(a, 'node -e setTimeout(() => {}, 300000)'); }, 90_000, 'the command');\n        globalThis.__sessions.stopIn(a);", 'the command is asked about, and known by its program'],
 
   // ---- the Jira work
+  ['integration/desktop.test.js', "call('ask_user', { question: 'Should clamp swap min and max?' }),", (agent) => `{ content: '', toolCall: { raw: true, name: '${{ opencode: 'question', qwen: 'ask_user_question', claude: 'AskUserQuestion' }[agent]}', args: { questions: [{ question: 'Should clamp swap min and max?', header: 'Clamp', multiSelect: false, options: [{ label: 'Yes', description: 'swap them' }, { label: 'No', description: 'leave them' }] }] } } },`, "the agent's own question, which it is not given in this work"],
+  ['integration/desktop.test.js', "x.body.messages[0]?.content === 'You are the test agent.'", 'globalThis.__sessions.isAgent(x.body)', "the agent's own requests"],
   ['integration/desktop.test.js', '/Test agent \\(Qwen Code\\) 1\\.0\\.0 works on it/', '/Qwen Code [\\d.]+ works on it/', ITS_NAME],
 ];
 

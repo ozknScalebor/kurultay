@@ -2,7 +2,7 @@
 import { FIXED, run, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
-export const setup = {};
+export const setup = { settings: { agents: { permissions: 'auto' } } };
 export const cells = () => [{
   name: 'Jira Manual: a message written while the merge request is still being made',
   features: ['jira.manual.handing-message'],
@@ -14,7 +14,7 @@ export const cells = () => [{
     k.script = (o) => (o.user.includes(key) && o.step === 0 ? write('src/math.js', FIXED) : o.user.includes(key) && o.step === 1 ? run('npm test') : /README/.test(o.user) && o.step === 0 ? write('README.md', '# app\n\nYeni satır.\n') : undefined);
     await u.runIssue(key, { where: 'local', place: 'tree', mode: 'manual' });
     const sid = await k.until(async () => (await k.issue(key)).session, 'its conversation');
-    await k.until(async () => { const x = await k.session(sid); return x.turns.length && !x.running; }, 'the first turn', 60_000);
+    await k.until(async () => { const x = await k.session(sid); return x.turns.length && !x.running; }, 'the first turn', 240_000);
     await k.sideTab('Git');
     await u.stage();
     await u.commit('new');

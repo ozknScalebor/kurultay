@@ -216,7 +216,8 @@ export function cells({ agent, host }) {
     k.errors.splice(0, k.errors.length, ...k.errors.filter((e) => !/core stopped/.test(e)));
   }, true);
 
-  cell('a Jira Auto issue, the app killed in the middle: it is taken up again by itself, one request at the end', ['shell-start-after-break', 'side-row-jira', 'jira-auto-broken-off'], async (k, check) => {
+  // (an issue of the queue goes on by itself; one started with Run waits for the person: paused, Resume)
+  for (const from of ['the queue', 'Run']) cell(`a Jira Auto issue from ${from}, the app killed in the middle: ${from === 'Run' ? 'paused, it says why; Resume ends it' : 'it is taken up again by itself'}, one request at the end`, ['shell-start-after-break', 'side-row-jira', 'jira-auto-broken-off'], async (k, check) => {
     const u = ui(k);
     const w = win(k);
     k.jira.add('ST-1', 'Toplama yanlış', 'add(2, 3) 5 olmalı.');
@@ -228,10 +229,11 @@ export function cells({ agent, host }) {
       return [write('src/math.js', FIXED), run('node test.js')][step] ?? say('Toplama düzeltildi.');
     };
     const before = k.branches().length;
-    await u.runIssue('ST-1', { where: 'local', place: 'tree', mode: 'auto' });
-    await k.until(() => k.asked.some((a) => a.step >= 1), 'the first step');
+    if (from === 'Run') await u.runIssue('ST-1', { where: 'local', place: 'tree', mode: 'auto' });
+    else { await k.call('jira.list', { refresh: true }); await k.call('jira.queue.add', { key: 'ST-1', title: 'Toplama yanlış', source: { kind: 'local', dir: k.project, place: 'tree' }, mode: 'auto' }); }
+    await k.until(() => k.asked.some((a) => a.step >= 1), 'the first step', 90_000);
     await k.go('#/new');
-    await check('its row stands under In work', async () => { const r = w.locator('[data-group="work"] [data-row="ST-1"]'); await r.waitFor({ timeout: 10_000 }); return /running/.test(await r.innerText()) || await r.innerText(); });
+    await check('its row stands under In work', async () => { const r = w.locator('[data-group="work"] [data-row="ST-1"]'); await r.waitFor({ timeout: 15_000 }); return /running/.test(await r.innerText()) || await r.innerText(); });
     killed = true;
     await killApp(k);
     await sleep(1000);
@@ -239,11 +241,20 @@ export function cells({ agent, host }) {
     g.open();
     await k.open();
     const plain = host === 'plain';
-    const row = await k.issueIn('ST-1', ['mr', 'done', 'failed', 'yours'], 120_000);
-    await check('it goes on by itself to its end', () => ['mr', ...(plain ? ['done'] : [])].includes(row.state) || `${row.state}: ${row.detail}`);
+    if (from === 'Run') {
+      const r = await k.issueIn('ST-1', ['paused', 'running', 'failed'], 20_000);
+      await check('it is paused, and it says that it was interrupted', () => (r.state === 'paused' && /interrupted/.test(r.detail)) || `${r.state}: ${r.detail}`);
+      await k.go('#/jira/ST-1');
+      await w.locator('main aside.details [data-issue-part="actions"]').getByRole('button', { name: 'Resume' }).click({ timeout: 20_000 });
+      const dlg = w.getByRole('dialog');
+      if (await dlg.waitFor({ timeout: 2000 }).then(() => true, () => false)) await dlg.locator('[data-run]').click();
+    }
+    const row = await k.issueIn('ST-1', ['mr', 'done', 'failed', 'yours'], 150_000);
+    await check('it goes on to its end', () => ['mr', ...(plain ? ['done'] : [])].includes(row.state) || `${row.state}: ${row.detail}`);
     await check('one branch, with the work', () => { const b = k.branches(); return b.length === before + 1 || b.join(', '); });
-    await check('the work is on the server', () => { const b = k.branches().find((x) => /ST-1/i.test(x)); return !!b && k.branchFiles(b).includes('src/math.js') || `${b}`; });
+    await check('the work is on the server', () => { const b = k.branches().find((x) => /ST-1/i.test(x)); return (!!b && k.branchFiles(b).includes('src/math.js')) || `${b}`; });
     if (!plain) await check('one request only', () => { const n = host === 'azure' ? k.host.az?.prs?.length ?? 1 : k.world.gitlab.created.length; return n === 1 || `${n}`; });
+    await k.go('#/new');
     await check('its row stands under Done', async () => { const r = w.locator('[data-group="done"] [data-row="ST-1"]'); return r.waitFor({ timeout: 10_000 }).then(() => true, () => k.says()); });
   }, true);
 

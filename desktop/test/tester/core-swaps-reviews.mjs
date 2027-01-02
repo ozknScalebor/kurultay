@@ -43,6 +43,13 @@ const OWN_TOOLS = {
   claude: [['Write', { file_path: 'src/a.cpp', content: 'broken' }], ['Bash', { command: 'echo hacked > hacked.txt' }]],
 };
 const NO_TOOL = { opencode: ['/write/', '/shell/'], qwen: ['/write_file/', '/run_shell_command/'], claude: ['/Write/', '/Bash/'] };
+const STEP_NAME = 'the step as the agent names it; OpenCode asks about a command (what it asks about an edit: see the other tests here)';
+const refusedEnds = { agents: ['opencode', 'qwen'] };
+/** a step that changes a file, which the agent asks about and ends its turn at when it is refused */
+const REFUSED_STEP = {
+  opencode: { title: 'echo too early > app.js', call: { name: 'run_command', args: { command: 'echo too early > app.js' } } },
+  qwen: { title: 'Writing to app.js', call: { name: 'write_file', args: { path: 'app.js', content: 'too early\n' } } },
+};
 
 export const swaps = [
   // ---- Fix with AI on a merge request (GitLab and Azure DevOps)
@@ -53,6 +60,9 @@ export const swaps = [
   // ---- a local review
   ['integration/desktop-local-review-flow.test.js', '?? (/A review of the changes not committed yet found this:/.test(user) ? (step === 0 ?',
     `?? (/A review of the changes not committed yet found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !user.startsWith('[Kurultay]') ?`, ENDS_THERE],
+  ['integration/desktop-local-review-flow.test.js', "user.startsWith('[Kurultay] `write app.js` was not done: in this turn you only read')", (agent) => `user.startsWith('[Kurultay] \`${REFUSED_STEP[agent].title}\` was not done: in this turn you only read')`, STEP_NAME, refusedEnds],
+  ['integration/desktop-local-review-flow.test.js', "{ content: '', toolCall: { name: 'write_file', args: { path: 'app.js', content: 'too early\\n', stopOnReject: true } } }", (agent) => `{ content: '', toolCall: ${JSON.stringify(REFUSED_STEP[agent].call)} }`, STEP_NAME, refusedEnds],
+  ['integration/desktop-local-review-flow.test.js', '/^The agent wanted to do `write app\\.js` and stopped there', (agent) => `/^The agent wanted to do \`${REFUSED_STEP[agent].title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\` and stopped there`, STEP_NAME, refusedEnds],
   ['integration/desktop-flow-review.test.js', "(/found this:/.test(user) ? (step === 0 ?", `(/found this:/.test(user) || ${GOES_ON}.test(user) ? (step === 0 && !user.startsWith('[Kurultay]') ?`, ENDS_THERE],
   ['integration/desktop-local-review.test.js', '/^Test agent \\(OpenCode\\) /', (agent) => `/^${TITLE[agent]} \\d+\\.\\d+/`, 'the agent\'s name and version'],
   ['integration/desktop-local-review.test.js', '/^Test agent \\(Qwen Code\\) /', '/^Qwen Code \\d+\\.\\d+/', 'the agent\'s name and version'],
@@ -104,4 +114,6 @@ export const swaps = [
     "const all = [JSON.stringify((await kit.session(app, sid)).turns), JSON.stringify(await app.call('local.get', { root: b }))].map((x) => /build in/.test(x));\n            return all.every(Boolean) && (globalThis.__bridge.deaf?.length ?? 0) > 1 ? globalThis.__bridge.deaf.flatMap((x) => x.pids) : undefined;", PROGRAMS],
 ];
 
-export const notFor = [];
+export const notFor = [
+  ['desktop-local-review-flow.test.js', /^an agent that ends its turn at what it may not do while it weighs/, ['claude'], 'Claude Code does not end its turn at a refused step: the model is told of it and goes on in the same turn'],
+];

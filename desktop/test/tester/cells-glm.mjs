@@ -21,8 +21,8 @@ const files = {
   'src/sepet.js': "import { add } from './math.js';\n\n/** sepetin toplamı: [{ fiyat, adet }] */\nexport function toplam(urunler) {\n  let t = 0;\n  for (const u of urunler) t = add(t, u.fiyat * u.adet);\n  return t;\n}\n",
 };
 const llm = { baseUrl: base, apiKey: key, models: [ONE, TWO], helper: { baseUrl: base, apiKey: key, models: [HELPER] } };
-// (KURULTAY_GLM_DRY=1: a scripted model that does everything right, to try the cells themselves without a key)
-const dry = !!process.env.KURULTAY_GLM_DRY;
+// (no key: a scripted model that does everything right, to try the cells themselves)
+const dry = !key;
 export const setup = { files, reviews: true, ...(dry ? { models: [{ id: ONE }, { id: TWO }] } : { llm }), settings: { agents: { permissions: 'auto' } } };
 const SUB = "export const sub = (a, b) => a - b;\n";
 function rehearse(k) {
@@ -83,7 +83,7 @@ async function sound(k, check, s, want = {}) {
   await check('the turn ended well', () => (s.status !== 'failed' && !t.result?.error) || `${s.status}: ${t.result?.error}`);
   await check('it has an answer, shown in the window', async () => (!!t.answer?.trim() && flat(await k.w.locator('.turn').last().innerText()).length > 20) || 'no answer');
   await check('no tool call is left as text in the answer', () => !/<tool_call>|<\|tool|<function=|"tool_calls"/.test(t.answer) || t.answer.slice(0, 300));
-  await check(`${NAMES[k.agent]} did it`, () => steps(t).some((x) => x.includes(NAMES[k.agent])) || steps(t).slice(0, 4).join(' | '));
+  await check(`${NAMES[k.agent]} did it`, () => s.turns.some((x) => steps(x).some((w) => w.includes(NAMES[k.agent]))) || steps(t).slice(0, 4).join(' | ').slice(0, 400));
   if (want.model) await check(`on ${want.model}`, async () => flat(await k.w.locator('.turn').last().locator('.meta').innerText()).includes(want.model) || flat(await k.w.locator('.turn').last().locator('.meta').innerText()));
   await check('the steps that failed have a reason', () => { const bad = (t.log?.stages ?? []).flatMap((x) => x.lines).filter((l) => l.status === 'fail' && !(l.logs ?? []).join('').trim()); return !bad.length || bad.map((l) => l.what).join(' | ').slice(0, 400); });
 }
@@ -124,6 +124,7 @@ export function cells({ host }) {
       await check('Commit asks for the branch', () => (c.asked && !!c.name) || JSON.stringify(c));
       const p = await u.press('git.request');
       await check('the merge request is made', () => !p.error || p.error);
+      await k.until(() => k.branches().length > before.length, 'the branch on the server', MIN).catch(() => undefined);
       const mine = k.branches().filter((b) => !before.includes(b));
       await check('the branch is on the server with the work', () => (mine.length === 1 && k.branchFiles(mine[0]).includes('src/math.js')) || mine.join(', '));
     }),

@@ -1,6 +1,7 @@
 // Settings changed in the window (or by hand in their files), and what follows from them in a real work: the models and
 // their servers, each agent's own settings (Agent Core), the Jira work, the git server and its requests, General.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { answerOf, choose, clean, edit, esc, fileOf, fill, filesUnder, filesWith, kept, more, others, pickModel, quiet, rawOf, settings, sleep, startIn, steps, sub, temp, times } from './cells-agents.mjs';
 import { bridged, textOf } from './bridge.mjs';
@@ -12,7 +13,20 @@ const { startMockServer } = await import(pathToFileURL(join(repo, 'dist', 'src',
 void [sub, edit, startIn, read, others];
 
 const PART = [];
-const cell = (name, features, runIt, own) => PART.push({ name, features, run: runIt, ...(own ? { own } : {}) });
+/** on a machine that does far more than it can, every wait is given more time: as often as works stand in the line for its processors */
+const slow = () => Math.max(1, Math.min(4, loadavg()[0] / cpus().length / 2));
+const T = (ms) => Math.round(ms * slow());
+/** the kit's own waits, with the same patience */
+const patient = (k) => {
+  if (k.patient) return k;
+  const { until, toast, answer, issueIn } = k;
+  return Object.assign(k, {
+    patient: true,
+    until: (fn, what, ms = 60_000) => until(fn, what, T(ms)), toast: (re, ms = 30_000) => toast(re, T(ms)),
+    answer: (name, ms = 60_000) => answer(name, T(ms)), issueIn: (key, states, ms = 120_000) => issueIn(key, states, T(ms)),
+  });
+};
+const cell = (name, features, runIt, own) => PART.push({ name, features, run: Object.assign((k, check) => runIt(patient(k), check), { toString: () => String(runIt) }), ...(own ? { own } : {}) });
 export function cells({ host }) {
   // (a cell for one git server is left to the run of that one)
   return PART.filter((c) => !c.own?.hosts || c.own.hosts.includes(host));
@@ -48,19 +62,19 @@ cell('Agent Core: this agent\'s own settings in their groups, found by words, sa
   await settings(k, 'agents');
   const card = k.w.getByRole('region', { name: 'Agent Core' });
   await card.getByRole('tab', { name: k.name }).click();
-  await card.locator(`.corerow[data-key="${c.text[0]}"]`).waitFor({ state: 'attached', timeout: 20_000 });
+  await card.locator(`.corerow[data-key="${c.text[0]}"]`).waitFor({ state: 'attached', timeout: T(20_000) });
   const find = card.getByLabel(`Find a setting of ${k.name}`, { exact: true });
   const ph = await find.getAttribute('placeholder');
   await check('how many settings it has', () => Math.abs(Number(/(\d+) settings/.exec(ph)?.[1]) - c.count) < c.count || ph);
   await check('what Kurultay decides is not among them, and one line says how many', async () => ((await card.locator(`.corerow[data-key="${c.locked}"]`).count()) === 0 && /\d+ settings? set by Kurultay/.test(await card.innerText())) || (await card.innerText()).slice(0, 400));
   await find.fill(c.search[0]);
-  await check('found by the words of its explanation', async () => { await card.locator(`.corerow[data-key="${c.search[1]}"]`).waitFor({ timeout: 5000 }); return true; });
+  await check('found by the words of its explanation', async () => { await card.locator(`.corerow[data-key="${c.search[1]}"]`).waitFor({ timeout: T(5000) }); return true; });
   await find.fill('böyle bir ayar yok');
   await sleep(200);
   await check('nothing found: it is said', async () => ((await card.locator('.corerow:not([hidden])').count()) === 0 && /no setting|nothing|none/i.test(await card.innerText())) || `nothing is said: ${(await card.innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
   await find.fill('');
   const put = async ([key, v]) => { const row = await openRow(card, key); const box = row.locator('input:not([type=search]), textarea').first(); await box.fill(String(v)); await box.press('Tab'); return row; };
-  if (c.number[2] !== undefined) { const r = await put([c.number[0], c.number[2]]); await check('a number below the least: refused under its field, not saved', async () => { await r.getByText(/at least|needed/).first().waitFor({ timeout: 5000 }); return fileOf(k).agentCore?.[k.agent]?.[c.number[0]] === undefined || 'saved'; }); }
+  if (c.number[2] !== undefined) { const r = await put([c.number[0], c.number[2]]); await check('a number below the least: refused under its field, not saved', async () => { await r.getByText(/at least|needed/).first().waitFor({ timeout: T(5000) }); return fileOf(k).agentCore?.[k.agent]?.[c.number[0]] === undefined || 'saved'; }); }
   await put(c.number);
   await put(c.text);
   await put(c.list);
@@ -68,7 +82,7 @@ cell('Agent Core: this agent\'s own settings in their groups, found by words, sa
   await check('a number, a text and a list are in the file', () => { const v = fileOf(k).agentCore?.[k.agent] ?? {}; return (v[c.number[0]] === c.number[1] && v[c.text[0]] === c.text[1] && Array.isArray(v[c.list[0]]) && v[c.list[0]].join() === c.list[1]) || JSON.stringify(v); });
   await card.getByRole('button', { name: 'What it starts with' }).click();
   const dlg = k.w.getByRole('alertdialog', { name: `What ${k.name} starts with` });
-  await dlg.waitFor({ timeout: 20_000 });
+  await dlg.waitFor({ timeout: T(20_000) });
   const t = await dlg.textContent();
   await check('"What it starts with" has the changed values, and no key', () => (c.launch.test(t) && !/sk-|glpat/.test(t)) || t.slice(0, 600));
   await dlg.getByRole('button', { name: 'Close' }).first().click();
@@ -77,7 +91,7 @@ cell('Agent Core: this agent\'s own settings in their groups, found by words, sa
     inSettings(k, (s) => ({ ...s, agents: { ...s.agents, permissions: 'ask-all' } }));
     await sleep(500);
     await card.getByRole('button', { name: 'What it starts with' }).click();
-    await dlg.waitFor({ timeout: 20_000 });
+    await dlg.waitFor({ timeout: T(20_000) });
     const all = (await dlg.textContent()).replace(/\s+/g, ' ');
     const rule = /"action": "edit"[^}]*|"edit"[^}]{0,80}/.exec(all)?.[0] ?? '';
     await check('"Ask before: Everything" is what it starts with, too', () => /ask/.test(rule) || `the rule for edits: ${rule || all.slice(0, 300)}`);
@@ -106,7 +120,7 @@ cell('Agent Core: a changed setting changes what the agent does in its next sess
   await settings(k, 'agents');
   const card = k.w.getByRole('region', { name: 'Agent Core' });
   await card.getByRole('tab', { name: k.name }).click();
-  await check('the one it no longer has stands in a group of its own, to be taken away', async () => { await card.locator('.corerow[data-key="eski.surum.ayari"]').waitFor({ state: 'attached', timeout: 10_000 }); return /earlier version/i.test(await card.innerText()) || (await card.innerText()).slice(0, 500); });
+  await check('the one it no longer has stands in a group of its own, to be taken away', async () => { await card.locator('.corerow[data-key="eski.surum.ayari"]').waitFor({ state: 'attached', timeout: T(10_000) }); return /earlier version/i.test(await card.innerText()) || (await card.innerText()).slice(0, 500); });
   const id = await k.start('uzun çıktı al');
   await k.answer('Allow');
   let s = await k.ended(id);
@@ -163,7 +177,7 @@ cell('models added and removed in the window while a work runs: the lists change
   await settings(k, 'models');
   await k.w.getByRole('button', { name: 'Remove model' }).first().click();
   await kept(k, 'one model', (c) => (c.models ?? c.endpoints?.[0]?.models ?? []).length === 1, 'config.json');
-  await check('the table and the sidebar have one model left', async () => { await k.w.waitForFunction(() => document.querySelectorAll('.modelgrid [data-model]').length === 1, null, { timeout: 10_000 }); return true; });
+  await check('the table and the sidebar have one model left', async () => { await k.w.waitForFunction(() => document.querySelectorAll('.modelgrid [data-model]').length === 1, null, { timeout: T(10_000) }); return true; });
   g.open();
   const s = await k.ended(id);
   await k.go(`#/s/${id}`);
@@ -175,7 +189,7 @@ cell('models added and removed in the window while a work runs: the lists change
   await k.w.getByRole('button', { name: '+ Add model' }).click();
   await k.w.getByLabel('Model name').last().fill('alfa');
   await k.w.getByLabel('Model name').last().press('Enter');
-  await k.w.locator('.modelgrid [data-model="alfa"]').waitFor({ timeout: 10_000 });
+  await k.w.locator('.modelgrid [data-model="alfa"]').waitFor({ timeout: T(10_000) });
   await k.until(async () => (await k.call('status.get')).models.filter((m) => m.ok).length === 2, 'both answer', 60_000);
   await k.go(`#/new/${encodeURIComponent(k.project)}`);
   await pickModel(k, 'alfa');
@@ -217,7 +231,7 @@ cell('two model servers in config.json, values for a model and ${VAR} written by
     const c = fileOf(k, 'config.json');
     const e1 = c.endpoints?.[0] ?? c;
     await check('after a save from the screen: both servers, the values, ${VAR} and what Kurultay does not know are still there', () => (c.endpoints?.length === 2 && c.endpoints[1].models?.[0] === 'gama' && /\$\{KUR_BIR/.test(e1.baseUrl) && e1.apiKey === '${KUR_ANAHTAR}' && e1.models[0].temperature === 0.33 && e1.models[0].extraBody.top_k === 17 && c.ozel?.benim === 1) || JSON.stringify(c).slice(0, 800));
-    await check('the short name is in the sidebar', async () => { await k.w.locator('.side .status .minfo').click(); await k.w.locator('.side .status').getByText('Alfacık').first().waitFor({ timeout: 10_000 }); return true; });
+    await check('the short name is in the sidebar', async () => { await k.w.locator('.side .status .minfo').click(); await k.w.locator('.side .status').getByText('Alfacık').first().waitFor({ timeout: T(10_000) }); return true; });
   } finally { await two.close(); }
 }, { env: { KUR_ANAHTAR: 'sk-GERCEK-1' } });
 
@@ -288,7 +302,7 @@ cell('Settings › Jira and Agents for the Jira work: its model, its comments of
   await kept(k, 'the odd model', (s) => s.agents.jiraModel === 'yok-boyle');
   row = await auto(k, 'APP-961', 'İkincisi.');
   await k.go('#/jira/APP-961');
-  await check('a model nobody has: the work says so, and which one works instead', async () => { await k.w.getByText(/yok-boyle \(the model chosen\) cannot be used now/).first().waitFor({ state: 'attached', timeout: 10_000 }); return true; });
+  await check('a model nobody has: the work says so, and which one works instead', async () => { await k.w.getByText(/yok-boyle \(the model chosen\) cannot be used now/).first().waitFor({ state: 'attached', timeout: T(10_000) }); return true; });
   // Run's window: the repository of the project is chosen already
   k.jira.add('APP-962', 'Üçüncü', 'x');
   await k.call('jira.list', { refresh: true });
@@ -296,7 +310,7 @@ cell('Settings › Jira and Agents for the Jira work: its model, its comments of
   await k.w.locator('main aside.details [data-issue-part="actions"]').getByRole('button', { name: 'Run' }).click();
   const dlg = k.w.getByRole('dialog', { name: 'Run APP-962' });
   await dlg.locator('[data-where="git"]').click();
-  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main' }).first().waitFor({ state: 'attached', timeout: 30_000 });
+  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main' }).first().waitFor({ state: 'attached', timeout: T(30_000) });
   await check('Run\'s window has the repository of the settings and its branches', async () => { const t = await dlg.innerText(); const v = await dlg.getByLabel('Repository', { exact: true }).evaluate((e) => e.value ?? e.textContent).catch(() => ''); return new RegExp(esc(k.host.repoUrl.split('/').pop().replace(/\.git$/, '')), 'i').test(`${t} ${v}`) || t.slice(0, 400); });
   await k.w.keyboard.press('Escape');
 }, true);
@@ -388,7 +402,7 @@ cell('comments on Kurultay\'s own request: counted on the issue, off: not; merge
   await check('the request is there', () => (row.state === 'mr' && iid > 0) || `${row.state}: ${row.detail}`);
   k.world.reviewerSays(iid, 'Buna bir sabit koy.', { path: 'src/app-985.js', line: 1 });
   await k.call('jira.list', { refresh: true });
-  await check('a new comment of a reviewer is counted on the issue', async () => { await k.until(async () => (await k.call('jira.list', {})).issues.find((i) => i.key === 'APP-985')?.comments === 1, 'the count', 20_000); await k.go('#/jira'); await k.w.locator('.table .tr', { hasText: 'APP-985' }).locator('[data-comments="1"]').waitFor({ timeout: 15_000 }); return true; });
+  await check('a new comment of a reviewer is counted on the issue', async () => { await k.until(async () => (await k.call('jira.list', {})).issues.find((i) => i.key === 'APP-985')?.comments === 1, 'the count', 20_000); await k.go('#/jira'); await k.w.locator('.table .tr', { hasText: 'APP-985' }).locator('[data-comments="1"]').waitFor({ timeout: T(15_000) }); return true; });
   await settings(k, 'git');
   await k.w.locator('.setrow[data-path="gitlab.followMrComments"]').getByRole('switch').or(k.w.locator('.setrow[data-path="gitlab.followMrComments"] input[type=checkbox]')).first().click();
   await kept(k, 'off', (s) => s.gitlab.followMrComments === false);
@@ -499,7 +513,7 @@ cell('a model test stopped: what is done stays, the boxes open again; started ag
   k.other = () => (slow ? { content: 'PONG', delayMs: 4000 } : undefined);
   await k.w.getByRole('button', { name: /Quick test/ }).click();
   const stop = k.w.locator('main').getByRole('button', { name: 'Stop', exact: true });
-  await stop.waitFor({ timeout: 10_000 });
+  await stop.waitFor({ timeout: T(10_000) });
   await sleep(500);
   await stop.click();
   await k.until(async () => !(await k.call('test.status')).running, 'the end of the test', 15_000);
@@ -659,7 +673,7 @@ cell('Jira and the git server with a wrong token: said under the address and by 
     await url.press('Tab');
     await check('put right: connected', () => is('jira', 'ok'));
     await k.go('#/jira');
-    await check('the issues are there again', async () => { await k.w.locator('.table .tr', { hasText: 'APP-990' }).first().waitFor({ timeout: 20_000 }); return true; });
+    await check('the issues are there again', async () => { await k.w.locator('.table .tr', { hasText: 'APP-990' }).first().waitFor({ timeout: T(20_000) }); return true; });
     await settings(k, 'git');
     const kind = k.host.kind === 'azure' ? 'azure' : 'gitlab';
     const tok = k.w.getByPlaceholder(kind === 'azure' ? 'personal access token (Code: read & write)' : 'access token with scope api');
