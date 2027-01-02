@@ -1173,35 +1173,33 @@ function fixing() {
       await check('merged meanwhile: said, nothing is sent', async () => { const t = await alert.innerText().catch(() => 'no error'); return two(/(merged|closed|completed) – nothing was sent/.test(t), t); });
       await stopFixing(k, f, true);
     }),
-    cell('while it fixes: a command rejected, one always allowed, a question with answers, a picture in the chat, View diff', ['fix-command-asked', 'fix-conversation', 'fix-do'], async (k, check) => {
+    cell('while it fixes: a command always allowed, a question with answers, one rejected, a picture in the chat', ['fix-command-asked', 'fix-conversation', 'fix-do'], async (k, check) => {
       const title = 'Sorular soran düzeltme';
       const path = 'src/sorar.js';
       const { f } = await commented(k, { title, files: { [path]: blocks(2) }, comments: [[path, 2, 'Kontrol ekleyin.']] });
       const heard = [];
       const hear = (r1) => (o) => { heard.push(flat(o.last)); return typeof r1 === 'string' ? say(r1) : r1; };
       k.script = fixer(title, { weigh: ['Comment 1: do – eklenir.'], chosen: [[
-        run('touch reddedilen.txt'), hear(run('touch izinli-1.txt')), hear(run('touch izinli-1.txt')), hear(call('ask_user_question', { questions: [{ question: 'Sıfırsa ne dönsün?', header: 'Soru', options: [{ label: 'Sıfır', description: 'Sıfır' }, { label: 'Hata', description: 'Hata' }] }] })),
+        run('touch izinli-1.txt'), hear(run('touch izinli-1.txt')), hear(call('ask_user_question', { questions: [{ question: 'Sıfırsa ne dönsün?', header: 'Soru', options: [{ label: 'Sıfır', description: 'Sıfır' }, { label: 'Hata', description: 'Hata' }] }] })),
         hear(write(path, blocks(2).replace('a / b;', 'b ? a / b : 0;'))), hear('Comment 1: done'),
-      ]], other: (o) => (o.images.length ? 'RESIM-4718 kırmızı.' : 'Resim gelmedi.') });
+      ]], other: (o) => (o.images.length ? 'RESIM-4718 kırmızı.' : /bir komut daha/.test(o.user) && !o.step ? run('touch reddedilen.txt') : 'Komut çalışmadı.') });
       await f.begin();
       await f.idle();
       const { dir } = await f.work();
       await f.go();
-      const first = await k.answer('Reject');
-      await check('the command is asked about, by its name', () => two(/touch reddedilen\.txt/.test(first), first));
-      // (Claude Code ends its turn at a "no" when nothing is said with it: the next word goes on with it)
-      const on = await Promise.race([k.asks().filter({ hasText: 'izinli' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), k.until(async () => !(await f.work()).running, 'the end', 30_000).then(() => false, () => false)]);
-      await check('rejected: it did not run', () => two(!existsSync(join(dir, 'reddedilen.txt')), 'the file is there'));
-      if (on) {
-        await k.answer('Always allow');
-        await k.asks().filter({ hasText: 'Sıfırsa ne dönsün' }).waitFor({ timeout: 60_000 });
-        await check('always allowed: the same command is not asked about again', () => two(existsSync(join(dir, 'izinli-1.txt')) && heard.length >= 3, [existsSync(join(dir, 'izinli-1.txt')), heard]));
-        const q = k.asks();
-        await q.locator('.opt', { hasText: 'Sıfır' }).click();
-        await f.idle();
-        await check('the answer picked is what the agent hears', () => two(/Sıfır/.test(heard[3] ?? ''), heard));
-        await check('and the comment is Done', async () => two(await f.row(1).locator('.pill.s-done').count() === 1, flat(await f.row(1).innerText())));
-      } else await check('the turn ended with the no, and nothing is marked Done', async () => two(!(await f.row(1).locator('.pill.s-done').count()), flat(await f.row(1).innerText())));
+      const first = await k.answer('Always allow');
+      await check('the command is asked about, by its name', () => two(/touch izinli-1\.txt/.test(first), first));
+      await k.asks().filter({ hasText: 'Sıfırsa ne dönsün' }).waitFor({ timeout: 60_000 });
+      await check('always allowed: it ran, the same command is not asked about again', () => two(existsSync(join(dir, 'izinli-1.txt')) && heard.length >= 2, [existsSync(join(dir, 'izinli-1.txt')), heard]));
+      await k.asks().locator('.opt', { hasText: 'Sıfır' }).click();
+      await f.idle();
+      await check('the answer picked is what the agent hears', () => two(/Sıfır/.test(heard[2] ?? ''), heard));
+      await check('and the comment is Done', async () => two(await f.row(1).locator('.pill.s-done').count() === 1, flat(await f.row(1).innerText())));
+      await k.w.getByLabel('Message').fill('Şimdi bir komut daha çalıştır');
+      await k.w.getByRole('button', { name: 'Send' }).click();
+      const no = await k.answer('Reject');
+      await f.idle();
+      await check('rejected: asked by its name, and it did not run', () => two(/touch reddedilen\.txt/.test(no) && !existsSync(join(dir, 'reddedilen.txt')), no));
       // a picture in the chat
       writeFileSync(join(dirname(k.home), 'resim.png'), png());
       const composer = k.w.locator('.composer');
@@ -1216,6 +1214,31 @@ function fixing() {
       await check('a picture in the chat reaches the agent', () => { const a = k.asked.findLast((x) => /Bu resimde ne var/.test(x.user)); return two(a?.images.length >= 1, a ? [a.images.length, a.user.slice(0, 300)] : 'not asked'); });
       await f.idle();
       await stopFixing(k, f, true);
+    }),
+
+    cell('a command is rejected and the agent stops there with nothing changed: the comment is not Done', ['fix-do', 'fix-command-asked'], async (k, check) => {
+      const title = 'Reddedilince duran düzeltme';
+      const path = 'src/reddet.js';
+      const { n, f } = await commented(k, { title, files: { [path]: blocks(2) }, comments: [[path, 2, 'Kontrol ekleyin.'], [path, 6, 'Buraya da.']] });
+      // (OpenCode and Qwen Code end their turn at a "no": Kurultay asks them for a word about it; Claude Code hears the no and says it itself)
+      k.script = fixer(title, { weigh: ['Comment 1: do – eklenir.\nComment 2: skip – gerek yok.'], chosen: [[run('node uretec.js'), 'Komutu reddettiğiniz için hiçbir şey değiştiremedim; isterseniz elle çalıştırın.']], other: () => 'Komutu reddettiğiniz için hiçbir şey değiştiremedim; isterseniz elle çalıştırın.' });
+      await f.begin();
+      await f.idle();
+      const { dir } = await f.work();
+      await f.go();
+      await k.answer('Reject');
+      await f.idle();
+      await check('nothing was changed, and the agent says so', async () => two(!git(dir, 'status', '--porcelain') && /hiçbir şey değiştiremedim/.test(await k.w.locator('main').innerText()), git(dir, 'status', '--porcelain')));
+      await check('the comment is not Done: nobody did it', async () => two(!(await f.row(1).locator('.pill.s-done').count()), flat(await f.row(1).innerText())));
+      // what the author of the comment is told when something else is committed then
+      writeFileSync(join(dir, 'baska.txt'), 'başka bir iş\n');
+      await f.panel.getByRole('button', { name: 'Refresh' }).first().click().catch(() => undefined);
+      await f.panel.locator('.gfile[data-path="baska.txt"]').waitFor({ timeout: 20_000 });
+      await f.stageAll();
+      await f.commit();
+      await f.send();
+      await k.until(async () => !(await f.get(n)).fix?.work || f.replies().length > 1, 'the answers', 15_000).catch(() => undefined);
+      await check('and nobody is told "Yapıldı" for it', () => two(!f.replies().some((x) => /^Yapıldı/.test(x)), f.replies()));
     }),
 
     cell('told to do two and says nothing of them: only what was changed may be called done; the new ones wait for its turn', ['fix-do', 'fix-new-comments', 'fix-push-answer'], async (k, check) => {
@@ -1282,8 +1305,10 @@ function screens() {
       const a = k.asked.slice(mark).find((x) => x.all.includes(`Title: ${title}`));
       await check('the model got the picture and the words of the log', () => two(a?.images.length === 1 && /RangeError-4713/.test(a.all), [a?.images?.length, a?.user.slice(-700)]));
       await r.show(n, title);
-      await r.modelPick().selectOption('beta');
-      await check('a model that sees no pictures: said beside the note', async () => { await k.until(async () => /beta/.test(await box.innerText()) && /picture/i.test(await box.innerText()), 'the warning', 10_000).catch(() => undefined); const t = flat(await box.innerText()); return two(/beta/.test(t) && /picture/i.test(t), t); });
+      await r.modelPick().selectOption('kor');
+      await choose('ekran.png');
+      await check('a model that sees no pictures: said where the picture is attached', async () => { await k.until(async () => /kor does not see pictures/.test(await box.innerText()), 'the warning', 10_000).catch(() => undefined); const t = flat(await box.innerText()); return two(/kor does not see pictures/.test(t), t); });
+      await box.locator('.attached .fchip').getByRole('button').last().click();
       await r.review(n, { button: 'Review again' });
       await r.over(n);
       await check('and on the draft', async () => { const t = flat(await r.draft.innerText()); return two(/without the picture|no picture|sees no|not see|without (it|them)|picture/i.test(t), t); });
@@ -1293,7 +1318,7 @@ function screens() {
       await box.locator('.rvpnote').getByRole('button', { name: /Delete note/ }).click();
       await box.locator('.rvpnote').waitFor({ state: 'detached' });
       await check('deleted with the note: nothing of them is on the disk', async () => { const at = join(k.home, 'attachments'); const left = () => (existsSync(at) ? readdirSync(at, { recursive: true }).map(String).filter((f) => /ekran|hata/.test(f)) : []); await k.until(() => !left().length, 'them to go', 8000).catch(() => undefined); return two(!left().length, left()); });
-    }),
+    }, { models: [{ id: 'alfa', images: true }, { id: 'kor', images: false }] }),
 
     cell('the rules by language and standard: C++17 with the repository\'s own, Java 7; one of mine in place of a built-in', ['review-skills'], async (k, check) => {
       const r = R(k);
