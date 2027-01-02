@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { cutLast } from '../../src/agents/messages-api.js';
-import { atMost, countOf, fitted, sizeOf, type Count, type Size } from '../../src/agents/request-size.js';
+import { atMost, countOf, fitted, refusedAt, sizeOf, type Count, type Size } from '../../src/agents/request-size.js';
 import { IMAGE_TOKENS } from '../../src/llm/images.js';
 
 /** tokenizers as they are: what a letter takes of a token */
@@ -99,6 +99,32 @@ describe('how long a request is for a model', () => {
     assert.ok(atMost(size, undefined, 'm', WINDOW) >= size.tokens * 1.1);
     const numbers = sizeOf(conversation(TEXTS.numbers!, 10), tools);
     assert.ok(atMost(numbers, undefined, 'm', WINDOW) > numbers.tokens * 1.5);
+  });
+
+  it('a server that refuses a request says how long it was: in the words of each of them', () => {
+    for (const [words, has, most] of [
+      // (vLLM, as it was for years, later, and now)
+      ["This model's maximum context length is 32768 tokens. However, you requested 38753 tokens (22419 in the messages, 16334 in the completion). Please reduce the length of the messages or completion.", 22_419, 32_768],
+      ["'max_tokens' or 'max_completion_tokens' is too large: 16334. This model's maximum context length is 32768 tokens and your request has 22419 input tokens (16334 > 32768 - 22419).", 22_419, 32_768],
+      ["This model's maximum context length is 32768 tokens. However, your prompt contains 40001 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt.", 40_001, 32_768],
+      ["You passed 22419 input tokens and requested 16334 output tokens. However, the model's context length is only 32768 tokens, resulting in a maximum input length of 16434 tokens", 22_419, 32_768],
+      ["Input length (40001) exceeds model's maximum context length (32768).", 40_001, 32_768],
+      // (OpenAI, with its tools)
+      ["This model's maximum context length is 128000 tokens. However, you requested 130000 tokens (120000 in the messages, 1900 in the functions, 8100 in the completion).", 121_900, 128_000],
+      // (SGLang)
+      ["Requested token count exceeds the model's maximum context length. This model's maximum context length is 32768 tokens on this server. You requested a total of 38753 tokens: 22419 tokens from the input messages and 16334 tokens for the completion.", 22_419, 32_768],
+      ["Requested token count exceeds the model's maximum context length of 32768 tokens. You requested a total of 38753 tokens: 22419 tokens from the input messages and 16334 tokens for the completion.", 22_419, 32_768],
+      ["Input length (40001 tokens) exceeds the maximum allowed length (32762 tokens). This model's maximum context length is 32762 tokens on this server.", 40_001, 32_762],
+      // (TGI, llama.cpp)
+      ['Input validation error: `inputs` tokens + `max_new_tokens` must be <= 32768. Given: 22419 `inputs` tokens and 16334 `max_new_tokens`', 22_419, 32_768],
+      ['{"error":{"code":400,"message":"request (40001 tokens) exceeds the available context size (32768 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":40001,"n_ctx":32768}}', 40_001, 32_768],
+    ] as const) assert.deepEqual(refusedAt(`HTTP 400 (m@a): ${words}`), { has, most }, words);
+    // (no count: it stopped counting there, it counted letters, or says nothing)
+    for (const none of [
+      "This model's maximum context length is 32768 tokens. However, your prompt contains at least 32769 input tokens, which exceeds this limit even without any output tokens.",
+      "This model's maximum context length is 32768 tokens. However, your prompt contains 900000 characters (more than 524288 characters, which is the upper bound for 32768 input tokens). Please reduce the length of the input prompt.",
+      'Context size has been exceeded.', "This model's maximum context length is 32768 tokens.",
+    ]) assert.equal(refusedAt(none), undefined, none);
   });
 
   it('a conversation is cut until it fits, and not by more than it takes', () => {

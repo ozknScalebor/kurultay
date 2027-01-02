@@ -27,11 +27,11 @@ import { estimateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
-import { atMost, countOf, fitted, sizeOf, type Count, type Size } from './request-size.js';
+import { atMost, countOf, fitted, refusedAt, sizeOf, type Count, type Size } from './request-size.js';
 import { partOf, Reading } from './long-read.js';
 import { asQwenReads, inProject } from './places.js';
 import { toldTokens } from './claude-settings.js';
-import { asText, cutLast, summaryRoom, withoutGiven, CLAUDE_OWN, claudeError, claudeTalk, claudeTooLong, ForClaude, isShortenedByClaude, toChat, type MessagesBody } from './messages-api.js';
+import { asText, cutLast, leastPictures, summaryRoom, withoutGiven, withoutPictures, CLAUDE_OWN, claudeError, claudeTalk, claudeTooLong, ForClaude, isShortenedByClaude, toChat, type MessagesBody } from './messages-api.js';
 import { ForOpencode, isShortened, summaryAsked } from './opencode-answers.js';
 import { CallsIn, endless, enough, LookUps, withWord } from './look-ups.js';
 import { conversationOf, orderAgain, summaryEnding, Talks, WithEnding, withoutPlace, type Asked, type Conversation, type RunningTurn } from './summary.js';
@@ -60,6 +60,8 @@ export const windowOf = (id: string): number | undefined => {
 
 /** an answer of an agent at work (a step, an edit) is not asked shorter than this */
 const LEAST_ANSWER = 1024;
+/** … and what stays free beside an answer that is made to fit by the server's own count (some count a few more when they begin it) */
+const SPARE = 16;
 /** the answers of Claude Code's model that broke off in a row before it is told why */
 const BROKE_OFF = 3;
 /** what a request must leave free of a model's window for the answer */
@@ -757,8 +759,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     return why ? { model: want.caps.key, why } : undefined;
   }
 
-  /** the models to try for a request, in order */
-  candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, /** the pictures of the request (pictureId) */ pictures: readonly string[] = []): ModelHandle[] {
+  /**
+   * The models to try for a request, in order. `whole`: it is for the summary of a conversation that long, which is cut for
+   * a model it has no room in – the others come first, then the larger ones: a small one would be given little of it.
+   */
+  candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, /** the pictures of the request (pictureId) */ pictures: readonly string[] = [], whole = 0): ModelHandle[] {
     const now = Date.now();
     const fits = (h: ModelHandle): boolean => fitsIn(h, this.costs(h, key, promptTokens, pictures)) && (!tools || h.caps.nativeTools) && this.pausedUntil(h, asked, key) <= now;
     const ranked = this.router.rankForAgents().filter(fits);
@@ -780,7 +785,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const sick = (h: ModelHandle): number => (this.router.failing(h, now) ? 1 : 0);
     // work with a picture: a model that sees it, however busy – for the others there is only a line in its place
     const eyes = (h: ModelHandle): number => (pictures.length ? sight(h.caps) : 0);
-    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => eyes(a.h) - eyes(b.h) || sick(a.h) - sick(b.h) || load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
+    const room = (h: ModelHandle): number => (!whole || fitsIn(h, this.costs(h, key, whole, pictures)) ? Number.MAX_SAFE_INTEGER : h.caps.contextWindow);
+    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => room(b.h) - room(a.h) || eyes(a.h) - eyes(b.h) || sick(a.h) - sick(b.h) || load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
     const pinnedKey = this.settled(asked, key);
     // (the model Auto took for the turn before the picture came is no choice of the person's)
     const chosen = pinnedKey ? this.router.get(pinnedKey) : undefined;
@@ -982,17 +988,31 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // (Claude Code asks for it when the window is full: the summary needs room, and a model that thinks more of it – each
     // model that is asked for it gets what has room in its own)
     const all = body.messages ?? [];
-    const forSummary = (h: ModelHandle): unknown[] => {
+    const forSummary = (h: ModelHandle): { messages: unknown[]; pictures: string[]; size: Size } => {
       const window = h.caps.contextWindow;
       const most = window - summaryRoom(window, body.max_tokens);
-      return asText(fitted(all, toolText, (size) => {
-        const has = this.costs(h, key, size.tokens, pictures);
-        const sees = size.pictures - (size.tokens - has) / IMAGE_TOKENS;
-        const real = this.atMost(h, key, talk, { ...size, tokens: has, pictures: sees });
+      /** how many of these pictures it gets for sure */
+      const sees = (size: Size, which: readonly string[]): number => size.pictures - (size.tokens - this.costs(h, key, size.tokens, which)) / IMAGE_TOKENS;
+      const over = (size: Size, which: readonly string[]): number => {
+        const given = sees(size, which);
+        const has = size.tokens - (size.pictures - given) * IMAGE_TOKENS;
+        const real = this.atMost(h, key, talk, { ...size, tokens: has, pictures: given });
         // (whether a model can take a request is asked by the estimate alone: it has to fit by that, too – one that is
         // cut and then refused here comes again and again)
-        return Math.max((real - most) * (size.weight / Math.max(1, real - sees * IMAGE_TOKENS)), (has - window + answerRoom(window)) * (size.weight / size.tokens));
-      }, cutLast));
+        return Math.max((real - most) * (size.weight / Math.max(1, real - given * IMAGE_TOKENS)), (has - window + answerRoom(window)) * (size.weight / size.tokens));
+      };
+      // (its pictures go before anything of its text does, as many as it takes)
+      const gone = new Set<number>();
+      let left: readonly string[] = pictures;
+      const its = sizeOf(all, toolText);
+      const without = (): Size => ({ ...its, tokens: its.tokens - gone.size * IMAGE_TOKENS, pictures: its.pictures - gone.size });
+      for (const i of its.pictures === pictures.length ? leastPictures(all) : []) {
+        if (over(without(), left) <= 0 || !sees(without(), left)) break;
+        gone.add(i);
+        left = pictures.filter((_, n) => !gone.has(n));
+      }
+      const messages = asText(fitted(withoutPictures(all, gone), toolText, (size) => over(size, left), cutLast));
+      return { messages, pictures: [...left], size: sizeOf(messages, toolText) };
     };
     const sums = !!own && !!summary;
     if (from) body.messages = asText(all);
@@ -1044,7 +1064,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       }
       json(400, { error: { message: from ? claudeTooLong(why) : `This model's maximum context length is exceeded: ${why}. Shorten the conversation (compact it) and send it again.`, type: 'invalid_request_error', code: 'context_length_exceeded' } });
     };
-    let list = this.candidates(asked, key, promptTokens, tools, pictures);
+    const able = (): ModelHandle[] => this.candidates(asked, key, promptTokens, tools, pictures, sums ? size.tokens : 0);
+    let list = able();
     // every model that would take it is only paused (the best one stopped answering a moment ago, and the others are
     // too small): the request waits for the first back – a 503 ends the agent's turn (OpenCode gives up on it)
     // … but not when a smaller one answers and the conversation can be shortened: the agent is told that the window is
@@ -1065,7 +1086,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const back = this.backAt(asked, key, promptTokens, tools, pictures);
       // none is paused any more: the pause may have ended between the two looks at the clock – look again (a 503
       // here failed a request whose model had just come back)
-      if (!back) { list = this.candidates(asked, key, promptTokens, tools, pictures); break; }
+      if (!back) { list = able(); break; }
       if (back > waitUntil) break;
       if (!said) {
         this.bus?.info('gateway', `no model can take a request of ${size.tokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
@@ -1078,14 +1099,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         function done(): void { clearTimeout(t); ctrl.signal.removeEventListener('abort', done); r(); }
         ctrl.signal.addEventListener('abort', done);
       });
-      list = this.candidates(asked, key, promptTokens, tools, pictures);
+      list = able();
     }
     if (ctrl.signal.aborted) return;
     if (!list.length) {
-      const able = this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow);
-      const [widest] = able;
-      if (widest && !able.some((h) => fitsIn(h, this.costs(h, key, promptTokens, pictures)))) return tooLong(`about ${this.costs(widest, key, promptTokens, pictures)} tokens, and the largest window of the models is ${widest.caps.contextWindow}`);
-      return json(503, { error: { message: `No model can take this request now (${size.tokens} tokens${tools ? ', with tools' : ''}): every model is paused or too small${this.lastSaid(able, asked, key)}`, type: 'server_error' } }, { 'retry-after': '10' });
+      const all = this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow);
+      const [widest] = all;
+      if (widest && !all.some((h) => fitsIn(h, this.costs(h, key, promptTokens, pictures)))) return tooLong(`about ${this.costs(widest, key, promptTokens, pictures)} tokens, and the largest window of the models is ${widest.caps.contextWindow}`);
+      return json(503, { error: { message: `No model can take this request now (${size.tokens} tokens${tools ? ', with tools' : ''}): every model is paused or too small${this.lastSaid(all, asked, key)}`, type: 'server_error' } }, { 'retry-after': '10' });
     }
     const errors: string[] = [];
     // a model that found the request too long: the next ones only when their window is larger
@@ -1102,13 +1123,16 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     try {
       let again = 0;
       let once: ChatBody | undefined;
+      let halves = 0;
+      const counted = new Set<ModelHandle>();
       for (let i = 0; i < list.length; i++) {
         const h = list[i];
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
         const its = sums ? forSummary(h) : undefined;
-        const r = await this.tryModel(h, its ? { ...body, messages: its } : once ?? body, key, asked, its ? sizeOf(its, toolText) : size, pictures, work, alone, ctrl, res, instead, shaped, closed, readBy, looks);
+        if (its && its.size.tokens < size.tokens / 2) this.bus?.info('gateway', `${h.caps.key} sums up a conversation of about ${size.tokens} tokens by ${its.size.tokens} of them: its window has no room for more`);
+        const r = await this.tryModel(h, its ? { ...body, messages: its.messages } : once ?? body, key, asked, its?.size ?? size, its?.pictures ?? pictures, work, alone, ctrl, res, instead, shaped, closed, readBy, looks, sums);
         if (r === 'done' || r === 'broken') {
           if (work) told.delete(talk);
           // (what a model saw only to sum it up it has not worked on)
@@ -1135,10 +1159,22 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         // it takes no pictures, which nobody knew: the models are looked at again – one that sees, or this one with a
         // line in their place
         if (r instanceof Blind) {
-          list = this.candidates(asked, key, promptTokens, tools, pictures);
+          list = able();
           if (!list.length) list = [h];
           instead = asked === 'fast' || list[0] === h ? instead : { model: h.caps.key, why: 'it does not see pictures, and there is one in the conversation' };
           i = -1;
+          continue;
+        }
+        // (a summary broke off in the middle: nobody has any of it, and the same model begins it anew, once – where no other
+        // one of its size does, and before anybody is asked)
+        if (r instanceof Half && !((list[i + 1]?.caps.contextWindow ?? 0) >= h.caps.contextWindow) && !halves++ && this.pausedUntil(h, asked, key) <= Date.now()) {
+          i--;
+          continue;
+        }
+        // (its server counted it, and it is still too long: it is cut by that)
+        if (sums && r.kind === 'context_length' && !counted.has(h) && refusedAt(r.message)) {
+          counted.add(h);
+          i--;
           continue;
         }
         if (this.asks(asked, key) && r.kind !== 'bad_request' && r.kind !== 'context_length') {
@@ -1156,7 +1192,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
             const smallerNow = this.candidates(asked, key, promptTokens, tools, pictures)[0]?.caps.key !== key.switched ? smaller() : undefined;
             if (smallerNow) return tooLong(smallerNow);
           }
-          list = this.candidates(asked, key, promptTokens, tools, pictures);
+          list = able();
           instead = this.whyNot(asked, key, promptTokens, tools, list[0], pictures);
           i = -1;
           continue;
@@ -1184,7 +1220,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent, 'broken' when it broke off there or the agent left, else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ size: Size, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** how the agent takes it */ shaped?: () => Shaped | undefined, /** its tools stay here (what it calls all the same is known by them) */ closed = false, /** its conversation, when it is known */ talk = '', /** what that one looked up so far */ looks?: LookUps): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ size: Size, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** how the agent takes it */ shaped?: () => Shaped | undefined, /** its tools stay here (what it calls all the same is known by them) */ closed = false, /** its conversation, when it is known */ talk = '', /** what that one looked up so far */ looks?: LookUps, /** it is the summary of a conversation, which needs its room */ sums = false): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const allTokens = size.tokens;
     const promptTokens = this.costs(h, key, allTokens, pictures);
@@ -1233,8 +1269,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // … and one of a few tokens is no answer of an agent at work: until a server has counted a conversation once, Qwen Code
     // adds 20,000 tokens to its own estimate of it, and what that left of a small window was 1 – the model said one token,
     // and the conversation's first turn ended with it. The room there is counts then (as far as the model answers at all)
-    const answer = (is: Size): ChatBody => {
-      const room = Math.max(LEAST_ANSWER, Math.floor(h.caps.contextWindow - this.atMost(h, key, talk, is)));
+    // (`leaves`: what the server said it has room for. Before that, or a count of it, the usual room stays where it can be
+    // there: one that is held short for nothing breaks off each time in the middle of the same file)
+    const answer = (is: Size, leaves = Infinity): ChatBody => {
+      const window = h.caps.contextWindow;
+      const usual = this.counts.get(key)?.get(talk)?.model === h.caps.key ? 0 : Math.min(answerRoom(window), window - is.tokens * 1.1);
+      const room = Math.min(leaves, Math.max(LEAST_ANSWER, Math.floor(Math.max(window - this.atMost(h, key, talk, is), usual))));
       const lengths = ['max_tokens', 'max_completion_tokens'].map((k) => [k, upstream[k]]).filter((x): x is [string, number] => typeof x[1] === 'number');
       // (one the person set for the model stays as it is)
       const few = (k: string, n: number): boolean => !!body.tools?.length && n < LEAST_ANSWER && h.override.extraBody?.[k] === undefined;
@@ -1243,6 +1283,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(talk ? { talk } : {}), ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
+    let half = false;
     const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {
       let up: Response;
@@ -1254,6 +1295,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       let watch!: TextCallWatch;
       /** how long the request is as the model gets it */
       let goes = size;
+      let leaves: number | undefined;
       const wanted = [upstream.max_tokens, upstream.max_completion_tokens].filter((x) => typeof x === 'number');
       for (;;) {
         arm(firstMs, noFirst);
@@ -1265,7 +1307,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (told.left.length) tell(search.looking ? { looking: true } : {});
         const given = told.of - told.left.length;
         goes = { ...size, tokens: allTokens - told.left.length * IMAGE_TOKENS, pictures: given };
-        up = await h.client.post('/chat/completions', { ...upstream, ...answer(goes), messages }, ctrl.signal);
+        const lengths = answer(goes, leaves);
+        up = await h.client.post('/chat/completions', { ...upstream, ...lengths, messages }, ctrl.signal);
         let err: LlmError | undefined;
         if (up.ok) {
           watch = new TextCallWatch(tools ? body.tools : undefined, stream);
@@ -1277,6 +1320,16 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
         }
         if (err) quiet();
+        // it is the answer that has no room beside it, and the server says how long it is: once more, with what is left
+        const at = err?.kind === 'context_length' ? refusedAt(err.message) : undefined;
+        if (at) {
+          this.count(key, talk, goes, h, at.has);
+          const left = Math.min(window, at.most ?? window) - at.has - SPARE;
+          if (leaves === undefined && left >= (sums ? summaryRoom(window, body.max_tokens) : LEAST_ANSWER) && Object.values(lengths).some((n) => Number(n) > left)) {
+            leaves = left;
+            continue;
+          }
+        }
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
         const learned = err && given ? this.refusedPictures(h, err, search, given, alone) : undefined;
         if (learned === 'again') { refused ??= err; continue; }
@@ -1316,6 +1369,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const late: Uint8Array[] = [];
       const give = (whole = false): void => {
         if (shape instanceof ForClaude && shape.held && !whole) {
+          half = true;
           for (const c of kept.splice(0)) late.push(shape.feed(c));
           return;
         }
@@ -1374,11 +1428,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (call) this.wrote.set(key, call);
       }
       const u = usage.result(stream);
-      if (shape instanceof ForClaude && talk && u.prompt) {
-        const counts = this.counts.get(key) ?? new Map<string, Count>();
-        const count = countOf(goes, h.caps.key, u.prompt, counts.get(talk));
-        if (count) this.counts.set(key, counts.set(talk, count));
-      }
+      if (shape instanceof ForClaude && u.prompt) this.count(key, talk, goes, h, u.prompt);
       if (!stream) recordTokens(h.caps.key, u.completion ?? 0, Date.now(), Date.now() - started);
       const durationMs = Date.now() - started;
       this.avoided.get(key)?.delete(h.caps.key);
@@ -1401,7 +1451,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       if (err instanceof Decided) this.told(h, err, key);
       else this.fail(h, err, key);
       if (sent) { res.destroy(err); return 'broken'; } // tokens already reached the agent: it sees a broken stream and retries
-      return err;
+      return half && err.kind !== 'timeout' ? new Half(err.message, err.kind, err.status, err.model, err.retryAfterMs) : err;
     } finally {
       quiet();
       this.moves.get(key)?.delete(moved);
@@ -1428,6 +1478,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /** the last request of each conversation of Claude Code: as it was estimated, and as its server counted it */
   private readonly counts = new WeakMap<GatewayKey, Map<string, Count>>();
+
+  /** what its server counted of a request (one of a conversation that is known) */
+  private count(key: GatewayKey, talk: string, size: Size, h: ModelHandle, real: number): void {
+    const counts = this.counts.get(key) ?? new Map<string, Count>();
+    const count = talk ? countOf(size, h.caps.key, real, counts.get(talk)) : undefined;
+    if (count) this.counts.set(key, counts.set(talk, count));
+  }
 
   /** what a request takes at most of a model's window */
   private atMost(h: ModelHandle, key: GatewayKey, talk: string, size: Size): number {
@@ -1526,6 +1583,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
 /** the model of a run was silent, and the person has been asked what to do */
 class Decided extends LlmError {}
+
+/** an answer that is given only when it is whole, and broke off in the middle */
+class Half extends LlmError {}
 
 /** the model's server takes no pictures, and the request has one */
 class Blind extends LlmError {}

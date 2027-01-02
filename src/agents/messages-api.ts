@@ -7,6 +7,7 @@
  * many (thinking, effort, cache marks). Nothing is left out without a word where the model would miss it.
  */
 import { randomBytes } from 'node:crypto';
+import { withoutImages } from '../llm/images.js';
 import { tokensAtMost, truncateMiddle } from '../util/text.js';
 import { rulesWhole } from './claude-rules.js';
 
@@ -77,13 +78,15 @@ function inWords(b: Block): string {
 
 const pictureOf = (b: Block): Part | undefined => (b.type === 'image' && b.source?.type === 'base64' && b.source.data ? { type: 'image_url', image_url: { url: `data:${b.source.media_type ?? 'image/png'};base64,${b.source.data}` } } : undefined);
 
+const givenBy = (tool: string): string => `[The picture ${tool} gave]`;
+const BY_A_TOOL = /^\[The picture .* gave\]$/;
 /** the answer of a tool: its text, and its pictures – a tool's message is only text for a server */
 function resultOf(b: Block, tool: string): { text: string; pictures: Part[] } {
   const pictures: Part[] = [];
   const text = blocksOf(b.content).map((c) => {
     const picture = pictureOf(c);
     if (!picture) return c.type === 'text' ? c.text ?? '' : inWords(c);
-    pictures.push({ type: 'text', text: `[The picture ${tool || 'the tool'} gave]` }, picture);
+    pictures.push({ type: 'text', text: givenBy(tool || 'the tool') }, picture);
     return '[A picture: it is in the next message]';
   }).join('\n');
   // (a server knows no failed answer: the text says so, and Claude Code's own mostly do)
@@ -317,6 +320,22 @@ export function cutLast(messages: unknown[], over: number): unknown[] {
   }
   return out;
 }
+
+/** what stands in the place of a picture a summary has no room for */
+const NO_ROOM = '[A picture was here]';
+/**
+ * … and which of its pictures go first, by their place: those a tool gave, the oldest before the others, then the
+ * person's. What was said about a picture tells a summary more than the picture does.
+ */
+export function leastPictures(messages: unknown[]): number[] {
+  const [given, theirs]: [number[], number[]] = [[], []];
+  let n = 0;
+  for (const m of messages as Chat[]) {
+    if (Array.isArray(m.content)) m.content.forEach((p, i, all) => p.type === 'image_url' && (BY_A_TOOL.test((all[i - 1] as { text?: string } | undefined)?.text ?? '') ? given : theirs).push(n++));
+  }
+  return [...given, ...theirs];
+}
+export const withoutPictures = (messages: unknown[], which: ReadonlySet<number>): unknown[] => (which.size ? withoutImages(messages, (_url, i) => which.has(i), NO_ROOM) : messages);
 
 /** a call on its way: Claude Code takes one after the other, a server may give pieces of several in turn */
 interface Call { server: string; id: string; name: string; args: string; begun: boolean }

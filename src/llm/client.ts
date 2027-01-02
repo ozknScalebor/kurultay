@@ -329,12 +329,23 @@ export function markRepetition(out: ChatResult): ChatResult {
 type ServerError = string | { message?: string; code?: unknown; status?: unknown };
 const errorWords = (e: ServerError): string => (typeof e === 'string' ? e : e.message ?? 'unknown');
 
-/** an error a server says in an answer that began well, as the one it is: many name the status it would have had (`code`) – one the request is to blame for is no failure of the server */
+/** words of an error that is about what was asked … */
+const ASKED = /\b(?:invalid|unsupported|unrecogni[sz]ed|unexpected|not (?:supported|allowed|valid|a valid)|(?:does ?n[o']t|cannot) support|must (?:be|have|not|alternate|contain)|required|schema|grammar|jinja|templates?|roles?|images?|pictures?|multi-?modal|validation|parameters?|payload)\b|tool_choice|response_format|max_(?:completion_)?tokens/i;
+/** … and of one that is about the server, whatever else they say */
+const ITS_OWN = /\b(?:engine(?:core)?|cuda|gpu|device|memory|tensors?|internal|worker|process|loop|pointer|index|attribute|object has no|timed? ?out|abort(?:ed)?|connection|unavailable|overloaded|busy|shut(?:ting)? ?down)\b/i;
+
+/**
+ * An error a server says in an answer that began well, as the one it is: many name the status it would have had (`code`).
+ * A 400 there says nothing by itself: SGLang, and vLLM for many, names it for whatever failed while it wrote. Only where
+ * the words are about what was asked the request is to blame – else another model, or the same one a little later, does it.
+ */
 export function saidError(e: unknown, model: string): LlmError {
   const error = e as ServerError;
   const words = typeof error === 'string' || typeof error.message === 'string' ? errorWords(error) : JSON.stringify(error.message ?? error).slice(0, 2000);
   const status = typeof error === 'string' ? undefined : [error.code, error.status].map(Number).find((n) => n >= 400 && n < 600);
-  return new LlmError(`stream error (${model}): ${words}`, classifyHttp(status ?? 500, words, model).kind, status, model);
+  const { kind } = classifyHttp(status ?? 500, words, model);
+  const its = kind === 'bad_request' && (ITS_OWN.test(words) || !ASKED.test(words));
+  return new LlmError(`stream error (${model}): ${words}`, its ? 'server' : kind, its ? undefined : status, model);
 }
 
 /** the error in a stream that began well (`data: {"error": …}`), or in an answer that is no stream though one was asked for; none: it says nothing of one */

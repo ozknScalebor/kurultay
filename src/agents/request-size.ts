@@ -44,6 +44,17 @@ export function countOf(size: Size, model: string, real: number, before?: Count)
   return { ...size, model, real, per, told, picture: size.pictures ? Math.max(0, real - front - (per ?? USUAL) * said) / size.pictures : before?.picture };
 }
 
+/**
+ * How long a request was for a server that refused it, by its words, and how long it may be together with its answer
+ * (vLLM, SGLang, TGI, llama.cpp). None: it does not say, or only that it is longer than something ("at least").
+ */
+export function refusedAt(words: string): { has: number; most?: number } | undefined {
+  const of = (...forms: RegExp[]): number | undefined => forms.map((f) => f.exec(words)).find((m) => m)?.slice(1).reduce((n, x) => n + Number(x ?? 0), 0);
+  const has = of(/\((\d+) in the messages(?:, (\d+) in the functions)?/, /\b(?:has|contains|passed) (\d+) input tokens/, /(\d+) tokens from the input/, /(\d+) `inputs` tokens/, /input length \((\d+)/i, /"n_prompt_tokens": ?(\d+)/, /request \((\d+) tokens\)/);
+  const most = of(/context length (?:is|of) (?:only )?(\d+)/, /context length \((\d+)/, /must be <= (\d+)/, /"n_ctx": ?(\d+)/, /context size \((\d+)/);
+  return has ? { has, ...(most ? { most } : {}) } : undefined;
+}
+
 /** The tokens a request takes at most, where the one before it in this conversation was counted as `last`, for a model of such a window */
 export function atMost(size: Size, last: Count | undefined, model: string, window: number): number {
   if (!last) return Math.max(size.tokens * 1.1, size.weight * USUAL + size.pictures * IMAGE_TOKENS);

@@ -733,6 +733,113 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
     }
   });
 
+  it('… and a 400 for what failed in the server itself is no refusal: another model answers, or the same one the next time', async () => {
+    const wrong = { raw: sse({ error: { object: 'error', message: 'EngineCore encountered an issue. See stack trace (above) for the root cause.', type: 'BadRequestError', param: null, code: 400 } }, done) };
+    const { ask, s } = await setup(model({ handler: () => wrong }), model({ id: 'm2', handler: () => ({ content: 'The other one.' }) }));
+    assert.equal((await ask({})).message().content[0]!.text, 'The other one.');
+    assert.deepEqual(bodies(s).map((b) => b.model), ['m1', 'm2']);
+    let n = 0;
+    const one = await setup(model({ handler: () => (n++ ? { content: 'Yes.' } : wrong) }));
+    const first = await one.ask({});
+    assert.deepEqual([first.status, /EngineCore/.test(first.text)], [503, true], first.text);
+    assert.equal((await one.ask({})).message().content[0]!.text, 'Yes.');
+  });
+
+  it('a summary is written by a model that has room for all of it, as long as one answers – then by the largest: a small one would be given little of it', async () => {
+    const dead = new Set<string>();
+    const one = (id: string, ctx: number): MockModel => model({ id, ctx, handler: () => (dead.has(id) ? { status: 500, error: 'boom' } : { content: `<summary>${id}</summary>` }) });
+    const { ask, s, router } = await setupWith({ run: { pinned: 'm1@a' } }, one('m1', 131_072), one('small', 16_384), one('less', 32_768), one('m3', 131_072));
+    const all = [...steps(34, 2000), { role: 'user', content: 'Sum up.' }];
+    assert.equal((await ask({ messages: steps(33, 2000) })).status, 200);
+    const order: string[][] = [];
+    for (const more of ['', 'm1', 'm3', 'less']) {
+      if (more) dead.add(more);
+      for (const h of router.list()) Object.assign(h.health, { circuitOpenUntil: 0, consecutiveFailures: 0, failedAt: 0 });
+      const from = s.log.length;
+      const r = await ask({ messages: all, max_tokens: 8192 }, sum);
+      assert.equal(r.status, 200, r.text.slice(0, 300));
+      order.push(bodies(s).slice(from).map((b) => b.model));
+    }
+    assert.deepEqual(order, [['m1'], ['m1', 'm3'], ['m1', 'm3', 'less'], ['m1', 'm3', 'less', 'small']]);
+    // (work of any other kind goes as it did)
+    dead.clear();
+    dead.add('m1');
+    const from = s.log.length;
+    assert.equal((await ask({})).status, 200);
+    assert.deepEqual(bodies(s).slice(from).map((b) => b.model), ['m1', 'small']);
+  });
+
+  it('a server that refuses because of the room for the answer says how long the request is: it is asked once more with the room there is', async () => {
+    const asked: Array<[number, number, number]> = [];
+    /** it takes so many for each letter, and says so in its refusal; no usage */
+    const counting = (ctx: number, per: number): MockModel => model({ ctx, handler: (r) => {
+      const has = counted(r.body, per);
+      const room = r.body.max_tokens as number;
+      asked.push([has, room, has + room > ctx ? 400 : 200]);
+      return has + room > ctx ? { status: 400, error: `This model's maximum context length is ${ctx} tokens. However, you requested ${has + room} tokens (${has} in the messages, ${room} in the completion). Please reduce the length of the messages or completion.` } : { raw: sse(d({ content: '<summary>S</summary>' }), d({}, 'stop'), done) };
+    } });
+    const { ask } = await setup(counting(32_768, 0.4));
+    const r = await ask({ messages: steps(6, 1900), max_tokens: 20_000 });
+    assert.equal(r.status, 200, `${JSON.stringify(asked)} ${r.text.slice(0, 200)}`);
+    assert.deepEqual(asked.map((x) => x[2]), [400, 200]);
+    const [has, room] = asked[1]!;
+    assert.ok(room <= 32_768 - has && room >= 32_768 - has - 400, `${has} + ${room}`);
+    // (… and it is known for the next one)
+    asked.length = 0;
+    assert.equal((await ask({ messages: steps(6, 1910), max_tokens: 20_000 })).status, 200);
+    assert.deepEqual(asked.map((x) => x[2]), [200]);
+    // no room for an answer: the conversation is too long, and is said to be
+    asked.length = 0;
+    const long = await ask({ messages: steps(7, 2330), max_tokens: 20_000 }, { headers: { 'x-claude-code-agent-id': 'sub' } });
+    assert.deepEqual([long.status, long.error().message.startsWith('prompt is too long')], [400, true], `${JSON.stringify(asked)} ${long.text.slice(0, 200)}`);
+    // a summary is cut by that count, and keeps its room
+    asked.length = 0;
+    const s = await ask({ messages: [...steps(12, 2000), { role: 'user', content: 'Sum up.' }], max_tokens: 8192 }, { headers: { ...sum.headers, 'x-claude-code-agent-id': 'other' } });
+    assert.equal(s.status, 200, `${JSON.stringify(asked)} ${s.text.slice(0, 200)}`);
+    assert.deepEqual(asked.map((x) => x[2]), [400, 200]);
+    assert.ok(asked[1]![1] >= 4096 && asked[1]![0] > 20_000, JSON.stringify(asked));
+  });
+
+  it('a server that says no count: an answer keeps its usual room as long as it may be there – held short it broke off each time in the middle of the same file', async () => {
+    const code = (i: number): string => `  if (this.rows.at(${i % 9}) !== undefined) { rows.push({ id: row.id, name: 'row', value: row.value }); }\n`.repeat(140);
+    const files = (n: number): object[] => [{ role: 'user', content: 'Read them' }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant', content: [use(`call${i}`, 'Read', { file_path: `/f${i}` })] }, { role: 'user', content: [result(`call${i}`, code(i))] }]).flat()];
+    const { ask, s } = await setup(model({ ctx: 65_536, handler: () => ({ raw: sse(d({ content: 'Yes.' }), d({}, 'stop'), done) }) }));
+    const rooms: Array<[number, number]> = [];
+    for (let n = 8; n < 24; n++) {
+      const r = await ask({ messages: files(n), max_tokens: 16_384 });
+      if (r.status === 200) rooms.push([messageTokens(sent(s).messages) * 1.1, sent(s).max_tokens]);
+    }
+    assert.ok(rooms.some(([has]) => has > 48_000 && has < 61_000), JSON.stringify(rooms));
+    for (const [has, room] of rooms) assert.ok(room >= Math.min(4096, Math.max(1024, 65_536 - has - 300)), `${Math.round(has)}: ${room}`);
+  });
+
+  it('a summary on a smaller model: pictures go before anything that was said does, those a tool gave first', async () => {
+    const shots = (n: number, size: number): object[] => [{ role: 'user', content: [text('Make it look like this'), picture('THEIRS')] }, ...Array.from({ length: n }, (_, i) => [{ role: 'assistant', content: [use(`e${i}`, 'Edit', { file_path: '/a', text: `step ${i} ${'word '.repeat(size)}end ${i}` }), use(`p${i}`, 'Read', { file_path: `/s${i}.png` })] }, { role: 'user', content: [result(`e${i}`, 'ok'), result(`p${i}`, [picture(`SHOT${i}`)])] }]).flat()];
+    const { ask, s, router } = await setup(model({ ctx: 131_072, images: true, handler: (r) => (r.body.max_tokens === 8192 ? { status: 500, error: 'boom' } : { content: 'Yes.' }) }), model({ id: 'm2', images: true, handler: () => ({ content: '<summary>S</summary>' }) }));
+    for (const h of router.list()) h.caps.images = true;
+    const got = async (n: number, size: number): Promise<{ images: string[]; words: string }> => {
+      for (const h of router.list()) Object.assign(h.health, { circuitOpenUntil: 0, consecutiveFailures: 0, failedAt: 0 });
+      const r = await ask({ messages: [...shots(n, size), { role: 'user', content: 'Sum up.' }], max_tokens: 8192 }, sum);
+      assert.equal(r.status, 200, r.text.slice(0, 200));
+      const last = s.log.at(-1)!;
+      assert.equal(last.body.model, 'm2');
+      return { images: last.images, words: JSON.stringify(last.body.messages) };
+    };
+    // 24 pictures alone are more than its window: as many stay as have room beside the words, the newest and the person's own
+    const some = await got(24, 300);
+    assert.ok(!/characters cut/.test(some.words), 'all that was said is there');
+    assert.ok(some.images.length >= 4 && some.images.length < 12, `${some.images.length}`);
+    assert.ok(some.images[0]!.includes('THEIRS') && some.images.at(-1)!.includes('SHOT23') && !some.images.some((x) => x.includes('SHOT0')), some.images.join(' '));
+    assert.match(some.words, /\[The picture Read gave\][^}]*\}?[^}]*A picture was here/);
+    // the words alone are too many: no picture is left, and as much of them as there is room for
+    const none = await got(24, 1500);
+    assert.equal(none.images.length, 0);
+    assert.ok(none.words.length > 60_000, `${none.words.length}`);
+    // (one with room for it all gets it all)
+    const few = await got(4, 300);
+    assert.equal(few.images.length, 5);
+  });
+
   it('… in whatever form the server says it: its words reach the person', async () => {
     const e = { message: 'The model is on fire', code: 500 };
     const forms: Record<string, { raw: string; contentType?: string }> = {
@@ -782,11 +889,14 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
     const half = { raw: sse(d({ reasoning_content: 'Hm.' }), d({ content: '<summary>Half of ' })), breaks: true };
     const error = { raw: sse(d({ content: '<summary>Half of ' }), { error: { message: 'out of memory' } }, done) };
     for (const broken of [half, error]) {
-      const { ask, s } = await setup(model({ ctx: 65_536, handler: () => broken }), model({ id: 'm2', handler: () => ({ content: '<summary>All of it.</summary>' }) }));
-      const r = await ask({ messages: [...steps(3, 500), { role: 'user', content: 'Sum up.' }] }, sum);
-      assert.equal(r.status, 200, r.text);
-      assert.deepEqual(r.message().content.map((b) => [b.type, b.text]), [['text', '<summary>All of it.</summary>']]);
-      assert.deepEqual(bodies(s).map((b) => b.model), ['m1', 'm2']);
+      // (a smaller one has less room for it: the same is asked once more before)
+      for (const [first, who] of [[32_768, ['m1', 'm2']], [65_536, ['m1', 'm1', 'm2']]] as const) {
+        const { ask, s } = await setup(model({ ctx: first, handler: () => broken }), model({ id: 'm2', handler: () => ({ content: '<summary>All of it.</summary>' }) }));
+        const r = await ask({ messages: [...steps(3, 500), { role: 'user', content: 'Sum up.' }] }, sum);
+        assert.equal(r.status, 200, r.text);
+        assert.deepEqual(r.message().content.map((b) => [b.type, b.text]), [['text', '<summary>All of it.</summary>']]);
+        assert.deepEqual(bodies(s).map((b) => b.model), who);
+      }
       // no other one: it is told so, and may ask again – as often as it likes
       const one = await setupWith({ pauseWaitMs: 1 }, model({ handler: () => broken }));
       for (let i = 0; i < 4; i++) {
@@ -800,6 +910,12 @@ it('a letter of more than one byte is whole, wherever the request is cut on its 
       const chosen = await own.ask({ messages: [...steps(3, 500), { role: 'user', content: 'Sum up.' }] }, sum);
       assert.equal(chosen.message().content[0]!.text, '<summary>All of it.</summary>', chosen.text);
       assert.equal(asked.length, 1, asked.join(' '));
+      // … not when it breaks off once: then nobody has to know
+      let n = 0;
+      const once = await setupWith({ run: { pinned: 'm1@a', onStuck: () => assert.fail('asked') } }, model({ handler: () => (n++ ? { content: '<summary>All of it.</summary>' } : broken) }), model({ id: 'm2' }));
+      const well = await once.ask({ messages: [...steps(3, 500), { role: 'user', content: 'Sum up.' }] }, sum);
+      assert.equal(well.message().content[0]!.text, '<summary>All of it.</summary>', well.text);
+      assert.deepEqual(bodies(once.s).map((b) => b.model), ['m1', 'm1']);
     }
     // (any other answer is given while it is written)
     let end!: () => void;
