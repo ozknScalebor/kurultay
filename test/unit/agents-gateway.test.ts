@@ -695,6 +695,37 @@ describe('LLM gateway', () => {
     assert.deepEqual([wrong.status, /roles must alternate/.test(wrong.text), wrong.paused], [400, true, false], wrong.text);
   });
 
+  it('a server that refuses only because the answer has no room beside the request: it is asked once more with the room it names – one that has none is told as too long', async () => {
+    const rooms: Array<[number, number]> = [];
+    let least = false;
+    // (it takes more tokens for the text than the estimate; no usage)
+    const strict = (id: string): MockModel => good(id, { ctx: 32_768, handler: (r) => {
+      const [has, room] = [Math.round(JSON.stringify(r.body.messages).length * 0.4), r.body.max_tokens as number];
+      rooms.push([has, room]);
+      const said = least ? `you requested ${room} output tokens and your prompt contains at least ${32_769 - room} input tokens, for a total of at least 32769 tokens.` : `you requested ${has + room} tokens (${has} in the messages, ${room} in the completion). Please reduce the length of the messages or completion.`;
+      return has + room > 32_768 ? { status: 400, error: `This model's maximum context length is 32768 tokens. However, ${said}` } : { content: 'Yes.' };
+    } });
+    const { g } = await setup({ a: [strict('m1')] });
+    const k = g.issueKey({ purpose: 'session' });
+    const tools = [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }];
+    const fits = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(12_500)), max_tokens: 20_000, stream: true, tools });
+    assert.equal(fits.status, 200, `${JSON.stringify(rooms)} ${fits.text.slice(0, 300)}`);
+    assert.equal(rooms.length, 2);
+    assert.ok(rooms[1]![1] <= 32_768 - rooms[1]![0] && rooms[1]![1] > 32_768 - rooms[1]![0] - 100, JSON.stringify(rooms));
+    rooms.length = 0;
+    const long = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(16_000)), max_tokens: 20_000, stream: true, tools });
+    assert.deepEqual([long.status, isTooLong(long.text), rooms.length], [400, true, 1], `${JSON.stringify(rooms)} ${long.text.slice(0, 300)}`);
+    // (the summary of a conversation needs its room: half of one is worse than none)
+    rooms.length = 0;
+    const sum = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(15_000)), max_tokens: 20_000, stream: true });
+    assert.deepEqual([sum.status, isTooLong(sum.text), rooms.length], [400, true, 1], `${JSON.stringify(rooms)} ${sum.text.slice(0, 300)}`);
+    // (one that stopped counting there says no count: the least there is)
+    least = true;
+    rooms.length = 0;
+    const some = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(15_000)), max_tokens: 20_000, stream: true, tools });
+    assert.deepEqual([some.status, rooms.at(-1)![1], rooms.length], [200, 1024, 2], `${JSON.stringify(rooms)} ${some.text.slice(0, 300)}`);
+  });
+
   // the rules of a chosen model: it is left only when the person says so
   const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
   const asker = (answer: (m: StuckModel, n: number) => StuckAnswer | undefined) => {

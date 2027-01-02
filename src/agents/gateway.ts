@@ -27,6 +27,7 @@ import { estimateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
+import { forItsAnswer, refusedAt } from './request-size.js';
 import { partOf, Reading } from './long-read.js';
 import { asQwenReads, inProject } from './places.js';
 import { ForOpencode, isShortened, summaryAsked } from './opencode-answers.js';
@@ -57,6 +58,8 @@ export const windowOf = (id: string): number | undefined => {
 
 /** an answer of an agent at work (a step, an edit) is not asked shorter than this */
 const LEAST_ANSWER = 1024;
+/** … and what stays free beside an answer that is made to fit by the server's own count (some count a few more when they begin it) */
+const SPARE = 16;
 /** what a request must leave free of a model's window for the answer */
 const answerRoom = (window: number): number => Math.max(LEAST_ANSWER, Math.min(4096, Math.floor(window / 8)));
 const fitsIn = (h: ModelHandle, promptTokens: number): boolean => h.caps.contextWindow >= promptTokens + answerRoom(h.caps.contextWindow);
@@ -1158,8 +1161,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // … and one of a few tokens is no answer of an agent at work: until a server has counted a conversation once, Qwen Code
     // adds 20,000 tokens to its own estimate of it, and what that left of a small window was 1 – the model said one token,
     // and the conversation's first turn ended with it. The room there is counts then (as far as the model answers at all)
-    const answer = (tokens: number): ChatBody => {
-      const room = Math.max(LEAST_ANSWER, Math.floor(h.caps.contextWindow - tokens * 1.1));
+    // (`leaves`: what the server said it has room for)
+    const answer = (tokens: number, leaves = Infinity): ChatBody => {
+      const room = Math.min(leaves, Math.max(LEAST_ANSWER, Math.floor(h.caps.contextWindow - tokens * 1.1)));
       const lengths = ['max_tokens', 'max_completion_tokens'].map((k) => [k, upstream[k]]).filter((x): x is [string, number] => typeof x[1] === 'number');
       // (one the person set for the model stays as it is)
       const few = (k: string, n: number): boolean => !!body.tools?.length && n < LEAST_ANSWER && h.override.extraBody?.[k] === undefined;
@@ -1178,6 +1182,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       let begun!: Begun;
       let watch!: TextCallWatch;
       const wanted = [upstream.max_tokens, upstream.max_completion_tokens].filter((x) => typeof x === 'number');
+      let leaves: number | undefined;
       for (;;) {
         arm(firstMs, noFirst);
         const window = h.caps.contextWindow;
@@ -1187,7 +1192,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         // what it does not get is said when the request goes (a long one is answered minutes later) …
         if (told.left.length) tell(search.looking ? { looking: true } : {});
         const given = told.of - told.left.length;
-        up = await h.client.post('/chat/completions', { ...upstream, ...answer(allTokens - told.left.length * IMAGE_TOKENS), messages }, ctrl.signal);
+        const lengths = answer(allTokens - told.left.length * IMAGE_TOKENS, leaves);
+        up = await h.client.post('/chat/completions', { ...upstream, ...lengths, messages }, ctrl.signal);
         let err: LlmError | undefined;
         if (up.ok) {
           watch = new TextCallWatch(tools ? body.tools : undefined, stream);
@@ -1199,6 +1205,15 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
         }
         if (err) quiet();
+        // it is the answer that has no room beside it: once more, with what is left by the server's count – or, where it has
+        // none, with the least there is. (What is asked for without tools is the summary of a conversation: half of one is
+        // worse than none, and its agent asks for it again, of less)
+        const at = tools && err?.kind === 'context_length' ? refusedAt(err.message) : undefined;
+        const left = at && !at.least ? Math.min(window, at.most ?? window) - at.has - SPARE : tools && err?.kind === 'context_length' && forItsAnswer(err.message) ? LEAST_ANSWER : 0;
+        if (leaves === undefined && left >= LEAST_ANSWER && Object.values(lengths).some((n) => Number(n) > left)) {
+          leaves = left;
+          continue;
+        }
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
         const learned = err && given ? this.refusedPictures(h, err, search, given, alone) : undefined;
         if (learned === 'again') { refused ??= err; continue; }
