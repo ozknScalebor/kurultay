@@ -239,6 +239,7 @@ async function commits(k, paths, text, pick) {
   }
   await panel(k).getByLabel('Commit text', { exact: true }).fill(text);
   const r = await press(k, () => panel(k).locator('.btn.primary', { hasText: /^Commit/ }).click());
+  if (pick && !r.asked) throw new Error(`Commit asked for no branch: ${JSON.stringify(r)}; the text box has "${await panel(k).getByLabel('Commit text', { exact: true }).inputValue()}"`);
   return r.asked && pick ? { ...(await answer(k, pick)), asked: true, words: r.words } : r;
 }
 const menu = (k) => k.w.getByRole('menu', { name: 'Branch' });
@@ -1216,7 +1217,7 @@ cell('A commit that git refuses: a hook\'s words, no name set, another git\'s lo
   writeFileSync(join(dir, '.git/index.lock'), '');
   setTimeout(() => rmSync(join(dir, '.git/index.lock'), { force: true }), 2500);
   const l = await press(k, () => panel(k).locator('.btn.primary', { hasText: /^Commit/ }).click());
-  await check('a lock of another git: the commit waits for it, or says it', () => (!l.error && git(dir, 'log', '-1', '--format=%s') === 'feat: b') || /index\.lock/.test(l.error) || JSON.stringify(l));
+  await check('a lock of another git (an IDE): the commit waits for it, or says which file is in the way', () => (!l.error && git(dir, 'log', '-1', '--format=%s') === 'feat: b') || /index\.lock/.test(l.error) || JSON.stringify(l));
 });
 
 cell('The branch is gone from the server: said, Push puts it there again; Update project notices that it is gone', { agents: ONE, features: ['git-warnings', 'git-update-project', 'git-push'] }, async (k, check) => {
@@ -1273,7 +1274,7 @@ cell('Staging by hand in between: part of a file, moved, deleted, a link, a file
   git(dir, 'mv', 'eski.js', 'yeni.js');
   put(dir, { 'sil.js': null });
   symlinkSync('README.md', join(dir, 'baglanti'));
-  put(dir, { 'tırnak "iki".md': 'x\n' });
+  put(dir, { 'tırnak "iki".md': 'tırnaklı ad\n' });
   await check('a file staged in part is not ticked; its counts are of both parts', async () => { const r = await shows(k, (s) => s.files.length === 5 && s.files.some((f) => f.path === 'parca.js' && !f.on)); return r === true ? has((await seen(k)).files.find((f) => f.path === 'parca.js').rest, /\+2 −0/) : r; });
   await tick(k, 'parca.js', 'sil.js', 'tırnak "iki".md');
   await check('a tick takes the rest of it, a deleted file, one with quotes in its name', () => soon(() => [git(dir, 'show', ':parca.js'), git(dir, 'diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean).sort()], ['a\nb\nc', ['parca.js', 'sil.js', 'tırnak "iki".md', 'yeni.js', 'eski.js'].filter((x) => x !== 'eski.js').sort()]));
