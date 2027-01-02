@@ -125,6 +125,12 @@ describe('a message that begins the agent\'s conversation anew', () => {
       for (const text of ['/clear', 'Three']) await svc.call('sessions.send', { id, text });
       const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 3 ? x : undefined; }, 60_000, 'the turns after Stop');
       assert.deepEqual([s.turns.map((t) => t.text), ((await svc.call('sessions.takeUnsent', { id })) as { text: string }).text], [['Begin', '/clear', 'Three'], 'One\n\n/clear\n\nTwo']);
+      // … and sent from there again: the command is still a turn of its own, and what stood below it the next one
+      const text = '/clear\n\nNow do Y\n\nand Z';
+      await svc.call('sessions.send', { id, text });
+      const all = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 5 ? x : undefined; }, 60_000, 'the turn below the command');
+      assert.deepEqual(all.turns.slice(3).map((t) => [t.text, !!t.anew]), [['/clear', true], ['Now do Y\n\nand Z', false]]);
+      assert.deepEqual(heard, [`${told(project)}Now do Y\n\nand Z`]);
     } finally { kit.script = script; }
   });
 
@@ -155,6 +161,61 @@ describe('a message that begins the agent\'s conversation anew', () => {
     } finally { kit.script = script; }
   });
 
+  it('beside a message the agent is only to weigh: that one still only reads', async () => {
+    const script = kit.script;
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const go = join(project, 'go');
+    kit.script = (o) => (o.step ? script(o) : o.user.includes('Begin') ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : o.user.includes('FINDING') ? write('a.txt', 'changed\n') : script(o));
+    const weigh = (id: string, text: string) => { const inner = svc as unknown as { sessions: Map<string, object>; weigh(s: object, text: string): string }; inner.weigh(inner.sessions.get(id)!, text); };
+    try {
+      for (const [written, turns, changed] of [
+        [['/clear', '*FINDING'], [['/clear', false], ['FINDING', true]], false],
+        [['*FINDING', '/clear'], [['FINDING', true], ['/clear', false]], false],
+        [['*FINDING', '*and this'], [['FINDING\n\nand this', true]], false],
+        // (with a message of the person's the turn is one like any other)
+        [['*FINDING', 'do it'], [['FINDING\n\ndo it', false]], true],
+      ] as const) {
+        for (const stop of [false, true]) {
+          rmSync(go, { force: true });
+          writeFileSync(join(project, 'a.txt'), 'a\n');
+          const id = await start(project, 'Begin');
+          await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+          if (stop) await svc.call('sessions.stop', { id });
+          for (const text of written) if (text.startsWith('*')) weigh(id, text.slice(1)); else await svc.call('sessions.send', { id, text });
+          writeFileSync(go, '');
+          const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length > turns.length ? x : undefined; }, 60_000, 'the last turn');
+          assert.deepEqual(s.turns.slice(1).map((t) => [t.text, !!(t as { weigh?: boolean }).weigh]), turns, String(stop));
+          assert.equal(readFileSync(join(project, 'a.txt'), 'utf8'), changed ? 'changed\n' : 'a\n', written.join(' | '));
+        }
+      }
+    } finally { kit.script = script; }
+  });
+
+  it('stopped before the agent is there: it is no message the agent is told of later', async () => {
+    const script = kit.script;
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const go = join(project, 'go');
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    try {
+      const first = await start(project, 'Begin');
+      await until(async () => (await kit.session(svc, first)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+      const ids: string[] = [];
+      for (const text of ['/clear', 'a message']) {
+        const id = await start(project, text);
+        await until(async () => (await kit.session(svc, id)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => /another session works in this folder/.test(l.what)), 30_000, 'it waits for the folder');
+        await svc.call('sessions.stop', { id });
+        await kit.ended(svc, id);
+        ids.push(id);
+      }
+      writeFileSync(go, '');
+      await kit.ended(svc, first);
+      await send(ids[0], 'Hello');
+      assert.deepEqual(heard, [`${told(project)}Hello`]);
+      await send(ids[1], 'Hello');
+      assert.match(heard[0], /had written this and stopped it[\s\S]*a message[\s\S]*Hello$/, '(any other one is)');
+    } finally { kit.script = script; }
+  });
+
   it('a command of the project with such a name is one: the model works at it, and the conversation goes on', async () => {
     for (const name of ['new', 'clear']) {
       const project = kit.project({ 'a.txt': 'a\n', [`.qwen/commands/${name}.md`]: 'Scaffold this: {{args}}\n' });
@@ -163,7 +224,26 @@ describe('a message that begins the agent\'s conversation anew', () => {
       assert.equal(!!(await send(id, `/${name} component Button`)).turns[1].anew, false);
       assert.match(heard.at(-1)!, new RegExp(`/${name} component Button$`));
       await send(id, 'make it blue');
-      assert.ok(heard.length === 3 && heard[0].includes('ANANAS'), heard.join('\n---\n'));
+      assert.equal(heard.length, 3);
+      assert.ok(heard[0].includes('ANANAS'), heard.join('\n---\n'));
+      // … also as the first message, and after another agent: the conversation stays, and what stands before a first message
+      // (the rules, what was said to the other agent) is told once – with the next one when the command went alone
+      const first = await start(project, `/${name} component Button`);
+      await kit.ended(svc, first);
+      await send(first, 'make it blue');
+      await send(first, 'and now red');
+      const mine = heard;
+      const other = await start(project, 'The word is KIRAZ', 'opencode');
+      await kit.ended(svc, other);
+      await svc.call('sessions.setAgent', { id: other, agent: 'qwen' });
+      await send(other, `/${name} component Button`);
+      await send(other, 'make it blue');
+      await send(other, 'and now red');
+      for (const [all, words] of [[mine, 'Instructions for this project'], [heard, 'KIRAZ']] as const) {
+        assert.deepEqual(all.map((m) => m.split('\n').at(-1)), [`/${name} component Button`, 'make it blue', 'and now red'], 'one conversation');
+        assert.equal(all.join('\n').split(words).length, words === 'KIRAZ' ? 3 : 2, all.join('\n---\n'));
+        if (name === 'clear') assert.ok(all[0].startsWith('/clear') && all[1].includes(words), all.join('\n---\n'));
+      }
     }
   });
 

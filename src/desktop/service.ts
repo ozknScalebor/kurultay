@@ -384,7 +384,7 @@ interface LiveTurn {
   /** the questions asked so far: an agent that asks again before the last answer waits its turn */
   asking?: Promise<unknown>;
   /** what was written while the turn runs: the next turn (ACP has no way into a running turn); each message as written, shown as waiting */
-  next?: { text: string; mode: Turn['mode']; parts: string[]; weigh?: boolean };
+  next?: { text: string; mode: Turn['mode']; parts: string[]; /** which of them the agent is only to weigh */ weigh?: boolean[] };
   /** what was written after Stop was pressed, while the turn still ends: that is meant to be sent – it is the next turn */
   after?: LiveTurn['next'];
   /** the agent's answer so far (its text) */
@@ -853,7 +853,7 @@ export class DesktopService extends EventEmitter {
   /** Manual issues made ready again because the person wrote in their conversation: what they wrote is the next turn */
   private readonly reopened = new Map<string, 'written' | 'handed'>();
   /** what was written in a Manual issue's conversation while its work tree is made ready again: it waits (by session) */
-  private readonly early = new Map<string, { parts: string[]; weigh: boolean }>();
+  private readonly early = new Map<string, { parts: string[]; weigh: boolean[] }>();
   /** what waited for the next turn of a turn that was stopped: not sent – it goes back into the box it was written in (by session) */
   private readonly unsent = new Map<string, string>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
@@ -2032,23 +2032,29 @@ export class DesktopService extends EventEmitter {
   /**
    * What waits, as the turns it makes: all of it is one turn – but a command that ends the agent's conversation ("/clear")
    * is one of its own. With a message beside it the agent took that for its words, and it was lost, or nothing ended.
+   * A turn only weighs when all of its messages are to be weighed.
    */
-  private waiting(s: SessionData, w: NonNullable<LiveTurn['next']>): Array<NonNullable<LiveTurn['next']>> {
-    const ends = AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))].anew;
-    const turns: string[][] = [];
+  private waiting(s: SessionData, w: Pick<NonNullable<LiveTurn['next']>, 'parts' | 'weigh'>): Array<{ parts: string[]; text: string; weigh: boolean }> {
+    const turns: Array<{ parts: string[]; weigh: boolean }> = [];
     for (const [i, part] of w.parts.entries()) {
-      if (i && !ends?.test(part) && !ends?.test(w.parts[i - 1])) turns.at(-1)!.push(part);
-      else turns.push([part]);
+      const weigh = !!w.weigh?.[i];
+      const last = i && !this.endsTalk(s, part) && !this.endsTalk(s, w.parts[i - 1]) ? turns.at(-1)! : undefined;
+      if (last) [last.parts, last.weigh] = [[...last.parts, part], last.weigh && weigh];
+      else turns.push({ parts: [part], weigh });
     }
-    return turns.map((parts) => ({ ...w, parts, text: parts.join('\n\n') }));
+    return turns.map((t) => ({ ...t, text: t.parts.join('\n\n') }));
+  }
+
+  /** Does this text end the conversation of the session's agent ("/clear")? By its words: a command of the project may have that name */
+  private endsTalk(s: SessionData, text: string): boolean {
+    return !!AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))].anew?.test(text);
   }
 
   /** A message to wait for the turn that runs: the next turn has all that was written, in order (see `waiting`) */
   private static queue(live: LiveTurn, text: string, mode: Turn['mode'], weigh = false) {
     const at = live.ctl.signal.aborted ? 'after' : 'next';
-    // (a turn only weighs when everything that waits for it is to be weighed)
     const was = live[at];
-    live[at] = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], ...(weigh && (!was || was.weigh) ? { weigh } : {}) };
+    live[at] = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], weigh: [...(was?.parts ?? []).map((_, i) => !!was!.weigh?.[i]), weigh] };
   }
 
   /** What a stopped turn did not send, taken back into the box (once): the box asks for it. `all`: a box that is new gets what stood in the one before it, too */
@@ -2185,7 +2191,7 @@ export class DesktopService extends EventEmitter {
     const early = this.early.get(id);
     if (early && text.trim()) {
       early.parts.push(text.trim());
-      early.weigh &&= weigh;
+      early.weigh.push(weigh);
       this.changed('session', id);
       return { queued: true, next: false };
     }
@@ -2194,7 +2200,7 @@ export class DesktopService extends EventEmitter {
     const ending = live?.ctl.signal.aborted ? live : undefined;
     if (!key || this.running.has(id) || !text.trim() || readChoice(key)?.mode !== 'manual' || (live && !ending) || this.jira?.key === key) return this.send(id, text, mode, model, agent, weigh);
     if (!ending) this.reopen(key);
-    const waiting = { parts: [text.trim()], weigh };
+    const waiting = { parts: [text.trim()], weigh: [weigh] };
     this.early.set(id, waiting);
     this.changed('session', id);
     void (async () => {
@@ -2213,9 +2219,9 @@ export class DesktopService extends EventEmitter {
       this.early.delete(id);
       const busy = this.running.get(id);
       if (busy) {
-        for (const part of waiting.parts) DesktopService.queue(busy, part, mode, waiting.weigh);
+        for (const [i, part] of waiting.parts.entries()) DesktopService.queue(busy, part, mode, waiting.weigh[i]);
         this.changed('session', id);
-      } else for (const w of this.waiting(this.get(id), { ...waiting, text: '', mode })) this.send(id, w.text, mode, model, agent, waiting.weigh);
+      } else for (const w of this.waiting(this.get(id), waiting)) this.send(id, w.text, mode, model, agent, w.weigh);
     })().catch(() => {
       // (it could not be sent – the models are being tested, say: what was written is not lost)
       if (this.early.get(id) === waiting) this.early.delete(id);
@@ -3514,6 +3520,9 @@ export class DesktopService extends EventEmitter {
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
+    // what waited beside "/clear" comes back from a stopped turn as one text: the command is a turn of its own here, too
+    const [, command, rest] = (this.endsTalk(s, text) && /^([^\n]+)\n\s*\n([\s\S]*\S)/.exec(text)) || [];
+    if (command) text = command;
     const log = new WorkLog('session');
     // one kind of turn: the agent reads from the message whether to answer, plan or change – no mode is chosen
     const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [], ...extra };
@@ -3522,6 +3531,7 @@ export class DesktopService extends EventEmitter {
     const ctl = new AbortController();
     const live: LiveTurn = { ctl, log };
     this.running.set(s.id, live);
+    if (rest) DesktopService.queue(live, rest, mode, extra.weigh);
     // its agent works again: not ended while it waits for this turn
     clearTimeout(this.idleAgents.get(s.id));
     this.idleAgents.delete(s.id);
@@ -3553,16 +3563,16 @@ export class DesktopService extends EventEmitter {
       }
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
       if (next) {
-        this.turn(s, next.text, next.mode, next.weigh ? { weigh: true } : {});
-        for (const w of later) for (const part of w.parts) DesktopService.queue(this.running.get(s.id)!, part, w.mode, w.weigh);
+        const { mode } = live.next!;
+        this.turn(s, next.text, mode, next.weigh ? { weigh: true } : {});
+        for (const w of later) for (const part of w.parts) DesktopService.queue(this.running.get(s.id)!, part, mode, w.weigh);
         return;
       }
       // written after Stop: a message like any other, now that the turn has ended
       const { after } = live;
       if (after && !this.closing) {
         try {
-          if (after.weigh) this.weigh(s, after.text);
-          else for (const w of this.waiting(s, after)) this.sendWritten(s.id, w.text, w.mode);
+          for (const w of this.waiting(s, after)) this.sendWritten(s.id, w.text, after.mode, undefined, undefined, w.weigh);
           return;
         } catch (e) {
           log.step('warn', `your message could not be sent: ${errorMessage(e)} – it is in the box again`);
@@ -3714,6 +3724,8 @@ export class DesktopService extends EventEmitter {
     /** the message is a command that ends the agent's conversation: nothing is told beside it – and it did end it */
     let alone = false;
     let ended = false;
+    /** what a new conversation is told at its start, beside the rules: with the next message when nothing could be told beside this one */
+    const owed: string[] = [];
     /** the model worked in this turn (a request with tools: not the one for the conversation's name) */
     let worked = false;
     /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
@@ -3823,6 +3835,8 @@ export class DesktopService extends EventEmitter {
       };
       // the conversation the agent has: all turns, or those after the one that ended it (/clear)
       const since = s.turns.slice(s.turns.findLastIndex((x) => x.anew) + 1);
+      // (… of which no agent has one that was stopped before it had it – told as it was written, see unreadNote –, or a "/clear" that ended nothing)
+      const earlierOnes = () => since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text)) && (x.answer || !this.endsTalk(s, x.text)));
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       const again = !!sid && !h.rt.has(sid);
@@ -3860,23 +3874,25 @@ export class DesktopService extends EventEmitter {
         sid = (await opened(h.rt.newSession(root, h.mcp))).sessionId;
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
-        // (a message stopped before any agent had it is told as it was written: see unreadNote)
-        if (since.length > 1) earlier = sessionHistory(since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))), 6000);
+        earlier = sessionHistory(earlierOnes(), 6000);
         // submodules the person chose to go on without: a new agent session hears it once
         if (guide.text) told.push(guide.text);
         s.agent.guide = textHash(guide.text);
         s.agent.skills = [];
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
-        if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
+        if (gone.length) owed.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
+        told.push(...owed);
+        if (earlier) owed.push(`Earlier in this session:\n${earlier}`);
       }
       // … and has them before its first message: a sub-agent it starts has only those that are there then, and one without
       // Kurultay's question tool cannot ask the person. Waited for while the folder is recorded, a moment at most
       const tools = fresh || again ? host.toolsReady(h, TOOLS_MS) : undefined;
       // the pictures of earlier messages: an agent new to the conversation never had them, one started again may not have
       // kept them (those of a message it never had are told with that one)
-      const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(since.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))).flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
+      const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(earlierOnes().flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
       if (pictures) {
         told.push(pictures);
+        if (fresh) owed.push(pictures);
         log.step('info', 'the pictures of earlier messages are given to the agent again', [], { stage: 'agent' });
       }
       // which agent works on it: said when it is not the one of the session's turn before
@@ -4080,9 +4096,14 @@ export class DesktopService extends EventEmitter {
     } finally {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
-      if ((!has() || (alone && !ended)) && agentWas) s.agent = agentWas;
+      if (!has() && agentWas) s.agent = agentWas;
+      // (it ended nothing, or it is a command of the project: the conversation goes on, and hears the rules with the next one)
+      else if (alone && !ended && agentWas) {
+        s.agent = { ...agentWas, sessionId: s.agent!.sessionId, guide: agentWas.guide ?? '' };
+        s.notes = [...owed, ...(s.notes ?? [])];
+      }
       if (has()) notesTold();
-      else if (!alone) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      else if (!(h ? h.rt.ends(t.text) : this.endsTalk(s, t.text))) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
