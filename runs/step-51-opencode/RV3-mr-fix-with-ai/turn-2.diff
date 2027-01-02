@@ -1,0 +1,19 @@
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -7,7 +7,7 @@
+     private final int indirimYuzde;
+ 
+     public Kalem(Urun urun, int adet, int indirimYuzde) {
+-        if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
++        if (adet <= 0 || adet > 1000) throw new IllegalArgumentException("quantity must be 1-1000");
+         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+         this.urun = urun;
+         this.adet = adet;
+@@ -26,6 +26,7 @@
+         return brut * (1 - indirimYuzde / 100.0);
+     }
+ 
++    /** The amount the line's discount saves, in lira. */
+     public double indirimTutari() {
+         return urun.birimFiyat() * adet - tutar();
+     }

@@ -1,0 +1,72 @@
+## Work – 11 steps (0:26) [done]
+0:05 WAIT still working
+0:10 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -10,1 +10,1 @@
+    -        if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    +        if (adet <= 0 || adet > 1000) throw new IllegalArgumentException("quantity must be 1-1000");
+0:11 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -29,0 +29,1 @@
+    +    /** The amount the line's discount saves, in lira. */
+0:13 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    
+0:13 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:17 RUN running `git status --short; Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue; git status --short`
+     M src/siparis/Kalem.java
+     M src/siparis/Kalem.java
+    
+0:17 WAIT the agent asks: The agent wants to run: git status --short; Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue; git status --short
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: git status --short; Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue; git status --short
+0:21 READ reading src/siparis/Kalem.java
+    Read file D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app\src\siparis\Kalem.java, lines 1-33
+    1: package siparis;
+    2: 
+    3: /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    4: public final class Kalem {
+    5:     private final Urun urun;
+    6:     private final int adet;
+    7:     private final int indirimYuzde;
+    8: 
+    9:     public Kalem(Urun urun, int adet, int indirimYuzde) {
+    10:         if (adet <= 0 || adet > 1000) throw new IllegalArgumentException("quantity must be 1-1000");
+    11:         if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+    12:         this.urun = urun;
+    13:         this.adet = adet;
+    14:         this.indirimYuzde = indirimYuzde;
+    15:     }
+    16: 
+    17:     public Urun urun() { return urun; }
+    18: 
+    19:     public int adet() { return adet; }
+    20: 
+    21:     public int indirimYuzde() { return indirimYuzde; }
+    22: 
+    23:     /** The amount of the line after its discount, in lira. */
+    24:     public double tutar() {
+    25:         double brut = urun.birimFiyat() * adet;
+    26:         return brut * (1 - indirimYuzde / 100.0);
+    27:     }
+    28: 
+    29:     /** The amount the line's discount saves, in lira. */
+    30:     public double indirimTutari() {
+    31:         return urun.birimFiyat() * adet - tutar();
+    32:     }
+    33: }
+0:26 CHANGE 1 file changed in the work tree – Discard puts it back
+    src/siparis/Kalem.java +2/-1
