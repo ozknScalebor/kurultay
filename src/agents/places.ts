@@ -124,7 +124,7 @@ export function searchPlaces(input: { pattern?: unknown; path?: unknown } | unde
   if (!each) return undefined;
   const base = typeof path === 'string' && path ? inFull(path, root) : root;
   // (on Windows a "\" stands in paths, but the agent may take it for a part of a name's writing, as elsewhere: "\.\." is "..")
-  const places = each.flatMap((p) => (process.platform === 'win32' ? [true, false] : [false]).map((parts) => searchPlace(p, base, parts)));
+  const places = each.flatMap((p) => (process.platform !== 'win32' ? [false] : p.includes('\\') ? [true, false] : [true]).map((parts) => searchPlace(p, base, parts)));
   // (a drive stays "C:/": "C:" alone is another folder)
   const win = process.platform === 'win32' || /^[a-zA-Z]:/.test(root);
   return places.every((p): p is string => p !== undefined) ? [...new Set(places.flatMap((p) => [p, asSystem(p)]).map((p) => posix.normalize(win ? p.replace(/\\/g, '/') : p).replace(/(?<=[^:/])\/$/, '')))] : undefined;
