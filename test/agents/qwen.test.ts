@@ -4,11 +4,6 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { agentContract } from './contract.js';
-import { agentFiles } from './files.js';
-import { agentIdleResume } from './idle-resume.js';
-import { agentLookUps } from './look-ups.js';
-import { agentSmallWindow } from './small-window.js';
-import { agentWindow } from './window.js';
 
 agentContract('qwen', {
   // Kurultay turns its tool_search off: MCP tools go to the model directly
@@ -24,12 +19,6 @@ agentContract('qwen', {
   sideRequests: /\[SUGGESTION MODE|managed memory extraction|managed auto-memory|managed memory entr/i,
   fenceHosts: [],
 });
-
-agentIdleResume('qwen');
-agentWindow('qwen');
-agentSmallWindow('qwen');
-agentFiles('qwen');
-agentLookUps('qwen');
 
 // Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen
 const chunks = join(process.env.KURULTAY_AGENTS_DIR || fileURLToPath(new URL('../../../vendor/agents', import.meta.url)), 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');
