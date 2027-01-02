@@ -6854,6 +6854,23 @@ test('Claude Code is the one of this computer: without one the settings say so, 
     for (let i = 0; i < 400 && (await chosen()) !== 'Claude Code'; i++) await w.waitForTimeout(50);
     assert.equal(await chosen(), 'Claude Code');
     await row.locator('.mono', { hasText: /^2\.1\.400$/ }).waitFor();
+    // Check pressed while the place is still being typed: it is about the new place, and its answer is there
+    const said = row.locator('.agentstate');
+    write(own, { 'broken.js': "setTimeout(() => { console.error('no such instruction'); process.exit(3); }, 700);\n" });
+    await place.fill(join(own, 'broken.js'));
+    const at = await check.boundingBox();
+    await w.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await said.filter({ hasText: /^✕ .*broken\.js does not start: it ended with 3 and said: no such instruction/ }).waitFor({ timeout: 30_000 });
+    await w.waitForTimeout(1000);
+    assert.match(await said.textContent(), /^✕ .*broken\.js/, 'and it stays');
+    assert.equal(await chosen(), 'Claude Code – missing');
+    // … and one that is changed while the old one starts: what is said is about the new one
+    await check.click();
+    await said.filter({ hasText: 'starting…' }).waitFor();
+    await place.fill(join(own, 'nothing.js'));
+    await place.press('Tab');
+    await said.filter({ hasText: /^✕ There is no Claude Code at .*nothing\.js/ }).waitFor({ timeout: 30_000 });
+    assert.equal(await check.isEnabled(), true);
     // empty: looked for again
     await place.fill('');
     await place.press('Tab');

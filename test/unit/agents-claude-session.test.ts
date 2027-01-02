@@ -134,6 +134,10 @@ describe('Claude Code: a conversation', () => {
       await first.does(init('My_tracker'), { say: 'end' });
       assert.deepEqual(first.notices().map(([t]) => t.replace(/6\d s/, '60 s')), ['the MCP server "My tracker" did not answer in 60 s: this one works without its tools']);
       const silent = first.notices()[0]![1].silent!;
+      // (it tells its servers with every turn, and waits for them only before the first)
+      on += 61_000;
+      await first.does(init('My_tracker'), { say: 'end' });
+      assert.equal(first.notices().length, 1);
       // (the next one of the review; one the person sits at tries it again; another server of that name is another one)
       const next = kit({ permissions: 'read-only' }, { mcp });
       await next.s.up();
@@ -150,6 +154,9 @@ describe('Claude Code: a conversation', () => {
       assert.ok(theirs.back().includes(silent));
       for (const answers of theirs.back()) AGENTS.claude.noticed!({ answers });
       assert.deepEqual(silentServers(), {});
+      // (an older conversation, which still has no such server, does not take it away again)
+      await first.does(init('My_tracker'), { say: 'end' });
+      assert.equal(first.notices().length, 1);
       const again = kit({ permissions: 'read-only' }, { mcp });
       await again.s.up();
       assert.deepEqual(names(again), ['kurultay', 'My tracker', 'docs']);

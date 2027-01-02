@@ -151,9 +151,9 @@ function madeFrom(top: string): string | undefined {
   }
 }
 
-/** one look for what has to be told. `told`: where the files are that are known already; `seen`: those it came past, each of which brings along what it names once; `at`: where a name leads */
-interface Look { told: Set<string>; seen: Set<string>; at: Map<string, string | undefined> }
-const lookFor = (told: Set<string>): Look => ({ told, seen: new Set(), at: new Map() });
+/** one look for what has to be told. `told`: where the files are that are known already; `seen`: those it came past, and how deep; `at`: where a name leads */
+interface Look { told: Set<string>; seen: Map<string, number>; at: Map<string, string | undefined> }
+const lookFor = (told: Set<string>): Look => ({ told, seen: new Map(), at: new Map() });
 
 interface Read { stamp: string; text: string; names: string[][]; paths?: string[]; holds?: (way: string) => boolean; many: number }
 
@@ -210,11 +210,12 @@ export class ProjectRules {
   /** A file and what it names with "@", behind it – also where it is known itself: what it names may not be (the model read it itself) */
   private rule(file: string, look: Look, of?: string, deep = 0): Rule[] {
     const at = look.at.get(file) ?? real(file);
-    // (each once, as deep as it comes first: files that all name each other have more ways than anybody can walk)
-    if (look.seen.has(at) || this.out(file)) return [];
+    // (files that all name each other have more ways than anybody can walk. One that comes again nearer is followed again:
+    // what it names may have been too deep the first time)
+    if ((look.seen.get(at) ?? Infinity) <= deep || this.out(file)) return [];
     const it = this.read(file, !!deep);
     if (!it?.text) return [];
-    look.seen.add(at);
+    look.seen.set(at, deep);
     const known = look.told.has(at);
     look.told.add(at);
     const more = deep >= DEEP ? [] : it.names.flatMap((ways) => {

@@ -6614,25 +6614,55 @@ function settingsScreen(tabArg) {
     }
     return agents;
   };
+  /** the row of each agent: it stays, so that the answer of a check has its place also when the agents are looked at anew meanwhile */
+  const rowOf = new Map();
+  /** how often the place of an agent of this computer was changed: what a check said of the one before counts no more */
+  let places = 0;
+  function agentRow({ id, title, own }) {
+    const state = h('span', { class: 'muted agentstate', style: 'font-size:12px' });
+    const version = h('span', { class: 'mono muted', style: 'font-size:12px' });
+    let checking = false;
+    const row = {
+      show: (a) => {
+        version.textContent = a.version || (a.installed ? '' : '–');
+        if (checking) return;
+        state.textContent = a.installed ? '' : own ? a.missing ?? 'not on this computer' : 'not in this package';
+        state.className = 'muted agentstate';
+        // (one of this computer also where it is missing: the person has just put it there, or updated it)
+        btn.disabled = !a.installed && !own;
+      },
+    };
+    const btn = h('button', { class: 'btn small', 'aria-label': `Check ${title}`, onclick: () => act(btn, async () => {
+      checking = true;
+      state.textContent = 'starting…';
+      state.className = 'muted agentstate';
+      try {
+        // (its place may have been typed a moment ago, or be changed while this one starts)
+        let r;
+        for (let of; of !== places;) {
+          await flush();
+          of = places;
+          r = await call('agents.check', { id });
+        }
+        if (own) for (const a of await agentsNow()) if (a.id === id) row.show(a);
+        state.textContent = r.ok ? `✓ works · ${r.version} · ${(r.ms / 1000).toFixed(1)} s` : `✕ ${r.error}`;
+        state.className = `agentstate ${r.ok ? 'c-ok' : 'c-fail'}`;
+      } catch (e) {
+        state.textContent = '';
+        throw e;
+      } finally {
+        checking = false;
+      }
+    }) }, 'Check');
+    row.el = h('div', { class: 'agentrow', role: 'listitem', 'data-agent': id }, h('b', {}, title), version, state, btn);
+    return row;
+  }
   async function showAgents() {
     const agents = await agentsNow();
-    set(agentRows, ...agents.map((a) => {
-      const state = h('span', { class: 'muted agentstate', style: 'font-size:12px' }, a.installed ? '' : a.own ? a.missing ?? 'not on this computer' : 'not in this package');
-      const version = h('span', { class: 'mono muted', style: 'font-size:12px' }, a.version || (a.installed ? '' : '–'));
-      return h('div', { class: 'agentrow', role: 'listitem', 'data-agent': a.id },
-        h('b', {}, a.title), version,
-        state,
-        // (one of this computer also where it is missing: the person has just put it there, or updated it)
-        h('button', { class: 'btn small', 'aria-label': `Check ${a.title}`, disabled: !a.installed && !a.own, onclick: (e) => act(e.currentTarget, async () => {
-          state.textContent = 'starting…';
-          state.className = 'muted agentstate';
-          const r = await call('agents.check', { id: a.id });
-          state.textContent = r.ok ? `✓ works · ${r.version} · ${(r.ms / 1000).toFixed(1)} s` : `✕ ${r.error}`;
-          state.className = `agentstate ${r.ok ? 'c-ok' : 'c-fail'}`;
-          const now = a.own && (await agentsNow()).find((x) => x.id === a.id);
-          if (now) version.textContent = now.version || (now.installed ? '' : '–');
-        }) }, 'Check'));
-    }));
+    for (const a of agents) {
+      if (!rowOf.has(a.id)) agentRows.append(rowOf.set(a.id, agentRow(a)).get(a.id).el);
+      rowOf.get(a.id).show(a);
+    }
   }
   const core = agentCore({ saves, said: (x) => {
     begun(x);
@@ -6831,7 +6861,10 @@ function settingsScreen(tabArg) {
     begun(r.said);
     showBanner(r.problems);
     agentsCache = undefined;
-    if (sent.has('values.agents.claudePath')) void showAgents().catch(() => undefined);
+    if (sent.has('values.agents.claudePath')) {
+      places++;
+      void showAgents().catch(() => undefined);
+    }
     for (const [kind, keys] of Object.entries(MADE_WITH)) if (keys.some((k) => sent.has(`access.${k}`))) void conns[kind].check();
     // the models that came with it get their quick test: the ones added, or all of them once their server has its address
     const now = r.view.access;

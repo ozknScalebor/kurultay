@@ -210,14 +210,15 @@ export const claudeWhy = (): string => found().missing ?? CLAUDE_MISSING;
 /**
  * The program itself is asked, once: whether it starts here, and which version it is where its place does not tell it. What
  * is said above goes by that from then on – work that is given to it goes to another agent, and does not fail. One that does
- * not start, or is too old, is asked anew after a while, and with `again` at once: what stands at its place may only start
- * another file (Volta, asdf, a company's own), and is the same after an update.
+ * not start, or is too old, is asked anew after a while, and with `again` any is at once: what stands at its place may only
+ * start another file (Volta, asdf, a company's own), and is the same after an update.
  */
 export async function claudeAsked(again = false): Promise<void> {
   const { at } = found();
   if (!at || (found().missing && !answers.has(keyOf(at)))) return;
   const before = answers.get(keyOf(at));
-  if (before && (ofUse(before.version) || !(again || Date.now() - before.at > ASK_AGAIN_MS))) return;
+  // (one that is being asked just now: its answer counts)
+  if (before && !again && !asking.has(keyOf(at)) && (ofUse(before.version) || Date.now() - before.at <= ASK_AGAIN_MS)) return;
   await askClaude(at, true);
   last = undefined;
 }

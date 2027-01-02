@@ -365,6 +365,8 @@ export class AgentHost {
     } catch (e) {
       g.revokeKey(key);
       await rt.close().catch(() => {});
+      // (it did start when it was asked: the next work goes by what it says now)
+      if (!slot.ended && !o.signal?.aborted) void agentsAsked([agent], true).catch(() => undefined);
       throw e;
     }
     return { rt, key, agent, mcp: mcp.map((m) => ({ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) })) };

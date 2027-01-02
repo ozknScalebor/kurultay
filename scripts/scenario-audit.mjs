@@ -64,18 +64,29 @@ const LINK = /\bmklink\b|\bln\s+-s\b|New-Item\s+-ItemType\s+(Junction|SymbolicLi
 
 /**
  * The agent's steps as the turn's log has them (WorkLog.text): every step is a line "<time> KIND what",
- * a command's own line "$ command" under it.
+ * a command's own line "$ command" under it. `whole`: with the text it is given ("<<'EOF'") and what comes behind that.
  */
 export function logSteps(logText) {
   const out = [];
+  let text;
   for (const line of String(logText ?? '').split('\n')) {
+    if (text && line.startsWith('    ')) {
+      text.of.whole += line.slice(3);
+      if (text.ended) text = undefined; else if (line.trim() === text.end) text.ended = true;
+      continue;
+    }
+    text = undefined;
     const m = /^(?:\d+:\d\d(?::\d\d)? )?([A-Z]+) (.*)$/.exec(line);
     if (m) {
       out.push({ k: m[1].toLowerCase(), what: m[2], cmd: undefined });
       continue;
     }
     const c = /^ {4}\$ (.*)$/.exec(line);
-    if (c && out.length && out[out.length - 1].k === 'run' && out[out.length - 1].cmd === undefined) out[out.length - 1].cmd = c[1];
+    const of = out[out.length - 1];
+    if (!c || of?.k !== 'run' || of.cmd !== undefined) continue;
+    of.cmd = of.whole = c[1];
+    const end = /<<-?\s*(['"]?)(\w+)\1/.exec(c[1])?.[2];
+    if (end) text = { of, end, ended: false };
   }
   return out;
 }
@@ -95,8 +106,8 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
       continue;
     }
     if (st.k !== 'run' || !st.cmd) continue;
-    streak.set(st.cmd, (streak.get(st.cmd) ?? 0) + 1);
-    seen.set(st.cmd, Math.max(seen.get(st.cmd) ?? 0, streak.get(st.cmd)));
+    streak.set(st.whole, (streak.get(st.whole) ?? 0) + 1);
+    seen.set(st.whole, Math.max(seen.get(st.whole) ?? 0, streak.get(st.whole)));
   }
   const repeats = [...seen.entries()].filter(([, n]) => n >= 2).map(([c, n]) => `${c.slice(0, 90)} ×${n}`);
   if (repeats.length) add(repeats.some((r) => /×([3-9]|\d\d)$/.test(r)) ? 'fail' : 'warn', 'repeated commands', repeats.slice(0, 6).join('; '));

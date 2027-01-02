@@ -344,7 +344,7 @@ describe('is there a Claude Code Kurultay can work with?', () => {
     await claudeAsked();
     assert.deepEqual([claudeProgram(), claudeHere(), await usableVersion(at)], [at, '2.1.400', '2.1.400']);
     const is = asked();
-    await claudeAsked(true);
+    await claudeAsked();
     assert.equal(asked(), is, 'one that starts is not asked again');
   });
 
@@ -370,6 +370,16 @@ describe('is there a Claude Code Kurultay can work with?', () => {
     t.mock.method(Date, 'now', () => now + 61_000);
     await claudeAsked();
     assert.equal(claudeProgram(), at);
+    // the same for one that worked: updated, broken by it, or an older one put in its place, it is what it says when it is checked
+    for (const [then, version, why] of [["console.log('2.1.401 (Claude Code)')", '2.1.401', undefined], ['process.exit(1)', '', /does not start: it ended with 1/], ["console.log('2.1.402 (Claude Code)')", '2.1.402', undefined], ["console.log('2.1.101 (Claude Code)')", '', /is version 2\.1\.101 /]] as const) {
+      const was = claudeHere();
+      writeFileSync(tool, then);
+      await claudeAsked();
+      if (was) assert.equal(claudeHere(), was, 'not with every work');
+      await claudeAsked(true);
+      assert.equal(claudeProgram(), why ? undefined : at, then);
+      if (why) assert.match(claudeWhy(), why); else assert.equal(claudeHere(), version);
+    }
   });
 
   it('… also one the system does not run: a file without the right to be executed, one of another system', { skip: process.platform === 'win32' && 'Windows knows no such right, and says the other one in its own way' }, async () => {

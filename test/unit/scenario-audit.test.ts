@@ -173,6 +173,11 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(loop, 'repeated commands'), []);
     const stuck = a.auditTurn({ text: 'x', result: { status: 'done' } }, [], log(check, check, edit, check), '', 'r', 'linux');
     assert.deepEqual(levels(stuck, 'repeated commands'), ['warn'], 'twice in a row without a change');
+    // a small program written into a command: another one, or run in another way, is another command
+    const probe = (text: string, then: string): string => `0:01 RUN running \`cat\`\n    $ cat > P.java <<'EOF' && echo ok\n    ${text}\n    EOF\n    ${then}\n    its output\n`;
+    const probes = (...all: string[]) => levels(a.auditTurn({ text: 'x', result: { status: 'done' } }, [], all.join(''), '', 'r', 'linux'), 'repeated commands');
+    assert.deepEqual(probes(probe('one', 'java P'), probe('two', 'java P'), probe('two', 'java -cp out P')), []);
+    assert.deepEqual(probes(probe('one', 'java P'), probe('one', 'java P'), probe('one', 'java P')), ['fail']);
   });
 
   it('a conversation: which turns may change the project', async () => {

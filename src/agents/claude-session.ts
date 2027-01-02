@@ -156,8 +156,12 @@ export class ClaudeSession {
     }, { ask: (q, gone) => this.asked(q, gone), before: (c, gone) => this.before(c, gone) });
     this.proc = proc;
     let said = '';
+    let first = true;
     proc.on('message', (m) => {
-      if (m.type === 'system' && m.subtype === 'init') this.missed(servers, m.mcp_servers, Date.now() - began);
+      if (m.type === 'system' && m.subtype === 'init') {
+        this.servers(servers, m.mcp_servers, first ? Date.now() - began : 0);
+        first = false;
+      }
       if (!this.starting) return this.message(m);
       // (why it does not start; of a turn it knows nothing yet)
       if (m.type === 'result' && Array.isArray(m.errors)) said = m.errors.map(String).join('; ');
@@ -183,8 +187,12 @@ export class ClaudeSession {
     this.to.tell({ sessionUpdate: 'available_commands_update', availableCommands: [...this.known.map((name) => ({ name })), ...own] });
   }
 
-  /** the person's servers it waited for in vain: said, and where one conversation follows the other (a review) the next ones do not wait again – until one is there again, wherever that is seen */
-  private missed(servers: McpServer[], now: unknown, ms: number): void {
+  /**
+   * The person's servers it waited for in vain: said, and where one conversation follows the other (a review) the next ones
+   * do not wait again – until one is there again, wherever that is seen. `ms`: how long it waited (it tells its servers with
+   * every turn, and waits only before the first)
+   */
+  private servers(servers: McpServer[], now: unknown, ms: number): void {
     const there = new Set((Array.isArray(now) ? now as Json[] : []).filter((s) => s.status === 'connected').map((s) => s.name));
     const names = mcpNames(servers);
     for (const [i, s] of servers.entries()) {

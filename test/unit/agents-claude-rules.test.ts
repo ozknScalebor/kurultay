@@ -119,12 +119,18 @@ describe('Claude Code: the rules of a project', () => {
     assert.equal(rules.atStart(told).length, 61);
     for (let i = 0; i < 20; i++) assert.deepEqual(names(d, rules.withFile(join(d, 'src/a.ts'), told)), i ? [] : ['src/CLAUDE.md']);
     assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
-    // (the fourth in a row brings nothing along, also where it is named again nearer; in the next step it does)
-    const chain = project({ 'CLAUDE.md': '@a.md @d.md', 'a.md': '@b.md', 'b.md': '@c.md', 'c.md': '@d.md', 'd.md': '@e.md', 'e.md': 'e', 'src/CLAUDE.md': '@../d.md', 'src/a.ts': '' });
+    // (the fourth in a row brings nothing along – until it is named nearer: by another file, or in the next step)
+    const chain = project({ 'CLAUDE.md': '@a.md', 'a.md': '@b.md', 'b.md': '@c.md', 'c.md': '@d.md', 'd.md': '@e.md', 'e.md': 'e', 'src/CLAUDE.md': '@../d.md', 'src/a.ts': '' });
     const known = new Set<string>();
     const again = new ProjectRules(chain);
     assert.deepEqual(names(chain, again.atStart(known)), ['CLAUDE.md', 'a.md', 'b.md', 'c.md', 'd.md']);
     assert.deepEqual(names(chain, again.withFile(join(chain, 'src/a.ts'), known)), ['src/CLAUDE.md', 'e.md']);
+    // AGENTS.md names a file itself, and a rule comes to AGENTS.md over three others
+    const far = project({ 'AGENTS.md': '@docs/money.md', '.claude/rules/code.md': '@../../docs/code.md', 'docs/code.md': '@../README.md', 'README.md': '@CONTRIBUTING.md', 'CONTRIBUTING.md': '@AGENTS.md', 'docs/money.md': 'half to even' });
+    assert.deepEqual(start(far), ['.claude/rules/code.md', 'docs/code.md', 'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'docs/money.md']);
+    // … and a rule for the files of a folder whose own CLAUDE.md names the last of its row
+    const both = project({ '.claude/rules/src.md': '---\npaths: src/**\n---\n@../../docs/1.md', 'docs/1.md': '@2.md', 'docs/2.md': '@3.md', 'docs/3.md': '@4.md', 'docs/4.md': '@5.md', 'docs/5.md': 'last', 'src/CLAUDE.md': '@../docs/4.md', 'src/a.ts': '' });
+    assert.deepEqual(names(both, new ProjectRules(both).withFile(join(both, 'src/a.ts'), new Set())), ['.claude/rules/src.md', 'docs/1.md', 'docs/2.md', 'docs/3.md', 'docs/4.md', 'src/CLAUDE.md', 'docs/5.md']);
   });
 
   it('of the files a rule names it reads along what Claude Code does: text by its ending, or with none – no picture that is text, no notebook, no key', () => {

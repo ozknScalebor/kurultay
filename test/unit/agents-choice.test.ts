@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { askedAgent, cliAgent, namedAgent } from '../../src/agents/cli.js';
-import { agentsAsked, otherAgent, runnableAgent } from '../../src/agents/host.js';
+import { AgentHost, agentsAsked, otherAgent, runnableAgent } from '../../src/agents/host.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { ConfigError } from '../../src/config.js';
+import { EventBus } from '../../src/util/events.js';
+import { config, routerFor } from '../helpers.js';
 
 /** Which agent does a piece of work when the one that is chosen is not on this computer: Claude Code is the person's to install, the others can be taken away. */
 
@@ -69,6 +71,30 @@ describe('the agent that is chosen, and the one that works', () => {
     writeFileSync(process.env.KURULTAY_CLAUDE_PATH, "console.log('2.1.400 (Claude Code)')");
     await agentsAsked();
     assert.equal(await of({}, 'claude'), 'claude');
+  });
+
+  it('one that did start, and does not any more behind the same file (an update of it broke): the work that finds it out fails with the reason, and the next one goes to another agent', async () => {
+    there('qwen', 'claude');
+    const at = process.env.KURULTAY_CLAUDE_PATH = join(dir, 'agents', 'claude.js');
+    const tool = join(dir, 'agents', 'tool.js');
+    writeFileSync(at, `require(${JSON.stringify(tool)})`);
+    writeFileSync(tool, "console.log('2.1.400 (Claude Code)')");
+    await agentsAsked(['claude']);
+    assert.deepEqual(runnableAgent('claude'), { agent: 'claude' });
+    writeFileSync(tool, "console.error('no such instruction'); process.exit(132)");
+    await agentsAsked(['claude']);
+    assert.equal(runnableAgent('claude').agent, 'claude', 'it is not started for every work');
+    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), []);
+    const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    try {
+      await assert.rejects(host.run('claude', 'x', { cwd: dir, purpose: 'test', label: 'x', permissions: 'read-only', home: join(dir, 'h') }), /does not start: it ended with 132 and said: no such instruction/);
+      await agentsAsked(['claude']);
+      const r = runnableAgent('claude');
+      assert.equal(r.agent, 'qwen');
+      assert.match(r.missing!, /does not start: it ended with 132/);
+    } finally {
+      await host.close();
+    }
   });
 
   it('a command: the agent it names does the work or the command says why it cannot; the one of the settings is replaced, with a line that says so', () => {
