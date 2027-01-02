@@ -51,3 +51,12 @@ describe('work log: what is new since it was last read', () => {
     assert.deepEqual(next.changes(r.at).steps.map(([, s]) => s.what), ['another turn']);
   });
 });
+
+describe('work log: what an agent\'s program says beside the work', () => {
+  it('is a line of its own; what is not as the person set it up is a warning', () => {
+    const log = new WorkLog('session', () => 1000);
+    log.onAgentEvent({ type: 'note', text: 'Background shell "npm test" completed.\nmore' }, 'Claude Code');
+    log.onAgentEvent({ type: 'note', text: ' The MCP server wiki did not answer. ', warn: true }, 'Claude Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((s) => s.lines).map((l) => [l.k, l.what]), [['info', 'Background shell "npm test" completed.'], ['warn', 'The MCP server wiki did not answer.']]);
+  });
+});

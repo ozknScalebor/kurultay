@@ -16,6 +16,11 @@ const TOOLS2 = named([
   ['shell', 'command', 'workdir timeout'], ['edit', 'path oldString newString', 'replaceAll'], ['glob', 'pattern', 'path limit'], ['grep', 'pattern', 'path include limit'], ['question', 'questions'], ['read', 'path', 'offset limit'],
   ['skill', 'id'], ['subagent', 'agent description prompt', 'sessionID'], ['todowrite', 'todos'], ['write', 'path content'], ['patch', 'patchText'], ['kurultay_review_comment', 'path line'],
 ]);
+/** … and Claude Code's */
+const TOOLS3 = named([
+  ['Bash', 'command', 'timeout description run_in_background'], ['Edit', 'file_path old_string new_string', 'replace_all'], ['Glob', 'pattern', 'path'], ['Grep', 'pattern', 'path glob output_mode'], ['Read', 'file_path', 'offset limit pages'],
+  ['Agent', 'description prompt', 'subagent_type'], ['TodoWrite', 'todos'], ['Write', 'file_path content'], ['mcp__kurultay__review_comment', 'path line'],
+]);
 
 describe('a tool call written as text', () => {
   const calls: Array<[string, string]> = [
@@ -74,6 +79,14 @@ describe('a tool call written as text', () => {
     for (let i = 1; i < text.length; i++) assert.notEqual(calledInText(text.slice(0, i), TOOLS2), undefined, `held after ${JSON.stringify(text.slice(0, i))}`);
   });
 
+  const theirs: Record<string, string> = { bash: 'Bash', read: 'Read', read_file: 'Read', write: 'Write', kurultay_review_comment: '' };
+  for (const [name, text] of [...calls.filter(([n]) => theirs[n]),
+    ['Agent', '{"name": "task", "arguments": {"description": "d", "prompt": "p", "subagent_type": "explore"}}'], ['Bash', '[shell{command: "npm test"}]'], ['Edit', '<tool_call>{"name": "edit", "arguments": {"filePath": "a", "oldString": "b", "newString": "c"}}</tool_call>'],
+    ['mcp__kurultay__review_comment', '{"name": "mcp__kurultay__review_comment", "arguments": {"path": "a", "line": 1}}'], ['Read', '[Read{file_path: "a.py", offset: 5}]'], ['Read', '<read_file>\n<path>a.py</path>\n</read_file>']] as Array<[string, string]>) it(`is one of Claude Code, too: ${JSON.stringify(text).slice(0, 90)}`, () => {
+    assert.equal(calledInText(text, TOOLS3), theirs[name] ?? name);
+    for (let i = 1; i < text.length; i++) assert.notEqual(calledInText(text.slice(0, i), TOOLS3), undefined, `held after ${JSON.stringify(text.slice(0, i))}`);
+  });
+
   /** an answer, and how much of it at most is held back until it is known to be one (undefined: at its end at the latest) */
   const answers: Array<[string, number?]> = [
     ['The file has two functions.', 2],
@@ -127,6 +140,7 @@ describe('a tool call written as text', () => {
   for (const [text, most] of answers) it(`is none: ${JSON.stringify(text).slice(0, 90)}`, () => {
     assert.ok(!calledInText(text, TOOLS));
     assert.ok(!calledInText(text, TOOLS2));
+    assert.ok(!calledInText(text, TOOLS3));
     if (most === undefined) return;
     const known = Array.from({ length: text.length }, (_, i) => i + 1).find((n) => calledInText(text.slice(0, n), TOOLS) === undefined);
     assert.ok(known !== undefined && known <= most, `known to be none after ${known} characters`);

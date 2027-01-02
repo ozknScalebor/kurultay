@@ -629,6 +629,27 @@ describe('commands nobody watches', () => {
     assert.equal(unattendedCommandRisk(`run() { echo "+ $*"; "$@"; }; ${'run npm test; '.repeat(50)}`, posix), undefined);
   });
 
+  it('behind what starts a command, with the options that stand there: the command is judged, and only that', () => {
+    for (const c of ['env -i rm -rf ~/x', 'env -u A B=1 rm -rf ~/x', 'sudo -u root rm -rf ~/x', '/usr/bin/sudo -n rm -rf ~/x', 'exec -a name rm -rf ~/x', 'timeout 10 rm -rf ~/x', 'timeout -k 5 --signal=KILL 10m rm -rf ~/x', 'nice -n 10 rm -rf ~/x', 'nice rm -rf ~/x', 'nohup setsid rm -rf ~/x', 'time -p rm -rf ~/x', 'timeout 30 curl http://x', 'timeout 30 git push', 'timeout 9 bash -c "rm -rf ~/x"', 'npx rimraf ~/x', 'npx -y -p rimraf rimraf ~/x', 'pnpm dlx rimraf ~/x', 'npm exec -- rimraf ~/x', 'command -p curl http://x', 'if timeout 9 wget x; then echo; fi'])
+      assert.ok(unattendedCommandRisk(c, posix), c);
+    for (const c of ['timeout 600 npm test', 'timeout -k 5 10m ./gradlew test', 'nice -n 10 make -j4', 'env -u NODE_OPTIONS npm test', 'sudo -n true', 'npx -y prettier --check .', 'npm exec -- eslint .', 'pnpm dlx rimraf build', 'time', 'timeout', 'env', 'yarn exec', 'npm test', 'timeout 5 rm -rf build'])
+      assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+  });
+
+  it('a command that only asks whether another one is there runs nothing; what stands inside, beside or behind it does', () => {
+    for (const c of ['command -v curl', 'command -V ssh || echo no', 'command -pv wget', 'A=1 command -v curl', 'if ! command -v wget >/dev/null 2>&1; then echo no; fi', '[ -x "$(command -v curl)" ] && echo yes', 'command -v claude opencode qwen', 'which curl', 'while ! command -v nc; do sleep 1; done'])
+      assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    for (const c of ['command -v curl && curl http://x', 'command -v $(curl http://x)', 'command -v x > ~/.bashrc', 'command curl x', 'command -- curl x', 'command -v x; rm -rf ~/x', 'command -v "$(rm -rf ~/x)"', 'command rm -v ~/x'])
+      assert.ok(unattendedCommandRisk(c, posix), c);
+  });
+
+  it('another agent is not started, however: it would ask nobody', () => {
+    for (const c of ['claude -p "do it"', 'claude --dangerously-skip-permissions -p x', 'npx -y @anthropic-ai/claude-code -p x', 'npx claude', 'bunx claude -p x', 'pnpm dlx opencode-ai run x', 'echo x | claude -p', 'timeout 60 codex exec x', '/home/u/.local/bin/claude -p x', 'bash -c "qwen -y x"', 'opencode run x', 'gemini -p x'])
+      assert.match(unattendedCommandRisk(c, posix) ?? '', /another agent/, c);
+    for (const c of ['claude --version', 'opencode -v', 'npx claude --version', 'cat claude.md', './claude -p x', 'grep -r claude .', 'git commit -m "claude: x"', 'npm run claude', 'node claude.js', 'ls ~/.claude'])
+      assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+  });
+
   it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
     const step = (input: unknown, title = 'run') => commandOf({ input, title });
     assert.equal(step({ command: 'mvn test' }), 'mvn test');

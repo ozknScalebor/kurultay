@@ -17,14 +17,15 @@ const json = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
 
 describe('Agent Core', () => {
   it('a schema for every agent, made from its pinned version, with every setting described – the locked ones are its settings too', () => {
-    const least = { opencode: 35, qwen: 300 };
+    const least = { opencode: 35, qwen: 300, claude: 20 };
     // what an agent itself leaves without a word (said so on the screen)
     const undescribed: Record<string, string[]> = {};
     // an agent that registers many settings without a text of its own: at most this share of them
     const undescribedShare: Record<string, number> = {};
     for (const id of AGENT_IDS) {
       const s = coreSchema(id);
-      assert.equal(s.version, AGENTS[id].version, `${id}: the schema of the pinned version (npm run agent-schemas after an upgrade)`);
+      // (the one that is not in the package has the version the person installed)
+      if (!AGENTS[id].program) assert.equal(s.version, AGENTS[id].version, `${id}: the schema of the pinned version (npm run agent-schemas after an upgrade)`);
       assert.ok(s.settings.length >= least[id], `${id}: ${s.settings.length} settings`);
       assert.equal(new Set(s.settings.map((x) => x.key)).size, s.settings.length, `${id}: no setting twice`);
       for (const d of s.settings) {
@@ -52,6 +53,10 @@ describe('Agent Core', () => {
     assert.equal(f('opencode', 'compaction.auto').locked, undefined);
     assert.match(f('qwen', 'privacy.usageStatisticsEnabled').locked!, /telemetry/);
     assert.match(f('qwen', 'tools.approvalMode').locked!, /Ask before/);
+  });
+
+  it('a setting that does nothing in Kurultay is not offered: whether a model thinks is for its server to say, not for Claude Code', () => {
+    assert.equal(coreSchema('claude').settings.find((d) => /thinking/i.test(d.key)), undefined);
   });
 
   it('the screen\'s values: kept by key, checked by type; locked and unknown ones refused by name; empty takes the setting out', () => {
@@ -109,5 +114,21 @@ describe('Agent Core', () => {
     assert.deepEqual(l.args, ['acp']);
     assert.ok(l.env.some(([k, v]) => k === 'OPENCODE_CONFIG' && v === '<agent folder>/opencode-ask-commands.json'.replace('/', process.platform === 'win32' ? '\\' : '/')));
     assert.ok(coreLaunch('qwen', {}).args.includes('--acp'));
+  });
+
+  it('… of Claude Code what Kurultay\'s program starts it with, not that program: its settings, servers, rules and options – and no key in any of them', () => {
+    const l = coreLaunch('claude', { 'permissions.defaultMode': 'bypassPermissions', effortLevel: 'high' });
+    const file = (name: string): string => l.files.find((f) => f.name === name)!.text;
+    assert.deepEqual(l.files.map((f) => f.name).filter((n) => n.startsWith('run/')).sort(), ['run/mcp.json', 'run/rules.md', 'run/settings.json']);
+    const settings = JSON.parse(file('run/settings.json')) as Record<string, unknown>;
+    assert.equal(settings.effortLevel, 'high', JSON.stringify(settings).slice(0, 600));
+    assert.ok(!JSON.stringify(settings).includes('bypassPermissions'), 'what Kurultay locks stays locked');
+    assert.match(file('run/rules.md'), /\S/);
+    for (const o of ['-p', '--settings', '--mcp-config', '--append-system-prompt-file', '--session-id']) assert.ok(l.args.includes(o), o);
+    assert.match(l.args[l.args.indexOf('--settings') + 1]!, /^<agent folder>[\\/]run[\\/]settings\.json$/);
+    const env = Object.fromEntries(l.env);
+    assert.deepEqual([env.ANTHROPIC_AUTH_TOKEN, env.ANTHROPIC_BASE_URL], ['<the key of the run>', 'http://127.0.0.1:<port>']);
+    assert.ok(!l.env.some(([k]) => k.startsWith('KURULTAY_')), 'not how Kurultay tells its own program');
+    assert.ok(!JSON.stringify([l.files, l.args]).includes('<the key of the run>'));
   });
 });

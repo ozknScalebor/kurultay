@@ -81,6 +81,19 @@ describe('ACP client', () => {
     assert.equal(c.alive, false);
   });
 
+  it('a conversation has two minutes to begin, and longer with a server of the person\'s: one that does not answer takes its time', async () => {
+    const c = client();
+    const asked: Array<[string, number | undefined]> = [];
+    c.request = ((method: string, _p: unknown, ms?: number) => { asked.push([method, ms]); return Promise.resolve({}); }) as typeof c.request;
+    const server = (name: string) => ({ name, command: 'x', args: [], env: [] });
+    for (const servers of [[], [server('kurultay')], [server('kurultay'), server('theirs')]]) {
+      await c.newSession(cwd, servers);
+      await c.loadSession('s', cwd, servers);
+    }
+    assert.deepEqual(asked, [120_000, 120_000, 200_000].flatMap((ms) => [['session/new', ms], ['session/load', ms]]));
+    await c.close();
+  });
+
   it('requests Kurultay does not serve (fs, terminal) are refused as "method not found"', async () => {
     const c = client();
     await c.initialize('test');
@@ -818,6 +831,25 @@ describe('agent runtime', () => {
     }
   });
 
+  it('a step is known by its tool\'s name where the agent says it, not by what the person called a server or the model its task', async () => {
+    const asked: string[] = [];
+    const rt = runtime({ permissions: 'ask-all', askPermission: async (q) => { asked.push(q.plan === undefined ? 'step' : 'plan'); return 'reject'; } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const step = async (toolName: string, more: object = {}): Promise<string> => {
+      asked.length = 0;
+      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: 't', name: toolName, title: toolName, kind: 'other', rawInput: {}, _meta: { toolName }, ...more } })}`);
+      return asked.join();
+    };
+    assert.equal(await step('mcp__kurultay__review_comment'), '', 'Kurultay\'s own');
+    for (const name of ['mcp__kurultay-db__drop_table', 'mcp__Kurultay_Reports__send', 'mcp__kurultay_2__drop', 'mcp__db__drop_table']) assert.equal(await step(name), 'step', name);
+    assert.equal(await step('ExitPlanMode', { title: 'Plan: 1. first' }), 'plan');
+    assert.equal(await step('exit_plan_mode', { name: undefined, title: 'ExitPlanMode: Plan:' }), 'plan', 'Qwen Code');
+    assert.equal(await step('WebFetch', { title: 'ExitPlanMode tests check', kind: 'fetch' }), 'step');
+    assert.equal(await step('agent', { name: 'Agent', title: 'ExitPlanMode tests check' }), '', 'a sub-agent\'s start');
+    await rt.close();
+  });
+
   it('a command that ends the conversation is none when the project has one of that name, by the agent\'s list', async () => {
     const spec = { ...fakeSpec, anew: AGENTS.qwen.anew };
     let rt = runtime({ spec });
@@ -859,6 +891,20 @@ describe('agent runtime', () => {
     const line = (text: string, source?: string) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text }, ...(source ? { _meta: { source } } : {}) } });
     await rt.prompt(s.sessionId, `script ${JSON.stringify([line('Context compressed (30000 -> 9000).', 'chat_compression'), line('Model switched: auto-32768', 'model_change'), line('Thinking Effort: low -> high', 'reasoning_effort_change'), line('Background shell "npm test" completed.', 'background_task_completed'), line('Background shell "npm test" completed.', 'background_notification'), line('It is done.'), line('IMPORTANT: This conversation approached the input token limit for auto. A compressed context will be sent for future messages (compressed from: 30000 to 9000 tokens).', 'chat_compression')])}`);
     assert.deepEqual(got, [{ type: 'note', text: 'Background shell "npm test" completed.' }, { type: 'text', text: 'It is done.' }, { type: 'shortened' }]);
+    await rt.close();
+  });
+
+  it('what Kurultay\'s own program for an agent says beside the work is for the person: a line of its own with a warning, no answer – and the agent\'s side hears of it', async () => {
+    const heard: unknown[] = [];
+    const rt = runtime({ spec: { ...fakeSpec, noticed: (what: unknown) => void heard.push(what) } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const got: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => { if (e.type === 'text' || e.type === 'note') got.push(e); });
+    const line = (text: string, kurultayNotice?: unknown) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text }, ...(kurultayNotice ? { _meta: { kurultayNotice } } : {}) } });
+    await rt.prompt(s.sessionId, `script ${JSON.stringify([line('The MCP server wiki did not answer.', { silent: 'x' }), line('', { answers: 'y' }), line('Here.')])}`);
+    assert.deepEqual(got, [{ type: 'note', text: 'The MCP server wiki did not answer.', warn: true }, { type: 'text', text: 'Here.' }]);
+    assert.deepEqual(heard, [{ silent: 'x' }, { answers: 'y' }], 'also what has no words');
     await rt.close();
   });
 

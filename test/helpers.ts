@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { TREE_MS } from '../src/agents/acp.js';
@@ -120,4 +120,22 @@ export function toolResults(messages: Msg[]): number {
 /** The turns of a conversation so far (finish calls before the newest message): 0 for the first. */
 export function earlierTurns(messages: Msg[]): number {
   return messages.filter((m, i) => finishes(m) && (messages[i + 1] === undefined || /^(ok\s*$|Your reply was given)|<tool_result name="finish">\s*Your reply was given/.test(messages[i + 1]?.content ?? ''))).length;
+}
+
+/** the agents as on a computer where only a Claude Code is that does not start (`says` why), for as long as `while` takes: not the scripted agent of the tests */
+export async function brokenClaude(says: string, during: (reason: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'k-broken-claude-'));
+  const program = join(dir, 'claude.js');
+  writeFileSync(program, `console.error(${JSON.stringify(says)}); process.exit(7);`);
+  const kept: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries({ KURULTAY_TEST_AGENT: undefined, KURULTAY_AGENTS_DIR: join(dir, 'none'), KURULTAY_CLAUDE_PATH: program })) {
+    kept[k] = process.env[k];
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  try {
+    await during(`The Claude Code at ${program} does not start: it ended with 7 and said: ${says}. Put that right, install it anew, or choose another agent.`);
+  } finally {
+    for (const [k, v] of Object.entries(kept)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

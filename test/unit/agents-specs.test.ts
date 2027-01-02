@@ -4,6 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gitBash } from '../../src/agents/claude-find.js';
+import { claudeTools } from '../../src/agents/claude-settings.js';
 import { agentEnv } from '../../src/agents/fence.js';
 import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, behindCommand, endedTalk, mayEndTalk, isAgentId, merge, qwenWindow, type LaunchContext } from '../../src/agents/specs.js';
 
@@ -19,10 +21,12 @@ function ctx(over: Partial<LaunchContext> = {}): LaunchContext {
 const json = (f: string): Record<string, any> => JSON.parse(readFileSync(f, 'utf8')); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 describe('bundled agents', () => {
-  it('two agents, OpenCode by default, each pinned in agents.lock.json for Linux and Windows', () => {
-    assert.deepEqual(AGENT_IDS, ['opencode', 'qwen']);
+  it('three agents, OpenCode by default: two pinned in agents.lock.json for Linux and Windows, one the person installs', () => {
+    assert.deepEqual(AGENT_IDS, ['opencode', 'qwen', 'claude']);
     assert.equal(DEFAULT_AGENT, 'opencode');
-    for (const id of AGENT_IDS) {
+    assert.deepEqual(Object.keys(agentLock()), ['opencode', 'qwen'], 'Claude Code is not in the package');
+    for (const id of ['opencode', 'qwen'] as const) {
+      assert.equal(AGENTS[id].program, undefined);
       assert.match(AGENTS[id].version, /^\d+\.\d+\.\d+$/);
       assert.equal(AGENTS[id].version, agentLock()[id].version);
       assert.ok(AGENTS[id].bin('linux-x64'));
@@ -53,6 +57,10 @@ describe('bundled agents', () => {
       for (const shell of ['pwsh', 'powershell.exe', 'C:\\Windows\\System32\\cmd.exe', 'fish', '']) assert.equal(bash('opencode', { MSYSTEM: 'MINGW64' }, { shell }), false, shell);
       assert.equal(bash('opencode', { SHELL: '/usr/bin/bash' }, { shell: 'pwsh' }), false, 'the settings go first');
       assert.equal(bash('opencode', {}), false);
+      // Claude Code: Git's, where Kurultay finds it and names it to it; it is given the tool for that shell then
+      assert.equal(AGENTS.claude.unixShell!(), !!gitBash());
+      if (process.platform !== 'win32') assert.equal(AGENTS.claude.unixShell!(), false);
+      assert.deepEqual(['C:\\Git\\bin\\bash.exe', undefined].map((at) => claudeTools({ permissions: 'auto', unattended: true }, 'win32', at).find((t) => /Bash|PowerShell/.test(t))), ['Bash', 'PowerShell']);
     } finally {
       for (const k of ['SHELL', 'MSYSTEM', 'TERM']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
     }
@@ -289,7 +297,7 @@ describe('bundled agents', () => {
     const env = agentEnv({ PATH: '/bin', HTTPS_PROXY: 'http://corp:8080', npm_config_https_proxy: 'x', GLOBAL_AGENT_HTTP_PROXY: 'y', no_proxy: 'z', OPENCODE_CONFIG: '/their/own.json', OPENCODE_PASSWORD: 'x', QWEN_ENGINE: 'next', QWEN_RUNTIME_DIR: '/their/own', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://x', OPENCODER: 'stays' });
     assert.deepEqual(env, { PATH: '/bin', OPENCODER: 'stays' }, '… nor what the person set for an agent of their own');
     const c = ctx();
-    for (const id of AGENT_IDS) AGENTS[id].prepare(c);
+    for (const id of ['opencode', 'qwen'] as const) AGENTS[id].prepare(c);
     assert.ok(existsSync(c.home));
   });
 
@@ -363,7 +371,7 @@ describe('is an agent in the package?', () => {
 describe('what each agent is told about a model, and what it leaves behind', () => {
   it('the model names each agent takes; the tests\' stand-in takes them as they are', async () => {
     const { testAgentSpec } = await import('../../src/agents/host.js');
-    assert.deepEqual(AGENT_IDS.map((id) => AGENTS[id].modelValue('m1')), ['kurultay/m1', 'm1']);
+    assert.deepEqual(AGENT_IDS.map((id) => AGENTS[id].modelValue('m1')), ['kurultay/m1', 'm1', 'm1']);
     const t = testAgentSpec('qwen', '/x/agent.js');
     assert.equal(t.modelValue('m1'), 'm1');
     assert.equal(t.bin(), '/x/agent.js');

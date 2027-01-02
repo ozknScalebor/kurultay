@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { tmpProject } from '../helpers.js';
+import { brokenClaude, tmpProject } from '../helpers.js';
 import { bare, ctl, fake, git, gitOf, handOn, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { projectSlug } from '../../src/config.js';
 
@@ -47,6 +47,58 @@ describe('Jira: Run\'s window – where the work is done and how', () => {
 });
 
 describe('Jira: Auto – by itself to the merge request', () => {
+  it('the agent chosen for it is not on this computer: another one does the work and the log says so; with none at all the work says why, and nothing is sent', async () => {
+    const own = svc as unknown as { runnable?: unknown };
+    const why = 'Kurultay did not find Claude Code on this computer.';
+    ctl.script = (user, step) => (/Nobody is watching this work/.test(user) ? [{ content: '', toolCall: { name: 'write_file', args: { path: 'src/other.js', content: 'export const other = 1;\n' } } }, { content: 'Done.' }][step] : undefined);
+    assert.deepEqual(((await svc.call('settings.save', { values: { 'agents.jira': 'claude' } })) as { problems: string[] }).problems, []);
+    const before = fake.mrs.length;
+    try {
+      for (const [key, agent] of [['ABC-90', 'qwen'], ['ABC-91', 'claude']] as const) {
+        fake.issues.push(issue(key, 'Add another', 'Write src/other.js.'));
+        own.runnable = () => ({ agent, missing: why });
+        await svc.call('jira.run', { key, source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto' });
+        await idle();
+        const v = await view(key);
+        if (agent === 'qwen') {
+          assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+          assert.ok(lines(v.log).includes(`Claude Code cannot be used on this computer – this work goes on with Qwen Code ${why}`), lines(v.log).join('\n'));
+        } else {
+          assert.equal(v.row.state, 'failed', JSON.stringify(v.row));
+          assert.ok(JSON.stringify([v.row, v.log]).includes(why), JSON.stringify(v.row));
+        }
+      }
+      assert.equal(fake.mrs.length, before + 1);
+    } finally {
+      delete own.runnable;
+      await svc.call('settings.save', { values: { 'agents.jira': '' } });
+    }
+  });
+
+  it('… and a Claude Code that is there and does not start is asked before the issue is begun with it: the reason is its own words', async () => {
+    await svc.call('settings.save', { values: { 'agents.jira': 'claude' } });
+    try {
+      await brokenClaude('GLIBC_2.38 not found', async (reason) => {
+        // (what it knows of the agent when it chooses the one that does the work)
+        const own = svc as unknown as { runnable?: (id: string) => { missing?: string } };
+        const { runnable } = own;
+        const known: Array<string | undefined> = [];
+        own.runnable = (id) => { const r = runnable!.call(svc, id); known.push(r.missing); return r; };
+        fake.issues.push(issue('ABC-92', 'Add another', 'Write src/other.js.'));
+        await svc.call('jira.run', { key: 'ABC-92', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto' });
+        await idle();
+        const v = await view('ABC-92');
+        assert.equal(v.row.state, 'failed', JSON.stringify(v.row));
+        assert.ok(String((v.row as { detail?: string }).detail).startsWith(reason.slice(0, 60)) || JSON.stringify([v.row, v.log]).includes(JSON.stringify(reason).slice(1, -1)), JSON.stringify([v.row, v.log]));
+        assert.doesNotMatch(JSON.stringify([v.row, v.log]), /works on it, on/);
+        assert.equal(known[0], reason);
+        delete own.runnable;
+      });
+    } finally {
+      await svc.call('settings.save', { values: { 'agents.jira': '' } });
+    }
+  });
+
   it('Git: the chosen repository and branch; the first note is in the task the agent starts with; the merge request goes to that branch', async () => {
     fake.issues.push(issue('ABC-11', 'Add a greeting', 'Write a greeting function.'));
     prompts.length = 0;

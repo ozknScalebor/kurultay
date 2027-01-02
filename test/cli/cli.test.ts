@@ -170,6 +170,34 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     assert.match(r.stdout, /Agents:\n {2}OpenCode +\d+\.\d+\.\d+ +in the package · session, jira, review/);
   });
 
+  it('Claude Code is not on this computer: status says what to do, and a command that names it ends with the reason before anything is done', async () => {
+    const none = { KURULTAY_TEST_AGENT: '', KURULTAY_AGENTS_DIR: join(root, 'no-agents'), KURULTAY_CLAUDE_PATH: join(root, 'no-claude') };
+    const asked = mock.log.length;
+    const status = await cli(['status'], root, none);
+    assert.match(status.stdout + status.stderr, /\n {2}Claude Code +Claude Code is not installed on this computer\. Kurultay works with the one you install yourself/);
+    for (const args of [['run', 'x'], ['ask', 'x'], ['tui'], ['jira', '--once']]) {
+      const r = await cli([...args, '--agent', 'claude'], root, none);
+      assert.equal(r.code, 1, args[0]);
+      assert.match(r.stderr + r.stdout, /Claude Code is not installed on this computer/, args[0]);
+    }
+    assert.ok(!mock.log.slice(asked).some((l) => JSON.stringify(l.body).includes('You are the test agent')));
+  });
+
+  it('… and one that is there and does not start: status says why, and a command that names it ends with that, without the places in Kurultay\'s code', async () => {
+    const claude = join(root, 'claude-here.js');
+    writeFileSync(claude, "console.error('GLIBC_2.38 not found'); process.exit(7)");
+    const broken = { KURULTAY_TEST_AGENT: '', KURULTAY_AGENTS_DIR: join(root, 'no-agents'), KURULTAY_CLAUDE_PATH: claude };
+    const why = `The Claude Code at ${claude} does not start: it ended with 7 and said: GLIBC_2.38 not found. Put that right, install it anew, or choose another agent.`;
+    const status = await cli(['status'], root, broken);
+    assert.ok((status.stdout + status.stderr).includes(`Claude Code ${' '.repeat(10)}${why}`) || /\n {2}Claude Code +The Claude Code at .* does not start: it ended with 7/.test(status.stdout), status.stdout);
+    for (const args of [['run', 'x'], ['tui'], ['jira', '--once']]) {
+      const r = await cli([...args, '--agent', 'claude'], root, broken);
+      assert.equal(r.code, 1, args[0]);
+      assert.ok((r.stderr + r.stdout).includes(why), r.stderr + r.stdout);
+      assert.doesNotMatch(r.stderr + r.stdout, /\n\s+at /, args[0]);
+    }
+  });
+
   it('run requires a task', async () => {
     const r = await cli(['run'], root);
     assert.equal(r.code, 1);
@@ -272,7 +300,7 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
   it('the commands of the old agent say what took their place; an unknown command prints help; ask and eval need their argument', async () => {
     const gone = await cli(['map'], root);
     assert.equal(gone.code, 1);
-    assert.match(gone.stdout, /"kurultay map" is gone in this version: the bundled agent reads the project itself\./);
+    assert.match(gone.stdout, /"kurultay map" is gone in this version: the agent reads the project itself\./);
     const unknown = await cli(['frobnicate'], root);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stdout, /Unknown command: frobnicate\n[\s\S]*Commands:/);

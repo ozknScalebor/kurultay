@@ -651,6 +651,29 @@ describe('an agent\'s request with pictures', () => {
     assert.deepEqual(await step([user('bak', A), user('ya bu', B)], true, other), [0]);
   });
 
+  it('… also where the agent puts something of its own in front of the person\'s words, and not where it has only that to say', async () => {
+    const own = '<system-reminder>\nThe tools of a server are here now.\n</system-reminder>\n\n';
+    for (const claude of [false, true]) for (const person of [`${own}tekrar bak`, [own, own, 'tekrar bak']]) {
+      const m = model('m', 'mmproj');
+      const { g, s } = await setup([m], { m: { images: true } });
+      const key = g.issueKey({ purpose: 'session', label: 'tui', ownScreen: true });
+      const step = async (...said: Array<string | string[]>): Promise<number[]> => {
+        const from = s.log.length;
+        const shown = claude ? { type: 'image', source: { type: 'base64', media_type: 'image/png', data: A.split(',')[1] } } : { type: 'image_url', image_url: { url: A } };
+        const messages = [{ role: 'user', content: [{ type: 'text', text: 'bak' }, shown] }, ...said.flatMap((t) => [{ role: 'assistant', content: 'bakıyorum' }, { role: 'user', content: typeof t === 'string' ? t : t.map((text) => ({ type: 'text', text })) }])];
+        const tools = claude ? [{ name: 'Read', description: 'x', input_schema: { type: 'object', properties: {} } }] : [{ type: 'function', function: { name: 'read_file', description: 'x', parameters: { type: 'object', properties: {} } } }];
+        await (await fetch(`http://127.0.0.1:${g.port}/v1/${claude ? 'messages' : 'chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(claude ? { 'x-claude-code-session-id': 's' } : {}) }, body: JSON.stringify({ model: 'auto', stream: true, max_tokens: 1000, messages, tools }) })).text();
+        return s.log.slice(from).map((l) => l.images?.length ?? 0);
+      };
+      assert.deepEqual(await step(), [1, 0], String(claude));
+      m.images = true;
+      assert.deepEqual(await step(own), [0], 'only its own');
+      assert.deepEqual(await step(`${own}This session is being continued from a previous conversation: …`), [0], 'nor this');
+      assert.deepEqual(await step([own, own]), [0], 'each in a part of its own');
+      assert.deepEqual(await step(person), [1], `${claude ? 'Claude Code' : 'Qwen Code'}: the person wrote ${JSON.stringify(person)}`);
+    }
+  });
+
   it('its server took a few in one request, and is started anew: it is asked for more with the next message, as far as there is room; it takes fewer than before: known at once', async () => {
     let most = 1;
     const m = model('m', true, { ctx: 32_768, handler: (r) => (r.images.length > most ? { status: 400, error: `At most ${most} image(s) may be provided in one prompt.` } : { content: `saw ${r.images.length}` }) });
@@ -1007,7 +1030,7 @@ describe('an agent\'s request with pictures', () => {
     let busy = true;
     const { ask, router, bus } = await setup([model('m', true, { handler: (q) => (busy || q.images.includes(B) ? { raw: `data: ${JSON.stringify({ error: { message: 'the server is overloaded' } })}\n\n`, contentType: 'text/event-stream' } : { content: 'saw it' }) })], { m: { images: true } });
     const r = await ask([user('bak', A)], { stream: true });
-    assert.deepEqual([r.status, /overloaded/.test(r.said), r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [200, true, [[A], [A], []], true, 0]);
+    assert.deepEqual([r.status, /overloaded/.test(r.said), r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [503, true, [[A], [A], []], true, 0]);
     busy = false;
     assert.deepEqual((await ask([user('bak', A)], { stream: true })).sent.map((l) => l.images), [[A]]);
     // … and also where its errors are known to be about a picture

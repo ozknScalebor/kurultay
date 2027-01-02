@@ -129,7 +129,7 @@ export function agentScript(req: MockRequest): MockReply {
     return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, named, args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/ASK_QUESTION/.test(u)) {
-    const fn = tools.find((f) => /^(ask_user_question|question|mcp__kurultay__ask_person)$/i.test(f.name));
+    const fn = tools.find((f) => /^(ask_?user_?question|question|mcp__kurultay__ask_person)$/i.test(f.name));
     const args = { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], ...(fn?.name === 'question' ? {} : { multiSelect: false }) }] };
     return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, 'mcp__kurultay__ask_person', args) ?? { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
   }

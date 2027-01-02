@@ -5,19 +5,18 @@
  * what does not fit into their window, prompt and answer together, as real ones do.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { AgentHost } from '../../src/agents/host.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import type { Router } from '../../src/llm/router.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { CALLS, SUMMARY_ASKED, agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const BIG = 131_072;
 const SMALL = 65_536;
 const FILES = 26;
@@ -28,10 +27,7 @@ interface Seen { model: string; tokens: number; summary: boolean; refused: boole
 
 export function agentWindow(id: AgentId): void {
   const spec = AGENTS[id];
-  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
-  let installed = false;
-  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const skip = missing(id);
 
   describe(`${spec.title}: the window of the model that answers`, { skip, timeout: 300_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-window-${id}-`)));
@@ -50,8 +46,8 @@ export function agentWindow(id: AgentId): void {
     const SUMMARY = `<analysis>so far</analysis>\n<state_snapshot>${['primary_request_and_intent', 'key_technical_concepts', 'files_and_code_sections', 'errors_and_fixes', 'problem_solving', 'all_user_messages', 'pending_tasks', 'current_work', 'next_step'].map((t) => `<${t}>Read the files one after another.</${t}>`).join('\n')}</state_snapshot>`;
     const answer = (window: number) => (req: MockRequest): MockReply => {
       const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
-      // (OpenCode asks for the summary with the tools of the work, Qwen Code without)
-      const sumUp = /Return only the structured summary in the requested format\./.test(JSON.stringify(req.messages.at(-1)?.content));
+      // (OpenCode and Claude Code ask for the summary with the tools of the work, Qwen Code without)
+      const sumUp = SUMMARY_ASKED.test(JSON.stringify(req.messages.at(-1)?.content));
       const main = names.length > 3 && !sumUp;
       const tokens = Math.ceil((JSON.stringify(req.messages).length + JSON.stringify(req.tools ?? []).length) / 4);
       const refused = tokens + (typeof req.body.max_tokens === 'number' ? req.body.max_tokens : 0) > window;
@@ -62,7 +58,7 @@ export function agentWindow(id: AgentId): void {
       left--;
       const file = join(work, `part${left}.txt`);
       if (left === stopsAt) pause(true);
-      return { toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: file } } : { name: 'read', args: { path: file } } };
+      return { toolCall: CALLS[id].read(file) };
     };
 
     before(async () => {

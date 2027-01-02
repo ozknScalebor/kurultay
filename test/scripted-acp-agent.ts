@@ -21,6 +21,7 @@
  * "/clear", "/reset" and "/new" begin its conversation anew, as in Qwen Code: what follows is kept under another id, which it does not tell.
  *                                Not while something runs in the background (the "background" step, until it has said so), and not when the project
  *                                has a command of that name (.qwen/commands/<name>.md): that one is a message to the model.
+ * TEST_AGENT_REFUSE=<words>: no conversation is opened, for that reason.
  * TEST_AGENT_STEPS=<n>: how many requests a turn may have (default 20).
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -142,6 +143,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
   switch (m.method) {
     case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: !process.env.TEST_AGENT_NO_IMAGES } }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
     case 'session/new': {
+      if (process.env.TEST_AGENT_REFUSE) throw new Error(process.env.TEST_AGENT_REFUSE);
       const s: Session = { id: `ts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, cwd: String(p.cwd), model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent.' }] };
       sessions.set(s.id, s);
       save(s);

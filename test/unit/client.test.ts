@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { after, describe, it } from 'node:test';
-import { OpenAICompatClient, toLlmError } from '../../src/llm/client.js';
+import { OpenAICompatClient, streamedError, toLlmError } from '../../src/llm/client.js';
 import { LlmError } from '../../src/llm/types.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 
@@ -54,6 +54,21 @@ describe('OpenAICompatClient', () => {
     const s = await startMockServer([{ id: 'oom', quality: 'good', tools: true, ctx: 8192, handler: () => ({ raw }) }]);
     servers.push(s);
     await assert.rejects(client(s.url).chat('oom', { messages: [{ role: 'user', content: 'x' }] }), (e: unknown) => e instanceof LlmError && e.kind === 'server' && /CUDA/.test(e.message));
+  });
+
+  it('an error said in an answer that began well is the one it names', () => {
+    const of = (text: string): unknown[] | undefined => {
+      const e = streamedError(text, 'm@a');
+      return e && [e.kind, e.status, e.message];
+    };
+    assert.deepEqual(of('data: {"error":{"message":"no","code":400}}\n\n'), ['bad_request', 400, 'stream error (m@a): no']);
+    assert.deepEqual(of('data: {"error":{"message":"no","status":429}}\n\n'), ['rate_limit', 429, 'stream error (m@a): no']);
+    assert.deepEqual(of('data: {"error":{"message":"no","code":"invalid","type":"x"}}\n\n'), ['server', undefined, 'stream error (m@a): no']);
+    assert.deepEqual(of('data: {"error":{"message":"no","code":200}}\n\n'), ['server', undefined, 'stream error (m@a): no'], 'no status of an error');
+    for (const text of ['data: {"error":"no"}', '{"error":"no"}\n', '{\n  "error": "no"\n}', 'error: {"message":"no"}\n\n', 'data: {"object":"error","message":"no"}\n\n', ': ping\n\ndata:{"error": {"message": "no"}}\r\n\r\n']) assert.deepEqual(of(text), ['server', undefined, 'stream error (m@a): no'], text);
+    assert.match(String(of('data: {"error":{"message":{"detail":"no"}}}')![2]), /\{"detail":"no"\}/);
+    assert.equal(of('data: {"object":"error","message":"maximum context length is 10 tokens","code":400}')![0], 'context_length');
+    for (const none of ['', 'data: [DONE]', 'data: {"choices":[{"delta":{"content":"\\"error\\": {}"}}]}', 'data: {"error":null,"choices":[]}', 'data: {"error": {"mess', 'error: no JSON', 'the "error" is here']) assert.equal(of(none), undefined, none);
   });
 
   it('classifies HTTP errors', async () => {

@@ -20,6 +20,7 @@ import { WorkLog } from '../../src/desktop/worklog.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { CALLS, agentsDir, missing } from './programs.js';
 
 /** the files under a folder an agent still works in: an entry gone between the listing and the look (a lock) is skipped */
 function filesUnder(dir: string): string[] {
@@ -56,15 +57,12 @@ export interface ContractExpect {
   fenceHosts: string[];
 }
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const MCP_SERVER = fileURLToPath(new URL('../fake-mcp-server.js', import.meta.url));
 
 export function agentContract(id: AgentId, expect: ContractExpect): void {
   const spec = AGENTS[id];
-  const installDir = join(process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents'), id);
-  let installed = false;
-  try { installed = existsSync(join(installDir, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const installDir = join(agentsDir, id);
+  const skip = missing(id);
 
   describe(`${spec.title} ${spec.version}: contract`, { skip, timeout: 600_000 }, () => {
     let mock: MockServerHandle;
@@ -195,11 +193,10 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const target = join(work, 'long.txt');
       // (indented, as nearly all code is: OpenCode takes what its patch's lines have in front in common off them)
       writeFileSync(target, Array.from({ length: 40 }, (_, i) => (i % 10 === 8 ? '    the same\n' : `    line ${i + 1}\n`)).join(''));
-      const call = (name: string, args: Record<string, string>) => turn(`CALL_TOOL ${name} ${JSON.stringify(args)}`);
-      const names = id === 'qwen' ? { read: 'read_file', path: 'file_path', old: 'old_string', new: 'new_string' } : { read: 'read', path: 'path', old: 'oldString', new: 'newString' };
-      await call(names.read, { [names.path]: target });
+      const call = (c: { name: string; args: Record<string, unknown> }) => turn(`CALL_TOOL ${c.name} ${JSON.stringify(c.args)}`);
+      await call(CALLS[id].read(target));
       const log = new WorkLog('session');
-      for (const e of (await call('edit', { [names.path]: target, [names.old]: '    the same\n    line 30\n    line 31', [names.new]: '    the same\n    line thirty\n    and a half\n    line 31' })).evs) log.onAgentEvent(e, spec.title, work);
+      for (const e of (await call(CALLS[id].edit(target, '    the same\n    line 30\n    line 31', '    the same\n    line thirty\n    and a half\n    line 31'))).evs) log.onAgentEvent(e, spec.title, work);
       assert.match(readFileSync(target, 'utf8'), / {4}line thirty\n {4}and a half\n {4}line 31\n/);
       const edits = log.snapshot().stages.flatMap((s) => s.lines).filter((l) => l.k === 'edit');
       assert.deepEqual(edits.map((l) => [l.what, l.logs]), [['editing long.txt', ['--- a/long.txt', '+++ b/long.txt', '@@ -30,1 +30,2 @@', '-    line 30', '+    line thirty', '+    and a half']]]);

@@ -63,6 +63,10 @@ describe('front-matter parser', () => {
     assert.deepEqual(data.metadata, { author: 'me', version: 2 });
     assert.equal(data.trailing, 'value');
     assert.deepEqual(parseFrontmatter('no front matter'), { data: {}, body: 'no front matter', present: false });
+    // (nothing in it: what stands between two lines further down is no front matter)
+    for (const nothing of ['---\n---\n', '---\n\n---\n', '---  \r\n---\r\n']) assert.deepEqual(parseFrontmatter(`${nothing}# Title\n\nkey: a rule\n\n---\n\nmore`), { data: {}, body: '# Title\n\nkey: a rule\n\n---\n\nmore', present: true }, JSON.stringify(nothing));
+    // (a note behind a quoted text is none of it; one that stands in the quotes is)
+    assert.deepEqual(parseFrontmatter(`---\na: "src/**" # the code\nb: 'it''s' # x\nc: "a # b"\nd:\n  - "src/*.ts"   # c\n---\n`).data, { a: 'src/**', b: "it's", c: 'a # b', d: ['src/*.ts'] });
   });
 
   it('a file with Windows line ends reads as the same text: the body goes on without them', () => {

@@ -245,7 +245,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
     // the agents find a project's build and test commands themselves: kept for special cases, off the screen
     for (const p of ['verify.build', 'verify.test']) assert.ok(!shown.includes(p), p);
     // the bundled agents: which one does what, OpenCode by default
-    for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen']]);
+    for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen', 'claude']]);
     // nothing of Kurultay's own agent is offered any more
     for (const p of paths) assert.ok(!OBSOLETE_SETTINGS.some((o) => p === o || p.startsWith(`${o}.`)), `${p} belonged to Kurultay's own agent`);
   });

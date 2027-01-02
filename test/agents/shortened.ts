@@ -8,34 +8,54 @@
  * not one that changes the file meanwhile.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { AgentHost } from '../../src/agents/host.js';
 import { jiraAgentRun } from '../../src/agents/jira-run.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { caps, config, routerFor } from '../helpers.js';
+import { CALLS, SUMMARY_ASKED, agentsDir, missing } from './programs.js';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const WINDOW = 16_384;
-const FILES = 8;
-/** the end of the message that asks for the summary */
-const SUMMARY = /Return only the structured summary in the requested format\.|did not fill in the required summary template\./;
+/** the smallest window the agent has some room in: what Claude Code is told of itself and its tools alone takes 10K (test/agents/small-window.ts tries it with less) */
+const WINDOWS: Record<AgentId, number> = { opencode: 16_384, qwen: 16_384, claude: 32_768 };
 /** how often a request says something, but for what OpenCode shows of the last steps beside its summary, as history */
 const times = (r: MockRequest, words: string): number => JSON.stringify(r.messages).replace(/<recent-context>.*?<\/recent-context>/s, '').split(words).length - 1;
-/** where a part of a file says to go on */
+/** where a part of a file says to go on (OpenCode's), and where Kurultay says it once the conversation was shortened */
 const GO_ON = /Continue reading with offset: (\d+)/g;
+const TOLD = /go on with offset=(\d+)/;
+const FROM = /(?:Continue reading with offset: |go on with offset=)(\d+)/g;
+/** … and the lines of Claude Code's: of a part that is as long as it was asked for it says nothing, the model goes on after its last line */
+const LINE = /\\n(\d+)\\tvoid \w+\(\)/g;
+
+type Step = { name: string; args: Record<string, unknown> };
 
 export function agentShortened(id: AgentId): void {
   const spec = AGENTS[id];
-  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
-  let installed = false;
-  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
-  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const WINDOW = Number(process.env.K_WINDOW) || WINDOWS[id];
+  /** what is read and written grows with it */
+  const TIMES = WINDOW / 16_384;
+  const FILES = (id === 'claude' ? 12 : 8) * TIMES;
+  /** so many calls are enough to read what is to be read (Claude Code's own words leave less room: it reads in smaller parts) */
+  const MOST = id === 'claude' ? 250 : 60;
+  /** a file read from a line on – so many lines at a time as it was told last: asked for more than it gives at once, Claude Code gives nothing and says so */
+  const from = (path: string, offset: number, told = ''): Step => {
+    const { name, args } = CALLS[id].read(path);
+    if (id !== 'claude') return { name, args: { ...args, offset } };
+    return { name, args: { ...args, offset, limit: Number([...told.matchAll(/offset=\d+,? limit=(\d+)|set limit to (\d+) or less/g)].at(-1)?.slice(1).find(Boolean) ?? 200) } };
+  };
+  /** the line the last part of a file in these words goes on with */
+  const next = (words: string): number | undefined => {
+    const at = Number([...words.matchAll(id === 'claude' ? LINE : GO_ON)].at(-1)?.[1]);
+    return at ? at + Number(id === 'claude') : undefined;
+  };
+  const told = (words: string): number | undefined => Number(TOLD.exec(words)?.[1]) || undefined;
+  /** … what stands last (OpenCode shows the last steps beside its summary, before what Kurultay says) */
+  const goesOn = (words: string): number => (id === 'claude' ? next(words) ?? told(words) : Number([...words.matchAll(FROM)].at(-1)?.[1])) || 1;
+  const skip = missing(id);
 
   describe(`${spec.title}: a conversation it shortens`, { skip, timeout: 300_000 }, () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-shortened-${id}-`)));
@@ -51,7 +71,7 @@ export function agentShortened(id: AgentId): void {
     let big: ((req: MockRequest) => MockReply) | undefined;
 
     const answer = (req: MockRequest): MockReply => {
-      if (SUMMARY.test(JSON.stringify(req.messages.at(-1)?.content))) {
+      if (SUMMARY_ASKED.test(JSON.stringify(req.messages.at(-1)?.content))) {
         summaries++;
         return { content: '## Objective\n- SUMMARY of what was done' };
       }
@@ -59,7 +79,7 @@ export function agentShortened(id: AgentId): void {
       if (big) return big(req);
       if (!left) return { content: 'All of them are read.' };
       left--;
-      return { content: `Reading part ${left}.`, toolCall: { name: 'read', args: { path: join(work, `part${left}.txt`) } } };
+      return { content: `Reading part ${left}.`, toolCall: CALLS[id].read(join(work, `part${left}.txt`)) };
     };
 
     before(async () => {
@@ -154,18 +174,24 @@ export function agentShortened(id: AgentId): void {
       for (const more of [0, 600]) {
         if (more) writeFileSync(rules, 'A rule. '.repeat(more / 8));
         const h = await host.run(id, 'long', { cwd: work, purpose: 'session', label: 'long' });
-        for (const length of [16_000, 24_000, 60_000]) {
+        let whole = 0;
+        for (const length of [16_000, 24_000, 60_000].map((x) => x * TIMES)) {
           const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
           const say = (text: string) => h.rt.prompt(sid, text, undefined, undefined, text);
           left = 0;
-          for (let i = 0; i < 6; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
+          for (let i = 0; i < 6 * TIMES; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
           summaries = 0;
-          const end = await say(`Look at this: ${'the limit holds '.repeat(length / 16)}`).catch((e: Error) => e.message);
+          const words = `Look at this: ${'the limit holds '.repeat(length / 16)}`;
+          const end = await say(words).catch((e: Error) => e.message);
           assert.equal(end, 'end_turn', `${length} characters`);
-          assert.ok(summaries > 0 && summaries <= 2, `${length} characters: ${summaries} summaries`);
-          assert.match(JSON.stringify(seen.at(-1)!.messages), /as far as there was room for it[^:]*:\\n\\nLook at this: the limit holds .*…\[\d+ characters cut\]…/);
+          assert.ok(summaries <= 2, `${length} characters: ${summaries} summaries`);
+          // (Claude Code shortens what was said before, and keeps the message: it is whole where it has room)
+          if (id === 'claude' && length < 60_000 * TIMES && JSON.stringify(seen.at(-1)!.messages).includes(words.trim())) whole++;
+          else assert.ok(summaries > 0, `${length} characters: no summary`);
+          if (!whole || length === 60_000 * TIMES) assert.match(JSON.stringify(seen.at(-1)!.messages), /as far as there was room for it[^:]*:\\n\\nLook at this: the limit holds .*…\[\d+ characters cut\]…/);
           assert.equal(await say('And a short one.'), 'end_turn');
         }
+        assert.ok(id === 'claude' ? whole > 0 : !whole);
         await host.end(id, 'long');
       }
       rmSync(rules);
@@ -173,27 +199,29 @@ export function agentShortened(id: AgentId): void {
 
     it('a file larger than the window: a model that goes on where it is told reads it to its end; one that begins anew each time ends the turn, with the reason', async () => {
       const file = join(work, 'radio.cpp');
-      const LINES = 2600;
+      const LINES = 2600 * TIMES;
       writeFileSync(file, Array.from({ length: LINES }, (_, i) => `void line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n'));
       const h = await host.run(id, 'big', { cwd: work, purpose: 'session', label: 'big' });
       const words = 'Read the whole of radio.cpp and tell me how many functions it has.';
       const offsets: number[] = [];
-      /** a model that only knows what stands in the conversation: the last part it was given, or what it is told of those that are gone */
+      let before = 0;
+      /** a model that only knows what stands in the conversation: the last part it was given, or what it is told of those that are gone – or not even that */
       const reader = (listens: boolean) => (req: MockRequest): MockReply => {
         const all = JSON.stringify(req.messages);
-        const at = [...all.matchAll(GO_ON)].at(-1)?.[1];
+        // (Claude Code keeps the last part when it shortens the conversation: only a model that does not look at it begins anew)
+        const anew = !listens && summaries > before;
+        before = summaries;
         if (all.includes(`line_${LINES}(`)) return { content: `It has ${LINES} functions.` };
-        const told = listens ? /go on with offset=(\d+)/.exec(all)?.[1] : undefined;
-        const offset = Number(at ?? told ?? 1);
+        const offset = anew ? 1 : next(all) ?? (listens ? told(all) : undefined) ?? 1;
         offsets.push(offset);
         // (the test ends, whatever the agent does)
-        if (offsets.length > 60) return { content: 'It never ended.' };
-        return { content: '', toolCall: { name: 'read', args: { path: file, offset } } };
+        if (offsets.length > MOST) return { content: 'It never ended.' };
+        return { content: '', toolCall: from(file, offset, all) };
       };
       try {
         for (const listens of [true, false]) {
           big = reader(listens);
-          offsets.length = summaries = seen.length = 0;
+          offsets.length = summaries = seen.length = before = 0;
           const said: string[] = [];
           const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
           h.rt.on('event', (s, e) => { if (s === sid && e.type === 'text') said.push(e.text); });
@@ -208,7 +236,7 @@ export function agentShortened(id: AgentId): void {
             const lines = new Set(seen.flatMap((r) => r.messages.filter((m) => m.role === 'tool').flatMap((m) => [...JSON.stringify(m.content).matchAll(/void line_(\d+)\(/g)].map((x) => x[1]))));
             assert.equal(lines.size, LINES, 'the model got every line');
           } else {
-            assert.match(end, /^OpenCode went round in circles, so Kurultay ended the turn: it read radio\.cpp again and again, .*window \(16K tokens\)/);
+            assert.match(end, new RegExp(`^${spec.title} went round in circles, so Kurultay ended the turn: it read radio\\.cpp again and again, .*window \\(${WINDOW / 1024}K tokens\\)`));
             assert.ok(summaries <= 5, `${summaries} summaries`);
           }
         }
@@ -220,15 +248,15 @@ export function agentShortened(id: AgentId): void {
 
     it('a large file that is changed place by place, then read once more to check it: each change comes with the reading of the next place, no request shows it once the conversation is shortened – and the turn goes on to the end', async () => {
       const file = join(work, 'places.cpp');
-      const [LINES, PLACES] = [1000, 5];
+      const [LINES, PLACES] = [1000 * TIMES, 5];
       writeFileSync(file, Array.from({ length: LINES }, (_, i) => `void line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n'));
       const at = (place: number) => (place * LINES) / PLACES + 1;
       const h = await host.run(id, 'places', { cwd: work, purpose: 'session', label: 'places' });
       let calls = 0;
       /** an answer with several calls, as a model gives them */
-      const call = (req: MockRequest, ...all: Array<[string, Record<string, unknown>]>): MockReply => {
+      const call = (req: MockRequest, ...all: Step[]): MockReply => {
         const prompt_tokens = Math.ceil(JSON.stringify([req.messages, req.tools]).length / 3.6);
-        const tool_calls = all.map(([name, args], index) => ({ index, id: `p${++calls}`, type: 'function', function: { name, arguments: JSON.stringify({ path: file, ...args }) } }));
+        const tool_calls = all.map(({ name, args }, index) => ({ index, id: `p${++calls}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }));
         return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }, { choices: [], usage: { prompt_tokens, completion_tokens: 60, total_tokens: prompt_tokens + 60 } }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };
       };
       let whole = false;
@@ -237,19 +265,19 @@ export function agentShortened(id: AgentId): void {
       big = (req) => {
         const all = JSON.stringify(req.messages);
         whole ||= all.includes(`line_${LINES}(`);
-        if (calls > 60) return { content: 'It never ended.' };
+        if (calls > MOST) return { content: 'It never ended.' };
         if (place === PLACES) {
           const last = req.messages.at(-1);
           const part = last?.role === 'tool' ? JSON.stringify(last.content) : '';
-          checked = part.includes(`line_${LINES}(`) ? LINES : Number([...part.matchAll(GO_ON)].at(-1)?.[1] ?? checked);
+          checked = part.includes(`line_${LINES}(`) ? LINES : next(part) ?? checked;
           if (checked === LINES) return { content: 'Done.' };
-          return call(req, ['read', { offset: checked }]);
+          return call(req, from(file, checked, all));
         }
-        if (!whole) return call(req, ['read', { offset: Number([...all.matchAll(/(?:Continue reading|go on) with offset[:=] ?(\d+)/g)].at(-1)?.[1] ?? 1) }]);
-        if (!all.includes(`${at(place)}: void line_${at(place)}();`)) return call(req, ['read', { offset: at(place) }]);
-        const change: [string, Record<string, unknown>] = ['edit', { oldString: `void line_${at(place)}();`, newString: `int line_${at(place)}();` }];
+        if (!whole) return call(req, from(file, goesOn(all), all));
+        if (!new RegExp(`(?<!\\d)${at(place)}(?:: |\\\\t)void line_${at(place)}\\(\\);`).test(all)) return call(req, from(file, at(place), all));
+        const change = CALLS[id].edit(file, `void line_${at(place)}();`, `int line_${at(place)}();`);
         place++;
-        return call(req, change, ...(place < PLACES ? [['read', { offset: at(place) }] as [string, Record<string, unknown>]] : []));
+        return call(req, change, ...(place < PLACES ? [from(file, at(place), all)] : []));
       };
       summaries = 0;
       try {
@@ -258,7 +286,7 @@ export function agentShortened(id: AgentId): void {
         assert.equal(await h.rt.prompt(sid, words, undefined, undefined, words).catch((e: Error) => e.message), 'end_turn');
         assert.equal(checked, LINES);
         assert.equal(readFileSync(file, 'utf8').match(/^int line_/gm)?.length, PLACES);
-        assert.ok(summaries >= PLACES, `shortened with nearly every place: ${summaries} summaries`);
+        assert.ok(summaries >= (id === 'claude' ? 3 : PLACES), `shortened with nearly every place: ${summaries} summaries`);
       } finally {
         big = undefined;
         await host.end(id, 'places');
@@ -267,7 +295,7 @@ export function agentShortened(id: AgentId): void {
 
     it('several files read at once, which the window has no room for together: each comes in part, and all to their end', async () => {
       const files = ['a', 'b', 'c'].map((x) => join(work, `${x}.cpp`));
-      const LINES = 400;
+      const LINES = 400 * TIMES;
       files.forEach((f, n) => writeFileSync(f, Array.from({ length: LINES }, (_, i) => `void f${n}_line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n')));
       const h = await host.run(id, 'several', { cwd: work, purpose: 'session', label: 'several' });
       const read = files.map(() => 0);
@@ -276,8 +304,8 @@ export function agentShortened(id: AgentId): void {
         const all = JSON.stringify(req.messages);
         for (const [, n, line] of all.matchAll(/f(\d)_line_(\d+)\(/g)) if (Number(line) === read[Number(n)]! + 1) read[Number(n)]!++;
         const left = files.map((path, n) => ({ path, offset: read[n]! + 1 })).filter((x) => x.offset <= LINES);
-        if (!left.length || calls > 60) return { content: 'Read.' };
-        const tool_calls = left.map((args, index) => ({ index, id: `s${++calls}`, type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }));
+        if (!left.length || calls > MOST) return { content: 'Read.' };
+        const tool_calls = left.map(({ path, offset }, index) => ({ index, id: `s${++calls}`, type: 'function', function: { name: from(path, offset).name, arguments: JSON.stringify(from(path, offset, all).args) } }));
         return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };
       };
       try {
