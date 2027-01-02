@@ -31,7 +31,7 @@ export interface OpencodeOptions {
 }
 
 /** where OpenCode keeps what did not fit into the answer of a tool: it tells the model to read on there */
-const outputs = (home: string): string[] => ['shell', 'tool-output'].map((d) => `${join(home, 'data', 'opencode', d).replace(/\\/g, '/')}/*`);
+export const outputs = (home: string): string[] => ['shell', 'tool-output'].map((d) => join(home, 'data', 'opencode', d));
 
 /**
  * Tools that are taken from it. Code Mode (`execute`) runs a script that calls the other tools: what it asks then names
@@ -92,7 +92,7 @@ function rules(o: OpencodeOptions): Rule[] {
   const [edit, shell, outside] = modes(o);
   return [
     rule('edit', edit), rule('shell', shell), rule('external_directory', outside),
-    ...outputs(o.home).map((dir) => rule('external_directory', 'allow', dir)),
+    ...outputs(o.home).map((dir) => rule('external_directory', 'allow', `${dir.replace(/\\/g, '/')}/*`)),
     rule('question', quiet(o) ? 'deny' : 'allow'),
     // an agent the project defines has rules of its own: where nobody watches only OpenCode's own two are started
     ...(quiet(o) ? [rule('subagent', 'deny'), rule('subagent', 'allow', 'general'), rule('subagent', 'allow', 'explore')] : [rule('subagent', 'allow')]),

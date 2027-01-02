@@ -899,9 +899,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // (the folder OpenCode asks about first is none the step names: a later step on the same file is the same one)
     const named = known?.paths.map(asRead);
     const places = step.paths.filter((p) => !named || named.includes(p) || !named.some((q) => resolve(dirname(q)) === resolve(p)));
-    const [once, always] = [[step.id, step.input], [step.kind, commandIn(step.input) ?? (places.length ? places : mcpToolName(req) ?? step.tool ?? step.title)]].map((x) => `${req.sessionId}:${JSON.stringify(x)}`);
+    // (a command with the folder it runs in, where that is not the project's: the same one is another one there)
+    const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+    const cmd = step.kind === 'execute' ? commandIn(step.input) : undefined;
+    const dir = cmd ? resolve(this.foldersOf(step, known, cwd, toolName(req)).dirs[0]!) : cwd;
+    const at = (realPlace(dir) ?? dir) === (realPlace(cwd) ?? resolve(cwd)) ? cwd : dir;
+    const [once, always] = [[step.id, step.input], [step.kind, cmd ? [cmd, at] : places.length ? places : mcpToolName(req) ?? step.tool ?? step.title]].map((x) => `${req.sessionId}:${JSON.stringify(x)}`);
     if (this.allowed.has(once!) || this.always.has(always!)) return pick('allow_once');
-    const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });
+    // what the person allows is the command, and where: OpenCode names no folder, Qwen Code's monitor only what the model says of it
+    const title = !cmd || step.title.includes(cmd) ? step.title : `${cmd} (${step.title})`;
+    const shown = { ...step, title: at === cwd || title.includes(at) ? title : `${title} [in ${at}]` };
+    const answer = await ask({ sessionId: req.sessionId, step: shown, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });
     if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
     if (answer !== 'reject') this.allowed.add(once!);
     // (OpenCode would keep it for the project, for every later run: Kurultay remembers it for this session)

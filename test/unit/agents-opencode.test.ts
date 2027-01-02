@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
@@ -242,6 +242,19 @@ describe('an OpenCode that works', () => {
     const other = await rt.newSession(tmpdir());
     await rt.prompt(other.sessionId, `script ${JSON.stringify([{ ask: [shell('6', 'npm publish')] }])}`);
     assert.equal(asked.length, 1, 'another session asks');
+  });
+
+  it('a question about a command says what runs, and where that is not the project\'s folder; "always" is for the command there', async (t) => {
+    const { asked, run, said } = await start(t, { answers: ['always', 'always', 'reject', 'allow', 'allow'] });
+    const [sub, other] = [join(cwd, 'packages', 'a'), join(cwd, 'packages', 'b')];
+    const at = (id: string, workdir?: string) => ({ ask: [{ ...shell(id, 'npm run clean'), rawInput: { command: 'npm run clean', ...(workdir ? { workdir } : {}) } }] });
+    const link = `${cwd}-link`;
+    symlinkSync(cwd, link, 'junction');
+    await run([at('1'), at('2', sub), at('3', 'packages/a/'), at('4', other), at('5'), at('6', `${cwd}/`), at('7', link)]);
+    assert.deepEqual([asked.splice(0).map((a) => a.step.title), said()], [['npm run clean', `npm run clean [in ${sub}]`, `npm run clean [in ${other}]`], 'chose:always chose:always chose:once chose:reject chose:once chose:once chose:once']);
+    // a tool that is called after what the model says of it: the command is what the person allows
+    await run([{ ask: [step({ toolCallId: '8', name: 'monitor', title: 'Watch the build', kind: 'execute', status: 'pending', rawInput: { command: 'tail -f build.log', description: 'Watch the build' } })] }, { ask: [step({ toolCallId: '9', name: 'monitor', title: 'monitor: tail -f x.log', kind: 'execute', status: 'pending', rawInput: { command: 'tail -f x.log' } })] }]);
+    assert.deepEqual(asked.map((a) => a.step.title), ['tail -f build.log (Watch the build)', 'monitor: tail -f x.log']);
   });
 
   it('"always" for a file outside the project holds for the next change of that file, for its folder and for itself; another file there is asked about', async (t) => {

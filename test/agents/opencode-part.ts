@@ -3,7 +3,7 @@
  * words it finds a tool's description by are OpenCode's, and a new version may say them another way – without an error.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -225,6 +225,81 @@ export function openCodePart(): void {
         assert.ok(existsSync(join(lib, 'new.txt')), 'allowed, it is written');
       } finally {
         [work, scope] = [was, 'part'];
+      }
+    });
+
+    /** a folder that is a repository, as OpenCode sees one */
+    const repository = (dir: string): void => {
+      for (const d of ['refs', 'objects']) mkdirSync(join(dir, '.git', d), { recursive: true });
+      writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    };
+
+    it('… and one that is opened through a link: its own files are not asked about, by either of its names; what is beside it is', async () => {
+      const [was, real] = [work, join(base, 'many', 'packages', 'app')];
+      repository(join(base, 'many'));
+      for (const d of [join(real, 'src'), join(base, 'many', 'packages', 'lib')]) mkdirSync(d, { recursive: true });
+      symlinkSync(real, join(base, 'linked'), 'junction');
+      writeFileSync(join(real, 'src', 'a.txt'), 'of the project\n');
+      writeFileSync(join(base, 'many', 'packages', 'lib', 'b.txt'), 'of the library\n');
+      [work, scope] = [join(base, 'linked'), 'linked'];
+      try {
+        for (const at of ['.', work, real]) {
+          for (const [name, args] of [['read', { path: join(at, 'src', 'a.txt') }], ['grep', { path: at, pattern: 'project' }], ['grep', { path: join(at, 'src'), pattern: 'project' }], ['glob', { path: at, pattern: '**/*.txt' }]] as const) {
+            const { asked, out } = await asking(calls(name, args));
+            assert.deepEqual(asked, [], `${name} ${args.path}`);
+            assert.match(out ?? '', /of the project|a\.txt/, `${name} ${args.path}`);
+            model = calls(name, args);
+            await turn('Go', 'read-only');
+            assert.match(given(seen.at(-1)!).join('\n'), /of the project|a\.txt/, `${name} ${args.path} in a review`);
+            // (here Kurultay puts every question of the agent to the person: OpenCode itself must ask none)
+            const questions: string[] = [];
+            await turn('Go', 'ask-all', async ({ step }) => { questions.push(step.title); return 'reject'; });
+            assert.deepEqual(questions, [], `${name} ${args.path} where every edit is asked about`);
+          }
+          const file = join(at, 'src', 'new.txt');
+          assert.deepEqual((await asking(calls('write', { path: file, content: 'x\n' }))).asked, [], `write ${file}`);
+          assert.deepEqual((await asking(calls('edit', { path: file, oldString: 'x', newString: 'y' }))).asked, [], `edit ${file}`);
+          assert.equal(readFileSync(join(real, 'src', 'new.txt'), 'utf8'), 'y\n', at);
+          rmSync(join(real, 'src', 'new.txt'));
+        }
+        for (const [name, args] of [['read', { path: join(real, '..', 'lib', 'b.txt') }], ['write', { path: join(real, '..', 'lib', 'b.txt'), content: 'x' }], ['grep', { path: join(real, '..'), pattern: 'library' }]] as const) {
+          const { asked, out } = await asking(calls(name, args));
+          assert.equal(asked.length, 1, `${name} beside it: got ${out}`);
+          assert.doesNotMatch(out ?? '', /of the library/, name);
+        }
+        assert.equal(readFileSync(join(base, 'many', 'packages', 'lib', 'b.txt'), 'utf8'), 'of the library\n');
+      } finally {
+        [work, scope] = [was, 'part'];
+      }
+    });
+
+    it('where the person\'s folder is a repository itself (settings kept in git): what did not fit into an answer is read on without a question', async () => {
+      const was = work;
+      [work, scope] = [join(base, 'plain'), 'kept'];
+      mkdirSync(work);
+      repository(base);
+      try {
+        const kept = (): string | undefined => /[^\s"'`<>()]*tool-output[\\/]tool_\w+|[^\s"'`<>()]*[\\/]sh_\w+\.out/.exec(given(seen.at(-1)!).join('\n'))?.[0];
+        const long = `node -e "for (let i = 0; i < 9000; i++) console.log('row ' + i + ' of the long answer')"`;
+        const asked: string[] = [];
+        model = (r) => {
+          const got = given(r);
+          if (!got.length) return { toolCall: { name: 'shell', args: { command: long } } };
+          const file = kept();
+          return got.length === 1 && file ? { toolCall: { name: 'read', args: { path: file, offset: 4000, limit: 5 } } } : { content: 'DONE' };
+        };
+        await turn('Go', 'ask-commands', async ({ step }) => { asked.push(step.title); return step.kind === 'execute' ? 'allow' : 'reject'; });
+        const got = given(seen.at(-1)!);
+        assert.equal(got.length, 2, `it is told where the rest is: ${got.join('\n').slice(-600)}`);
+        assert.match(got[1]!, /row (?:3999|4000) of the long answer/);
+        assert.deepEqual(asked, [long], 'asked about the command alone');
+        // … but what else is there, beside the project, is asked about
+        writeFileSync(join(base, 'note.txt'), 'of the person\n');
+        const { asked: other, out } = await asking(calls('read', { path: '../note.txt' }));
+        assert.equal(other.length, 1, `got ${out}`);
+      } finally {
+        [work, scope] = [was, 'part'];
+        rmSync(join(base, '.git'), { recursive: true, force: true });
       }
     });
 

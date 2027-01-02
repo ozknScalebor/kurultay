@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { partOf } from './long-read.js';
 import { atHome, OPENCODE_CAPABILITIES } from './opencode-acp.js';
-import { opencodePlugin, opencodeSettings, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
+import { opencodePlugin, opencodeSettings, outputs, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
 import { opencodeFolders, opencodeForget, opencodeMissed, opencodeReady, opencodeTerminals } from './opencode-store.js';
 import { asQwenReads } from './places.js';
 import { qwenOutputs, qwenPrograms, removeFiles } from './records.js';
@@ -257,6 +257,8 @@ export const opencode: AgentSpec = {
   capabilities: OPENCODE_CAPABILITIES,
   part: true,
   sets: SETS_OPENCODE,
+  // (asked about all the same where the folder of a person is a repository: agents/opencode/server.js)
+  reads: ({ home }) => outputs(home),
   folder: ['workdir', 'cwd'],
   locked: [
     ...lockedIn(WHY.gateway, ['providers', 'provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model', 'default_agent']),

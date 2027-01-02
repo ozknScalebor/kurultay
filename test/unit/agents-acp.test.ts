@@ -754,6 +754,20 @@ describe('agent runtime', () => {
     }), { all: 'jira review session', sub: 'jira review session', row: 'jira review session', capitals: 'jira review session', up: '', bracket: '', other: '' });
   });
 
+  it('a search by name in a project that is opened through a link: by both of its names, with the folder it searches and without', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'k-acp-two-names-')));
+    const [real, app] = [join(root, 'real [1]'), join(root, 'app')];
+    mkdirSync(join(real, 'src'), { recursive: true });
+    mkdirSync(join(root, 'beside'));
+    symlinkSync(real, app, 'junction');
+    for (const at of [real, app].map((d) => d.replaceAll('\\', '/'))) {
+      assert.deepEqual(await judged(app, {
+        all: glob(`${at}/**/*.ts`), sub: glob(`${at}/src/*.ts`), named: glob(`${at}/src/*.ts`, at), deep: glob(`${at}/src/*.ts`, `${at}/src`),
+        up: glob(`${at}/../**`), beside: glob(`${root.replaceAll('\\', '/')}/beside/*`), above: glob(`${root.replaceAll('\\', '/')}/**`),
+      }), { all: 'jira review session', sub: 'jira review session', named: 'jira review session', deep: 'jira review session', up: '', beside: '', above: '' }, at);
+    }
+  });
+
   it('a search by name with the full path of a project whose name has brackets in it: that is a name, what stands behind it is a pattern', async () => {
     for (const name of ['Proje [2024]', 'C++(eski)']) {
       const root = mkdtempSync(join(tmpdir(), 'k-acp-bracket-'));
@@ -761,11 +775,12 @@ describe('agent runtime', () => {
       mkdirSync(join(app, 'src'), { recursive: true });
       mkdirSync(join(root, 'other', 'data'), { recursive: true });
       symlinkSync(join(root, 'other', 'data'), join(app, 'away'), 'junction');
+      symlinkSync(join(app, 'src'), join(app, 'short'), 'junction');
       const at = app.replaceAll('\\', '/');
       assert.deepEqual(await judged(app, {
-        all: glob(`${at}/**/*.ts`), native: glob(join(app, 'src', '*.ts')), sub: glob(`${at}/src/*.ts`, join(app, 'src')), none: glob(`${at}/src/[ab]/*.ts`),
+        all: glob(`${at}/**/*.ts`), native: glob(join(app, 'src', '*.ts')), sub: glob(`${at}/src/*.ts`, join(app, 'src')), none: glob(`${at}/src/[ab]/*.ts`), short: glob(`${at}/short/*.ts`, join(app, 'short')),
         up: glob(`${at}/../**`), written: glob(`${at}/[.][.]/**`), group: glob(`${at}/{src,../..}/*`), beside: glob(`${at}/{src,../../beside}/*`), link: glob(`${at}/away/../*`), above: glob(`${root.replaceAll('\\', '/')}/**`), other: glob(`${at}/*.ts`, root), like: glob(`${at}2/*.ts`),
-      }), { all: 'jira review session', native: 'jira review session', sub: 'jira review session', none: 'jira review session', up: '', written: '', group: '', beside: '', link: '', above: '', other: '', like: '' }, name);
+      }), { all: 'jira review session', native: 'jira review session', sub: 'jira review session', none: 'jira review session', short: 'jira review session', up: '', written: '', group: '', beside: '', link: '', above: '', other: '', like: '' }, name);
     }
   });
 

@@ -20,7 +20,7 @@
  * It says that it is there in the file KURULTAY_MARK names, with the id of its process: a plugin with a fault in it is
  * left out without a word, and Kurultay waits for the process to end before it calls the agent closed.
  */
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { parse, relative, resolve } from 'node:path';
 import { Effect, Exit, Semaphore, Stream } from 'effect';
@@ -140,13 +140,16 @@ export default {
     const sets = ctx.options.sets && new RegExp(ctx.options.sets, 'i');
     /** is it in the repository, but not in the project? (What is outside of both OpenCode asks about; a search names only what it looks for.) */
     const beside = ({ action, resources, metadata }) => {
-      if (action === 'read' || action === 'edit') return resources.some(up);
-      if (action !== 'grep' && action !== 'glob') return false;
       const { directory, project } = ctx.location;
+      const away = (at) => [directory, real(directory)].every((d) => up(relative(d, at)));
+      if (action === 'read' || action === 'edit') return resources.some((r) => up(r) && away(resolve(directory, r)));
+      if (action !== 'grep' && action !== 'glob') return false;
       const at = resolve(directory, String(metadata?.path ?? '.').replace(/^~(?=[\\/]|$)/, () => homedir()));
-      return parse(project.directory).root !== project.directory && up(relative(directory, at)) && !up(relative(project.directory, at));
+      return parse(project.directory).root !== project.directory && away(at) && !up(relative(project.directory, at));
     };
     const up = (p) => /^\.\.([\\/]|$)/.test(p);
+    /** (a project opened through a link has two names) */
+    const real = (p) => { try { return realpathSync(p); } catch { return p; } };
     yield* ctx.permission.hook('evaluate', (event) => Effect.sync(() => {
       if (event.effect === 'allow' && ctx.options.outside === 'ask' && beside(event)) event.effect = 'ask';
       if (event.effect === 'allow' && event.action === 'edit' && sets && event.resources.some((r) => sets.test(r))) event.effect = 'ask';

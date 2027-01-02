@@ -201,8 +201,8 @@ describe('bundled agents', () => {
     const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'glob'], deny: [...programs, 'AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event', 'enter_plan_mode'] };
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
     const [fixed, watched] = [jira, l.env].map((e) => json(e.QWEN_CODE_SYSTEM_SETTINGS_PATH));
-    assert.deepEqual([fixed.tools, fixed.permissions], [{ approvalMode: 'default' }, rules], 'the project\'s own settings do not change that');
-    assert.deepEqual([watched.tools, watched.permissions], [undefined, undefined], 'watched: the project\'s settings count');
+    assert.deepEqual([fixed.tools, fixed.permissions], [{ approvalMode: 'default', shell: { enableInteractiveShell: process.platform !== 'win32' } }, rules], 'the project\'s own settings do not change that');
+    assert.deepEqual([watched.tools, watched.permissions], [process.platform === 'win32' ? { shell: noTerminal } : {}, undefined], 'watched: the project\'s settings count');
     assert.notEqual(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH, l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, 'both may work in one folder: neither changes the other\'s');
     // … but in neither the model's server, the network fence, the hook of Kurultay and where a sub-agent runs
     for (const [e, is] of [[jira, fixed], [l.env, watched]] as const) {
@@ -303,7 +303,7 @@ describe('bundled agents', () => {
     }
     const moved = dirs({ 'advanced.runtimeOutputDir': 'out' });
     for (const d of [join('out', 'tmp'), join('out', 'projects', '-x', 'subagents')]) assert.ok(moved.includes(join(project, d)), d);
-    assert.equal(AGENTS.opencode.reads, undefined);
+    assert.deepEqual(AGENTS.opencode.reads!({ home, installDir, project }), ['shell', 'tool-output'].map((d) => join(home, 'data', 'opencode', d)));
   });
 
   it('merge: nested objects merge, the second wins, arrays are replaced', () => {

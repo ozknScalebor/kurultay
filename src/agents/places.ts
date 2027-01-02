@@ -135,8 +135,9 @@ export function asQwenReads(p: string): string {
 export function searchPlaces(input: { pattern?: unknown; path?: unknown } | undefined, root: string): string[] | undefined {
   const { pattern, path } = input ?? {};
   const base = typeof path === 'string' && path ? inFull(path, root) : root;
-  // (it takes the folder it searches off a full pattern as the folder is called: "Proje [2024]" is a name there, and no pattern)
-  const below = typeof pattern === 'string' && isAbsolute(pattern) && !/\{|(^|[\\/])\.\.([\\/]|$)/.test(pattern) ? relative(resolve(base), pattern) : '';
+  // (it takes the folder it searches off a full pattern as the folder is called: "Proje [2024]" is a name there, and no pattern;
+  // one it is not given is the project by its real name)
+  const below = typeof pattern === 'string' && isAbsolute(pattern) && !/\{|(^|[\\/])\.\.([\\/]|$)/.test(pattern) ? relative(base === root ? realPlace(root) ?? resolve(root) : resolve(base), pattern) : '';
   if (below && !/^\.\.([\\/]|$)/.test(below) && !isAbsolute(below)) return searchPlaces({ pattern: below.replaceAll(sep, '/'), path }, root);
   const each = typeof pattern === 'string' ? alternatives(pattern) : undefined;
   if (!each) return undefined;
