@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:55:48.862215442",
-  "runs": [{"kind":"cells","os":["ubuntu"],"what":["agents:gitlab","states:gitlab","files:gitlab+files:azure+shell:gitlab","settings:gitlab+skills:gitlab+skills:azure","fix:gitlab+fix:azure","git:gitlab+git:azure+git:plain","local:gitlab"]},{"kind":"cells","os":["ubuntu"],"parts":2,"what":["jira2:gitlab","jira2:azure+jira2:plain","review:gitlab+review:azure","session:gitlab"]}]
+  "at": "2027-01-02T12:57:57.697618229",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"session:gitlab","only":"own plan,a tool of the person,two sub-agents,a sub-agent's command,a command of the project,becomes too long,a session deleted,the finer cases,keeps its place,settings file in the project,ends badly,does not answer"}]
 }

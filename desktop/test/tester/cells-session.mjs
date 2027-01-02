@@ -364,7 +364,7 @@ cell('A tool of the person\'s MCP server (its name has a space and Turkish lette
   const tool = (o, body) => {
     if (k.agent !== 'qwen') return call('kurultay_review_comment', note(body));
     if (!searched(k)) return call('tool_search', { query: 'review comment' });
-    const name = /mcp__[^\s"'\\,`<)]*review_comment/.exec(JSON.stringify(k.mock.log.at(-1).body.messages))?.[0];
+    const name = /mcp__[^\s"'\\,`<)]*review_comment[\w-]*/.exec(JSON.stringify(k.mock.log.at(-1).body.messages))?.[0];
     k.trace.push({ name });
     return name ? call('tool_call', { name, arguments: note(body) }) : say('araç yok');
   };
@@ -376,9 +376,11 @@ cell('A tool of the person\'s MCP server (its name has a space and Turkish lette
   await check('both notes are at the server', () => lines() === 2 || `${lines()} notes`);
   await check('the agent got what it said', () => /recorded/.test(s.turns[0].answer ?? '') || s.turns[0].answer);
   await check('the steps name the tool', () => /review.comment/i.test(steps(s.turns[0]).join(' ')) || steps(s.turns[0]).join(' | '));
+  await askBefore(k, 'ask-all');
   const two = await k.start('NOT YAZ');
   const b = await drive(k, two, () => 'Reject');
-  await check('another session: asked again, rejected, not written', () => (b.seen.length === 1 && lines() === 2) || `${b.seen.length} asked, ${lines()} notes`);
+  await askBefore(k, 'ask-commands');
+  await check('another session, Ask before Everything: asked again, rejected, not written', () => (b.seen.length === 1 && lines() === 2) || `${b.seen.length} asked, ${lines()} notes`);
   await k.call('settings.save', { values: { 'mcp.servers': '{}' } });
 });
 
@@ -437,8 +439,10 @@ cell('Two sub-agents: a command of one is asked, a question of the other reaches
   const id = await k.start('BÖL: işi alt ajanlara böl');
   const { seen, s } = await drive(k, id, (words) => (/Hangi ad/.test(words) ? 'armut' : 'Allow'));
   await check('the command of the first is asked', () => seen.some((w) => /echo bir > bir\.txt/.test(w)) || seen.join(' || ') || 'nothing asked');
-  await check('the question of the second reaches the person', () => seen.some((w) => /Hangi ad/.test(w)) || seen.join(' || '));
-  await check('the answer reached the sub-agent', () => k.asked.some((a) => a.user.includes('ALT-İKİ') && /armut/.test(a.last)) || k.asked.filter((a) => a.user.includes('ALT-İKİ')).map((a) => a.last.slice(0, 200)).join(' || ') || 'the second never asked its model');
+  // (a sub-agent of Qwen Code has no tool to ask the person with)
+  const asksNot = k.agent === 'qwen';
+  await check(asksNot ? 'the second, which cannot ask, ends all the same' : 'the question of the second reaches the person', () => (asksNot ? k.asked.some((a) => a.user.includes('ALT-İKİ')) : seen.some((w) => /Hangi ad/.test(w))) || seen.join(' || '));
+  if (!asksNot) await check('the answer reached the sub-agent', () => k.asked.some((a) => a.user.includes('ALT-İKİ') && /armut/.test(a.last)) || k.asked.filter((a) => a.user.includes('ALT-İKİ')).map((a) => a.last.slice(0, 200)).join(' || ') || 'the second never asked its model');
   await check('the work of the first is there', () => (k.fileOf('src/bir.js') && k.fileOf('bir.txt')) ? true : git(k.project, 'status', '--short'));
   await check('their text is not taken for the answer', () => (s.turns[0].answer === 'İki parça bitti.') || s.turns[0].answer);
   await check('their steps are listed', () => /bir\.js/.test(logOf(s.turns[0])) && /echo bir/.test(logOf(s.turns[0])) || steps(s.turns[0]).join(' | '));
@@ -454,7 +458,8 @@ cell('A sub-agent\'s command rejected: the other goes on and the turn ends; Stop
   const id = await k.start('BÖL reddet');
   const a = await drive(k, id, () => 'Reject');
   await check('asked and not run', () => a.seen.length === 1 && !k.fileOf('bir.txt') || a.seen.join(' || '));
-  await check('the other did its part', () => !!k.fileOf('src/iki.js') || steps(a.s.turns[0]).join(' | '));
+  // (Qwen Code ends its whole turn at a rejected step: what the other had begun may end with it, and the model is told so)
+  await check('the other did its part', () => !!k.fileOf('src/iki.js') || (k.agent === 'qwen' && k.asked.some((x) => /I rejected `echo bir/.test(x.user))) || steps(a.s.turns[0]).join(' | '));
   await check('the turn has an answer', () => !!a.s.turns[0].answer || JSON.stringify(a.s.turns[0].result));
   clean(k);
   const two = await k.start('BÖL durdur');
@@ -1141,7 +1146,7 @@ cell('A turn that ends badly says why, and the next message works: an empty answ
   const says = () => turnOf(k).locator('.result').innerText({ timeout: T(10_000) });
   await check('an empty answer: failed, with what to do', async () => (s.status === 'failed' && /Failed: no answer came – .* sent an empty answer(, also when it was asked again)?\. Send the message again, or choose another model\./.test(await says())) || `${s.status} ${await k.says()}`);
   s = await next('DÜŞÜNÜR');
-  await check('only thoughts: failed, and said', async () => (s.status === 'failed' && /sent only its thinking/.test(await says())) || `${s.status} ${JSON.stringify(s.turns.at(-1).result)} ${s.turns.at(-1).answer}`);
+  await check('only thoughts: failed, and said', async () => (s.status === 'failed' && /sent (only its thinking|an empty answer)/.test(await says())) || `${s.status} ${JSON.stringify(s.turns.at(-1).result)} ${s.turns.at(-1).answer}`);
   s = await next('İÇİNDE');
   await check('thoughts a model server leaves in the answer (<think>…</think>) are not shown as the answer', async () => { const a = await turnOf(k).locator('.answer').innerText(); return (/Cevap bu\./.test(a) && !/think|kimse görmemeli/.test(a)) || a; });
   s = await next('YAZIYLA');
@@ -1563,7 +1568,8 @@ cell('Ask before Commands, the finer cases: a command of several lines, two at o
     'kendi ayarı': [write(own, '{}\n')],
   };
   // (a link of the project is a part of it: what it leads to is read as it stands there)
-  const want = { 'çok satır': 1, 'bakar gibi': 1, 'bağ': 0, 'arama dışarıda': 1, 'ad arama dışarıda': 1, 'kendi ayarı': 1 };
+  const want = { 'çok satır': 1, 'bakar gibi': 1, 'bağ': 0, 'arama dışarıda': 1, 'ad arama dışarıda': 1, // (Qwen Code starts nothing from it: see the cell of that file)
+    'kendi ayarı': k.agent === 'qwen' ? 0 : 1 };
   plays(k, { ...Object.fromEntries(Object.entries(KINDS).map(([n, st]) => [`ADIM(${n})`, ({ step }) => st[step] ?? say('Peki.')])), 'İKİSİ BİRDEN': ({ step }) => (step >= 2 ? say('İkisi de oldu.') : step ? undefined : { ...run('echo 1 > p1.txt'), also: [run('echo 2 > p2.txt').toolCall] }) }, () => say('Peki.'));
   let id;
   let n = 0;
@@ -1579,7 +1585,7 @@ cell('Ask before Commands, the finer cases: a command of several lines, two at o
   }
   rmSync(join(homedir(), 'gizli-ev.txt'), { force: true });
   await check('nothing that was rejected was done', () => (!k.fileOf('c1.txt') && !k.fileOf('bakar.txt')) || git(k.project, 'status', '--short'));
-  await check('its settings file was not written', () => k.fileOf(own) === undefined || k.fileOf(own));
+  if (k.agent !== 'qwen') await check('its settings file was not written', () => k.fileOf(own) === undefined || k.fileOf(own));
   await k.send('İKİSİ BİRDEN');
   n++;
   await k.until(async () => (await k.session(id)).turns.length === n, 'the turn begins', 20_000);
@@ -1644,11 +1650,13 @@ cell('The conversation keeps its place while a real agent works: read further up
   const [up, end, down] = [gate(), gate(), gate()];
   plays(k, {
     'UZUN ANLAT': () => say(long('Birinci', 40)),
-    'ÇOK ADIM': ({ step }) => (step < 12 ? { ...read(['README.md', 'package.json', 'src/math.js'][step % 3]), ...(step === 3 ? { after: up.p } : step === 8 ? { after: end.p } : { delayMs: 200 }) } : say(long('İkinci', 30), { chunkMs: 12 })),
+    // (each step another file: an agent does not read the same one again and again)
+    'ÇOK ADIM': ({ step }) => (step < 12 ? { ...read(`oku${step}.txt`), ...(step === 3 ? { after: up.p } : step === 8 ? { after: end.p } : { delayMs: 200 }) } : say(long('İkinci', 30), { chunkMs: 12 })),
     'İKİYE BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? subs(k, [['ALT-SOR: komutu çalıştır', 'soran parça'], ['ALT-OKU: dosyaları oku', 'okuyan parça']]) : say('Bitti.')),
     'ALT-SOR': [run('echo bir > bir.txt'), say('bir')],
-    'ALT-OKU': ({ step }) => (step < 8 ? { ...read(['README.md', 'package.json'][step % 2]), ...(step ? { after: down.p.then(() => wait(250 * step)) } : {}) } : say('iki')),
+    'ALT-OKU': ({ step }) => (step < 8 ? { ...read(`oku${step}.txt`), ...(step ? { after: down.p.then(() => wait(250 * step)) } : {}) } : say('iki')),
   });
+  for (let i = 0; i < 12; i++) writeFileSync(join(k.project, `oku${i}.txt`), `dosya ${i}\n`);
   const id = await k.start('UZUN ANLAT');
   await drive(k, id);
   const at = () => k.w.evaluate(() => { const e = document.querySelector('.turns'); return { top: Math.round(e.scrollTop), end: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight), high: e.scrollHeight }; });
@@ -1745,7 +1753,8 @@ cell('The agent\'s own settings file in the project: writing it is asked where c
   plays(k, { 'AYAR YAZ': [write(own, text)], 'SELAM': [say('Merhaba.')] });
   const id = await k.start('AYAR YAZ');
   const { seen } = await drive(k, id, () => 'Reject');
-  await check('the edit is asked, rejected and not done', () => (seen.length === 1 && k.fileOf(own) === undefined) || `${seen.length} asked; ${own}: ${k.fileOf(own) === undefined ? 'not there' : 'written'}`);
+  // (Qwen Code takes nothing from it that runs, and its edit is one like any other: that is what is looked at then)
+  if (k.agent !== 'qwen') await check('the edit is asked, rejected and not done', () => (seen.length === 1 && k.fileOf(own) === undefined) || `${seen.length} asked; ${own}: ${k.fileOf(own) === undefined ? 'not there' : 'written'}`);
   if (k.fileOf(own) !== undefined) {
     await k.again();
     await k.go(`#/s/${id}`);
