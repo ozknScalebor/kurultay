@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:28:34.105037493",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"fix:azure","only":""}]
+  "at": "2027-01-02T12:28:39.388492956",
+  "runs": [{"kind":"cells","agents":["qwen"],"os":["ubuntu"],"part":"1/1","what":"fix:gitlab","only":""}]
 }
