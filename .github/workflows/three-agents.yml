@@ -1,0 +1,68 @@
+# The whole app with each of the three agents (desktop/test/tester): the repository's own tests, which run on a scripted
+# stand-in, on the real OpenCode, Qwen Code and Claude Code with scripted models – and the matrix of its own cells.
+# By a change of desktop/test/tester/ci.json on the tester's branch; no secrets.
+name: Three agents
+on:
+  push:
+    branches: [claude/project-thread-6jbi9u]
+    paths: [desktop/test/tester/ci.json]
+permissions:
+  contents: read
+concurrency:
+  group: three-agents-${{ github.sha }}
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.a.outputs.jobs }}
+      max: ${{ steps.a.outputs.max }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: a
+        run: node desktop/test/tester/ci-jobs.mjs >> "$GITHUB_OUTPUT"
+  job:
+    name: ${{ matrix.kind }} ${{ matrix.agent }} ${{ matrix.os }} ${{ matrix.part }} ${{ matrix.what }}
+    needs: [list]
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.list.outputs.max) }}
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.jobs) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: git config --global user.name Test && git config --global user.email test@corp.local
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/fetch-agents.mjs
+      - run: node scripts/claude-code.mjs "$RUNNER_TEMP/claude-code"
+      - if: matrix.kind != 'core'
+        run: npm ci
+        working-directory: desktop
+      - name: Package (folder)
+        if: matrix.kind != 'core'
+        working-directory: desktop
+        run: node scripts/build.mjs --dir
+      - name: Run
+        env:
+          KIND: ${{ matrix.kind }}
+          AGENT: ${{ matrix.agent }}
+          PART: ${{ matrix.part }}
+          WHAT: ${{ matrix.what }}
+        run: |
+          if [ "$KIND" != core ]; then
+            if [ "$RUNNER_OS" = Linux ]; then export KURULTAY_APP_EXE="$PWD/desktop/release/linux-unpacked/kurultay"; else export KURULTAY_APP_EXE="$PWD/desktop/release/win-unpacked/Kurultay.exe"; fi
+          fi
+          X=; if [ "$RUNNER_OS" = Linux ] && [ "$KIND" != core ]; then X='xvfb-run -a'; fi
+          $X node desktop/test/tester/ci.mjs "$KIND" "$AGENT" "$PART" "$WHAT"

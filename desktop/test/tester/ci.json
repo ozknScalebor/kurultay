@@ -1,0 +1,6 @@
+{
+  "max": 9,
+  "runs": [
+    { "kind": "core", "parts": 3 }
+  ]
+}
