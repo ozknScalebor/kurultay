@@ -1174,7 +1174,7 @@ cell('A conversation that becomes too long is shortened: said as a step, its sum
   let at = 0;
   let sums = 0;
   k.script = (o) => {
-    if (/structured summary|required summary template|detailed summary of|summar/i.test(o.user.slice(-3000)) && !/PARÇALARI OKU/.test(o.user.slice(-400))) { sums++; return say('## Objective\n- ÖZET-METNİ of what was done'); }
+    if (/Return only the structured summary in the requested format\.|did not fill in the required summary template\.|Your task is to create a detailed summary of/.test(o.user)) { sums++; return say('## Objective\n- ÖZET-METNİ of what was done'); }
     if (/UNUTMA/.test(o.user) && !/PARÇALARI OKU/.test(o.user.slice(-200))) return say(`sipariş: ${/PARÇALARI OKU|ÖZET-METNİ|The work so far/.test(o.all) ? 'biliyorum' : 'bilmiyorum'}`);
     return at < todo ? read(`parca${at++}.txt`, { content: `Parça ${at} okunuyor.` }) : say('Hepsi okundu.');
   };
