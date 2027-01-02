@@ -2218,8 +2218,9 @@ export class DesktopService extends EventEmitter {
       return { queued: true, next: false };
     }
     const live = key ? this.manualRuns.get(key) : undefined;
-    // (one that was stopped is not with the person any more: it is taken up again once it has ended)
-    const ending = live?.ctl.signal.aborted ? live : undefined;
+    // (one that was stopped, or is being handed on or closed, is not with the person any more: it is taken up again once it
+    // has ended)
+    const ending = live && (live.ctl.signal.aborted || live.result || (live.ready && !live.manual)) ? live : undefined;
     if (!key || this.running.has(id) || !text.trim() || readChoice(key)?.mode !== 'manual' || (live && !ending) || this.jira?.key === key) return this.send(id, text, mode, model, agent, weigh);
     if (!ending) this.reopen(key);
     const waiting = { parts: [text.trim()], weigh: [weigh] };

@@ -93,6 +93,43 @@ export function flowEndSuite(part: number): void {
         assert.deepEqual(await said(), []);
       });
 
+      it(`${place}: a message written while the merge request is being opened, or the work closed, goes on with the work: it is with the person after it, and Finish is there`, async () => {
+        const w = await begin(place);
+        await w.commit('src/one.js', 'feat: one', { name: branch(w, 'x') });
+        const turns = async () => (await svc.call('sessions.get', { id: w.session }) as { running: boolean; pending?: string[]; turns: Array<{ text: string; result?: unknown }> });
+        // (the server takes its time with what the worker asks it at the end)
+        const meanwhile = async (what: () => Promise<unknown>, slow: RegExp, text: string) => {
+          let go = (): void => undefined;
+          const held = new Promise<void>((r) => { go = r; });
+          let asked = false;
+          fake.hook.route = async (method, at) => {
+            if (method !== 'POST' || !slow.test(at)) return undefined;
+            asked = true;
+            await held;
+            return undefined;
+          };
+          try {
+            const done = what();
+            await until(() => asked, 30_000, 'the server asked');
+            await svc.call('sessions.send', { id: w.session, text });
+            assert.deepEqual((await turns()).pending, [text], 'it waits for the end of it');
+            go();
+            await done;
+          } finally {
+            go();
+            delete fake.hook.route;
+          }
+          await until(async () => { const s = await turns(); return !s.running && s.turns.at(-1)?.text.includes(text) && s.turns.at(-1)?.result; }, 30_000, 'the turn of the message');
+          assert.ok((await w.status()).flow.finish, 'with the person again');
+        };
+        await meanwhile(() => w.call('git.request'), /merge_requests$/, 'One more thing.');
+        await w.commit('two.js', 'feat: two');
+        assert.equal((await w.call('git.push')).ok, true);
+        await meanwhile(() => finish(w), /\/comment$/, 'And another.');
+        await finish(w);
+        assert.equal((await w.status()).flow.finish, undefined);
+      });
+
       it(`${place}: nothing committed: Finish says so – also when others' commits were pulled meanwhile`, async () => {
         const w = await begin(place);
         othersCommit(w.home);
