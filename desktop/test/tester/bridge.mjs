@@ -334,6 +334,13 @@ export function bridged(model) {
       }
       const fns = fnsOf(r.tools);
       const all = r.messages.map((m) => textOf(m.content)).join('\n');
+      // (Qwen Code took the tools from an agent that did the same steps again and again, and says so: the script answers to
+      // these words – with a step all the same, when it wants one)
+      const over = fns.length ? undefined : /<system-reminder>Tool use has ended for this turn\.[^]*?<\/system-reminder>/.exec(textOf(r.messages.at(-1)?.content))?.[0];
+      if (over) {
+        const reply = script?.({ ...r, messages: [...asStandIn(r).messages, { role: 'user', content: over }] });
+        return reply?.toolCall ? { ...reply, toolCall: { name: 'run_shell_command', args: { command: String(reply.toolCall.args?.command ?? ''), is_background: false } } } : reply;
+      }
       // (no tools: the agent sums up its conversation – or Kurultay took them away, and the script answers)
       if (!fns.length && !/\[Kurultay\] You have looked things up|^You check the places in a project/m.test(withoutNotices(textOf(r.messages.at(-1)?.content)))) return { content: 'The work so far.' };
       if (/^\[SUGGESTION MODE/.test(textOf(r.messages.at(-1)?.content))) return { content: '' };
@@ -376,7 +383,15 @@ export function bridged(model) {
         const next = planned(reply, r, fns, all);
         if (next) return next;
       }
-      const wants = [reply?.toolCall, ...(reply?.also ?? [])].filter((c) => c?.name?.startsWith('kurultay_')).map((c) => c.name.slice('kurultay_'.length));
+      // (the tools of a server stand behind a search of Qwen Code's own in a session: looked for first, then called through its tool_call)
+      const server = reply?.toolCall?.server ?? (reply?.toolCall?.name?.startsWith('kurultay_') ? 'kurultay' : undefined);
+      const behind = server && ['tool_search', 'tool_call'].every((n) => fns.some((f) => f.name === n)) && !fns.some((f) => standInName(f.name) === reply.toolCall.name) ? `mcp__${server}__${reply.toolCall.name.slice(server.length + 1)}` : undefined;
+      if (behind && all.replaceAll('\\', '').includes(`- "${behind}"`)) {
+        const looked = r.messages.slice(r.messages.findLastIndex((m) => m.role === 'user' && withoutNotices(textOf(m.content))) + 1).some((m) => m.tool_calls?.some((c) => c.function.name === 'tool_search' && c.function.arguments.includes(behind)));
+        const { toolCall, also: _also, ...rest } = reply;
+        return { ...rest, content: reply.content ?? '', toolCall: looked ? { name: 'tool_call', args: { name: behind, arguments: toolCall.args } } : { name: 'tool_search', args: { query: `select:${behind}` } } };
+      }
+      const wants = [reply?.toolCall, ...(reply?.also ?? [])].filter((c) => c?.name?.startsWith('kurultay_') || c?.server).map((c) => c.name.slice((c.server ?? 'kurultay').length + 1));
       const late = wants.filter((n) => !fns.some((f) => f.name.endsWith(n)));
       if (late.length) {
         const looks = r.messages.filter((m) => m.role === 'assistant' && m.tool_calls?.some((c) => c.function.arguments.includes(LOOK))).length;

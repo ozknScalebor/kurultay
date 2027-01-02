@@ -633,6 +633,7 @@ export function cells({ agent, host }) {
         k.script = ({ user }) => (WEIGH.test(user) ? say(TWO) : undefined);
         const b = await openRequest(k, r, 2);
         const hold = gate();
+        const trees = git(k.project, 'worktree', 'list');
         k.host.hold = hold.p;
         await b.click();
         const phase = w.locator('[data-fix-phase]');
@@ -641,7 +642,7 @@ export function cells({ agent, host }) {
         hold.open();
         k.host.hold = undefined;
         await check('stopped: the comments wait as before', () => w.locator('[data-fix-ai]', { hasText: 'Fix with AI (2)' }).waitFor({ timeout: 20_000 }).then(() => true));
-        await check('no work, no tree', async () => is([await work(k, r.id), git(k.project, 'worktree', 'list').split('\n').length], [undefined, 1]));
+        await check('no work, no tree', async () => { await k.until(() => git(k.project, 'worktree', 'list') === trees, 'the tree is gone', 8000).catch(() => undefined); return is([(await work(k, r.id)) ?? 'none', git(k.project, 'worktree', 'list')], ['none', trees]); });
         await weigh(k, r);
         await check('started again it works', async () => (await on(k, 1, 'Do it')) === true);
         await k.call('reviews.fixStop', { id: r.id, force: true });
@@ -655,7 +656,8 @@ export function cells({ agent, host }) {
         await commit(k);
         await send(await answers(k, f));
         await check('a request from a fork: pushed and answered', async () => has(await ended(k), /1 commit pushed to .*, 1 comment answered/));
-        await check('the commit is in the fork, and the project has no such branch', () => is([git(fork, 'rev-parse', `refs/heads/${f.branch}~1`), (() => { try { return tip(k, f); } catch { return 'none'; } })()], [was, 'none']));
+        // (the stand-in of Azure DevOps keeps the branch in the project, too: it must stay where it was)
+        await check('the commit is in the fork, not in the project', () => is([git(fork, 'rev-parse', `refs/heads/${f.branch}~1`), (() => { try { return tip(k, f); } catch { return 'none'; } })()], [was, host === 'azure' ? was : 'none']));
       },
     },
     {

@@ -378,7 +378,6 @@ export function cells({ agent, host }) {
     {
       name: 'pictures: the app closed and opened again – the earlier picture is known, once',
       features: ['box-pictures-after-restart', 'box-sent-files-shown'],
-      own: true,
       run: async (k, check) => {
         let b = hands(k);
         const one = png(301, 210, 0x21);
@@ -408,7 +407,6 @@ export function cells({ agent, host }) {
     {
       name: 'pictures: seven of them, then the app again – an agent that lost them gets the last five',
       features: ['box-pictures-after-restart'],
-      own: true,
       run: async (k, check) => {
         let b = hands(k);
         k.script = ({ user }) => (/YEDI-/.test(user) ? say('Tamam.') : undefined);
@@ -677,7 +675,6 @@ function talk(agent) {
     {
       name: 'stop: a command runs, two messages wait with a file, more is typed – all back in the box; kept over a screen and a restart; sent edited, once',
       features: ['box-stop-text-back', 'box-returned-text-kept', 'box-returned-text-sent-again', 'box-waiting-message'],
-      own: true,
       run: async (k, check) => {
         let b = hands(k);
         k.script = ({ user, step }) => (/DUR-2/.test(user) ? say('Tamam, yenisi.') : /DUR-1/.test(user) ? [run(LONG_RUN)][step] ?? say('bitti') : undefined);
@@ -792,7 +789,8 @@ function talk(agent) {
         await check('no half message went with them', () => !a.all.includes('CEVAP-2') && !a.all.includes('SONRA-ICERIK'));
         if (!aside) { await w.getByLabel('Message').fill('CEVAP-2 bunu da yaz'); await b.choose(b.box.area, b.made('sonra.txt', 'SONRA-ICERIK')); await b.chips(b.box.area, 1); }
         await check('the message is in the box again with its file', async () => { await k.until(async () => (await w.getByLabel('Message').inputValue()) !== '', 'it', 10_000); return eq([await w.getByLabel('Message').inputValue(), (await b.chips(b.box.area, 1))[0].name], ['CEVAP-2 bunu da yaz', 'sonra.txt']); });
-        await check('the answers stay in the log', async () => { const l = await b.log(id); return (/You answered/.test(l) && /Kırmızı/.test(l)) || l.slice(-600); });
+        await check('the answers stay in the log', async () => { const l = await b.log(id); return (/you answered: Kırmızı/i.test(l) && /you answered: Küçük, Büyük/i.test(l)) || l.slice(-600); });
+        await check('the person\'s own words of two lines can be read whole afterwards', async () => /kendi sözüm/.test(await w.locator('main').innerText()) || /kendi sözüm/.test(await b.log(id)) || 'only their first line stands in the log');
         await b.box.area.getByLabel('Send').click();
         const two = await b.first(/CEVAP-2/);
         await k.ended(id);
@@ -827,7 +825,6 @@ function talk(agent) {
     {
       name: '/clear: alone, with words in the lines below, with a file, twice – the agent knows nothing of before, the screen still shows it; after a restart too',
       features: ['box-clear-command', 'box-other-commands'],
-      own: true,
       run: async (k, check) => {
         let b = hands(k);
         const { w } = k;
@@ -1078,12 +1075,13 @@ function works() {
         await k.go('#/jira');
         const open = async () => { await w.getByRole('button', { name: `Add a note to ${key}` }).click(); const dlg = w.getByRole('alertdialog', { name: 'Add a note' }); await dlg.waitFor(); return dlg; };
         // opened, a file given, and left: nothing stays
+        const had = b.kept().length;
         let dlg = await open();
         await b.choose(dlg, b.made('birakilan.txt', 'x'));
         await b.chips(dlg, 1);
         await w.keyboard.press('Escape');
         await dlg.waitFor({ state: 'detached' });
-        await check('left with Esc: no note, and the file is not kept', async () => { await k.until(() => !b.kept().length, 'it gone', 8000).catch(() => undefined); return eq([b.kept().length, (await k.call('goals.list', { key })).goals.length], [0, 0]); });
+        await check('left with Esc: no note, and the file is not kept', async () => { await k.until(() => b.kept().length === had, 'it gone', 8000).catch(() => undefined); return eq([b.kept().length - had, (await k.call('goals.list', { key })).goals.length], [0, 0]); });
         dlg = await open();
         await dlg.getByLabel('Note').fill('RESIMLI-NOT ekrana bak');
         await b.choose(dlg, [b.made('ekran.png', png(120, 90)), b.made('tarif.txt', 'TARIF-ICERIGI\n')]);
@@ -1177,6 +1175,8 @@ function works() {
           window.__obs.observe(document.body, { childList: true, subtree: true, characterData: true });
         });
         const id = await b.begin('GUNLUK-1 düzelt');
+        // (the command that deletes is asked first)
+        await k.answer('Allow');
         await w.locator('.turns [data-streaming]').waitFor({ timeout: 90_000 });
         await k.until(async () => (await w.evaluate(() => window.__seen.length)) > 8, 'some pieces', 30_000);
         // the person scrolls up while it comes: it stays there

@@ -58,6 +58,8 @@ const S = globalThis.__sessions = {
   },
   /** from now on: an agent that began this kind of step says nothing more */
   silentAt: undefined,
+  /** the tools of servers the last request says are behind Qwen Code's tool_search, as the stand-in names them */
+  behind: (mock) => [...new Set([...JSON.stringify(mock.log.at(-1).body.messages).replaceAll('\\', '').matchAll(/- "mcp__(.+?)__([^"]+)"/g)].map(([, server, tool]) => `${server}_${tool}`))],
   /** a Claude Code that says its version and cannot do more */
   broken: (says) => {
     const file = join(mkdtempSync(join(tmpdir(), 'k-sessions-claude-')), 'claude.js');
@@ -144,6 +146,10 @@ if (process.env.REAL_AGENT && (MINE.test(process.argv[1] ?? '') || process.env.R
 }
 
 // ---- what stands in the tests
+const FAILS = "{ content: '', toolCall: { name: 'run_command', args: { command: 'node not-there.js' } } }";
+const READS = "{ content: '', toolCall: { name: 'read_file', args: { path: 'a.txt' } } }";
+/** the agent that ends its turn by itself when it goes round in circles */
+const CIRCLES = (agent) => (agent === 'claude' ? 'claude' : 'qwen');
 const WORKS = (agent) => `${name(agent)} [\\d.]+ works on it`;
 const ITS_NAME = 'the name of the agent of the run';
 const ITS_START = "a test of the agent's start: the line that says which agent works";
@@ -159,6 +165,8 @@ export const swaps = [
   // ---- a turn that is asked, an answer that leaves a question out
   ['app/sessions.test.js', "{ name: 'ask_user', args: { question: 'Which colour?', questions: [{ question: 'Which colour?', options:", "{ name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', options:", "a real agent asks its questions with the tool it has for them"],
 
+  ['app/streaming.test.js', '/writing/.test(l.what)', '/(writing|editing) [bc]\\.txt/.test(l.what)', 'Qwen Code says of a new file that it was empty before, and so the step is said to edit it (worklog.ts)', { agents: ['qwen'] }],
+
   // ---- "/clear" and its other names (the whole file is about Qwen Code, whichever agent the run is for)
   ['integration/desktop-agent-anew.test.js', "const kept = (project) => { const d = join(agentHomeFor(project, 'qwen'), 'test-agent', 'sessions'); return existsSync(d) ? readdirSync(d).map((f) => readFileSync(join(d, f), 'utf8')).join('\\n') : ''; };", "const kept = (project) => globalThis.__sessions.kept(agentHomeFor(project, 'qwen'));", 'where Qwen Code keeps its conversations: all of its folder is looked through'],
 
@@ -172,11 +180,14 @@ export const swaps = [
 
   // ---- Settings › Agents
   ['integration/desktop-agent-settings.test.js', "name: 'tracker_review_comment', args:", "name: 'tracker_review_comment', server: 'tracker', args:", 'an agent connects to the servers of the person beside its first request (bridge.mjs waits for the tool)'],
+  ['integration/desktop-agent-settings.test.js', "tools = (req.tools ?? []).map((t) => t.function.name);", "tools = globalThis.__sessions.behind(kit.mock);", "the tools of servers stand behind Qwen Code's tool_search in a session: its first request names them (specs.ts toolSearch)", { agents: ['qwen'] }],
   ['integration/desktop-agent-settings.test.js', '/tracker_review_comment/', (agent) => (agent === 'opencode' ? '/tracker_review_comment/' : '/review_comment \\(tracker MCP Server\\)/'), "the words for a tool of a server"],
   ['integration/desktop-agent-settings.test.js', "{ opencode: ['session', 'jira', 'review'], qwen: [], claude: [] }", (agent) => `{ opencode: [], qwen: [], claude: [], ${agent}: ['session', 'jira', 'review'] }`, 'the default agent of the run'],
   ['integration/desktop-agent-settings.test.js', "assert.equal((await ended(svc, id)).agent?.id, 'opencode');", (agent) => `assert.equal((await ended(svc, id)).agent?.id, '${agent}');`, 'the default agent of the run'],
   ['integration/desktop-agent-settings.test.js', "{ opencode: ['review'], qwen: ['session', 'jira'], claude: [] }", (agent) => (agent === 'qwen' ? "{ opencode: [], qwen: ['session', 'jira', 'review'], claude: [] }" : `{ opencode: [], claude: [], ${agent}: ['review'], qwen: ['session', 'jira'] }`), 'the default agent of the run'],
   ['integration/desktop-agent-settings.test.js', "process.env.TEST_AGENT_REFUSE = 'claude native binary not installed';", "const claudeHere = process.env.KURULTAY_CLAUDE_PATH;\n        process.env.KURULTAY_CLAUDE_PATH = globalThis.__sessions.broken('claude native binary not installed');", 'a Claude Code that is there, says its version and cannot open a conversation'],
+  ['integration/desktop-agent-settings.test.js', '/claude native binary not installed/', '/^Claude Code is only half installed \\(.*claude\\.js\\): npm did not run its install script/', 'what Kurultay makes of these words of the program for the person (claude-find.ts claudeNotPut)'],
+  ['integration/desktop-agent-settings.test.js', "assert.deepEqual(JSON.parse(readFileSync(log, 'utf8').trim()), {", "const { _meta, ...call } = JSON.parse(readFileSync(log, 'utf8').trim());\n        assert.deepEqual(call, {", 'an agent may tell the server more beside the arguments (the number of its step)'],
   ['integration/desktop-agent-settings.test.js', 'delete process.env.TEST_AGENT_REFUSE;', 'process.env.KURULTAY_CLAUDE_PATH = claudeHere;', 'as above'],
   ['integration/desktop-agent-settings.test.js', "say('Both ran.')][step];", "say('Both ran.')][Math.min(step, 1)];", 'a real agent gives both results at once: two steps are done when the model is asked again'],
 
@@ -196,6 +207,29 @@ export const swaps = [
   // ---- a model that answers with nothing
   ['integration/desktop-agent-silent.test.js', '`no answer came – m1 sent ${sent}. Send the message again, or choose another model.`', "`no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.`", 'a real agent asks an empty model again by itself, and says so'],
   ['integration/desktop-agent-silent.test.js', "'no answer came – m1 sent an empty answer. Send the message again, or choose another model.'", "'no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.'", 'as above'],
+  ['integration/desktop-agent-silent.test.js', "const run = async (inbox) => {\n            const r = await jiraAgentRun({ host, agent: 'opencode',", (agent) => `const run = async (inbox, agent = '${agent}') => {\n            const r = await jiraAgentRun({ host, agent,`, 'the agent of the run; what only one agent does, is asked of that one'],
+  ['integration/desktop-agent-silent.test.js', "...(inbox ? { inbox } : {}) });\n            return [r.status, r.error];", "...(inbox ? { inbox } : {}) }).catch((e) => { if (/^no answer came/.test(e.message)) return { status: 'failed', error: e.message }; throw e; });\n            return [r.status, r.error];", 'the turn of a real agent ends with an error then: the Jira work says the same of it (jira-worker.ts)'],
+  ['integration/desktop-agent-silent.test.js', "return step ? { content: 'It is done. I push it.',", "return step > 1 ? say('') : step ? { content: 'It is done. I push it.',", 'an agent that goes on after a refused step asks its model once more: there is nothing to add'],
+  // (Qwen Code and Claude Code stop a turn that goes round in circles; OpenCode does not: Qwen Code is asked in its place)
+  ['integration/desktop-agent-silent.test.js', "const loop = { content: '', toolCall: { name: 'loop', args: {} } };", (agent) => `const loop = ${agent === 'claude' ? READS : FAILS};`, 'the same step again and again, also when the tools are taken away'],
+  ['integration/desktop-agent-silent.test.js', "assert.deepEqual([await run(), circles], [['completed', undefined], 1]);", (agent) => `assert.deepEqual([await run(undefined, '${CIRCLES(agent)}'), circles], [['completed', undefined], 1]);`, 'an agent that notices it'],
+  ['integration/desktop-agent-silent.test.js', "kit.script = ({ user }) => { if (user.startsWith('[Kurultay] You did the same step again'))\n                circles++; return loop; };\n            await assert.rejects(run(),", (agent) => `kit.script = ({ user, step }) => { if (user.startsWith('[Kurultay] You did the same step again') && !step)\n                circles++; return loop; };\n            await assert.rejects(run(undefined, '${CIRCLES(agent)}'),`, 'as above; it is told once, not with each of its steps'],
+  ['integration/desktop-agent-silent.test.js', "const stall = { content: '', toolCall: { name: 'stall', args: {} } };", `const stall = ${FAILS};`, 'a command that fails again and again'],
+  ['integration/desktop-agent-silent.test.js', "const r = await jiraAgentRun({ host, agent: 'opencode', root, task: 'make new.txt', label: 'jira', model: jiraModel(app.router, undefined), signal: new AbortController().signal, guidance: { text: '', readRoots: [] } });", "const r = await jiraAgentRun({ host, agent: 'qwen', root, task: 'make new.txt', label: 'jira', model: jiraModel(app.router, undefined), signal: new AbortController().signal, guidance: { text: '', readRoots: [] } });", "only Qwen Code takes the tools away"],
+  ['integration/desktop-agent-silent.test.js', "kit.script = ({ user }) => {\n                if (user.startsWith('[Kurultay] You did the same steps'))\n                    circles++;", "kit.script = ({ user, step }) => {\n                if (user.startsWith('[Kurultay] You did the same steps') && !step)\n                    circles++;", 'it is told once, not with each of its steps'],
+  ['integration/desktop-agent-silent.test.js', "assert.deepEqual([await run(), circles], [['failed', 'the model did the same steps again and again without anything new, and Test agent (OpenCode) ended its work there'], 2]);", "assert.deepEqual([await run(undefined, 'qwen'), circles], [['failed', 'the model did the same steps again and again without anything new, and Qwen Code ended its work there'], 2]);", "only Qwen Code takes the tools away"],
+  ['integration/desktop-agent-silent.test.js', "assert.deepEqual(await run(word), ['completed', undefined]);", "assert.deepEqual(await run(word, 'qwen'), ['completed', undefined]);", "only Qwen Code takes the tools away"],
+  ['integration/desktop-agent-silent.test.js', "{ agent: 'opencode', permissions: 'auto', ask,", "{ agent: 'qwen', permissions: 'auto', ask,", "only Qwen Code takes the tools away"],
+  ['integration/desktop-agent-silent.test.js', "await assert.rejects(run(), /stopped at the limit of 50 steps for a message that is set for it/);\n            assert.equal(circles, 1);", `const five = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'test', settings: (a) => (a === 'qwen' ? { model: { maxToolCallsPerTurn: 5 } } : undefined) });
+            try {
+                await assert.rejects(jiraAgentRun({ host: five, agent: 'qwen', root, task: 'make new.txt', label: 'jira5', model: jiraModel(app.router, undefined), signal: new AbortController().signal, guidance: { text: '', readRoots: [] } }), /stopped at the limit of 5 steps for a message that is set for it/);
+            }
+            finally {
+                await five.close().catch(() => undefined);
+            }
+            assert.ok(circles > 1 && circles <= 6, \`\${circles} requests\`);`, 'the limit is a setting of Qwen Code: five steps, and no sixth'],
+  ['integration/desktop-agent-silent.test.js', "const limited = { content: '', toolCall: { name: 'loop', args: { limit: 50 } } };", `const limited = ${FAILS};`, 'as above'],
+  ['integration/desktop-agent-silent.test.js', "/^no answer came – the model sent an empty answer\\./", "/^no answer came – the model sent an empty answer, also when it was asked again\\./", "a real agent's words"],
   ['integration/desktop-agent-silent.test.js', "agent: 'opencode'", (agent) => `agent: '${agent}'`, 'the agent of the run'],
 
   ['integration/desktop-agent-silent.test.js', "user.startsWith('Create AGENTS.md')", (agent) => `user.includes('${{ opencode: 'Create or update `AGENTS.md` for this repository', qwen: 'Analyze the current directory and generate a comprehensive ', claude: 'Please analyze this codebase and create a CLAUDE.md file' }[agent]}')`, "what the agent's own /init asks of the model"],
@@ -232,13 +266,24 @@ export const swaps = [
   ['integration/desktop-no-project-folder.test.js', "existsSync(join(kit.home, 'agents', 'opencode'))", (agent) => `existsSync(join(kit.home, 'agents', '${agent}'))`, 'the agent of the run'],
 
   // ---- a session's turn
-  ['integration/desktop-sessions.test.js', "assert.equal(t.todoOwner, 'Test agent (OpenCode)');", (agent) => `assert.equal(t.todoOwner, '${name(agent)}');`, ITS_NAME],
+  ['integration/desktop-sessions.test.js', "assert.equal(t.todoOwner, 'Test agent (OpenCode)');", (agent) => (agent === 'qwen' ? '' : `assert.equal(t.todoOwner, '${name(agent)}');`), ITS_NAME],
+  ['integration/desktop-sessions.test.js', "assert.deepEqual(t.todos, [{ content: 'Read mathutil', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }]);", "assert.deepEqual(t.todos ?? [], []);", 'Qwen Code 0.36 has no todo list: nothing is shown of one', { agents: ['qwen'] }],
+  ['integration/desktop-sessions.test.js', "'You rejected `mvn test`: the agent", "'You rejected `mvn test (run mvn test)`: the agent", 'Qwen Code names a command with what the model says it is for', { agents: ['qwen'] }],
+  ['integration/desktop-sessions.test.js', "assert.match(told[0], /`mvn test`/);", "assert.match(told[0], /`mvn test \\(run mvn test\\)`/);", 'as above', { agents: ['qwen'] }],
   ['integration/desktop-sessions.test.js', '/^Test agent \\(Qwen Code\\).* works on it$/', '/^Qwen Code [\\d.]+ works on it$/', ITS_NAME],
   ['integration/desktop-sessions.test.js', '/\\(OpenCode\\).* works on it$/', '/^OpenCode [\\d.]+ works on it$/', ITS_NAME],
   ['integration/desktop-sessions.test.js', "step === 0 ? askUser('Should clamp swap min and max?') : say(", "step === 0 ? runCmd(`node -e \"console.log('the user said yes')\" \"Should clamp swap min and max?\"`) : say(", 'no agent asks with a bare permission: a command that says the question, and the answer when it was allowed'],
 
   ['integration/desktop-sessions.test.js', "kit.script = ({ step, last }) => (step === 0 ? runCmd(nodeCmd(\"require('fs').writeFileSync('ran.txt','1')\")) :", "kit.script = ({ step, last, user }) => (/^\\[Kurultay\\] I rejected/.test(user) ? say('the command: the user refused to run it') : step === 0 ? runCmd(nodeCmd(\"require('fs').writeFileSync('ran.txt','1')\")) :", 'an agent that ends its turn at a refused step is told once to say so (service.ts): the model says it then'],
+  ['integration/desktop-sessions.test.js', "/the user refused to run it/);\n        assert.equal(one.turns[0].result?.files.length, 0);", "/the user refused to run it|The person did not allow this step, so it was not done/);\n        assert.equal(one.turns[0].result?.files.length, 0);", 'the words the agent hears'],
+  ['integration/desktop-sessions.test.js', "assert.equal(two.turns[1].answer, 'plan answer: cancel', 'the agent heard: keep planning');", (agent) => agent === 'qwen' ? "assert.deepEqual([two.turns[1].answer, two.turns[1].result?.status], [undefined, 'done'], 'Qwen Code ends its turn there: it waits for what the person wants to be different');" : `assert.match(two.turns[1].answer ?? '', ${{ qwen: '/keep planning|not approved|[Rr]emain/', claude: '/The person did not approve this plan\\. You are still planning: change nothing/', opencode: '/keep planning/' }[agent]}, 'the agent heard: keep planning');`, 'the words the agent hears'],
+  ['integration/desktop-sessions.test.js', "assert.equal(three.turns[2].answer, 'plan answer: restore_previous');", "assert.match(three.turns[2].answer ?? '', /approved/i);", 'the words the agent hears'],
+  ['integration/desktop-sessions.test.js', "{ toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say('never reached'));\n        const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the tests' }));", "{ toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } } : say(''));\n        const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the tests' }));", 'an agent that goes on after a refused step asks its model once more: it says nothing', { agents: ['claude'] }],
   ['integration/desktop-sessions.test.js', "['Allow all steps like this for this session'] });\n        await ended(id);\n", "['Allow'] });\n        await ended(id);\n        svc.sessions.get(id).allowed = ['think'];\n", 'a real agent asks about no step of this kind but its plan: that all of them are allowed is set in the session itself'],
+
+  ['integration/desktop-sessions.test.js', "process.env.TEST_AGENT_MCP_LATE = '600';", "delete process.env.TEST_AGENT_MCP_LATE;", 'the real Qwen Code connects them in the background by itself'],
+  ['integration/desktop-sessions.test.js', "const tools = () => (kit.turns.at(-1).tools ?? []).map((t) => t.function.name).filter((n) => n.startsWith('kurultay'));", "const tools = () => globalThis.__sessions.behind(kit.mock);", "the tools of servers stand behind Qwen Code's tool_search in a session: its first request names them (specs.ts toolSearch)"],
+  ['integration/desktop-sessions.test.js', "/answer: the user said yes/", (agent) => (agent === 'qwen' ? '/^answer: Directory: [^]*\\(stdout and stderr combined\\): the user said yes\\n/' : '/answer: the user said yes/'), 'the result of the command'],
 
   // ---- pictures
   ['integration/desktop-sight.test.js', "r.messages[0]?.content === 'You are the test agent.'", 'globalThis.__sessions.isAgent(r)', "the agent's own requests"],

@@ -23,7 +23,8 @@ const files = {
 const llm = { baseUrl: base, apiKey: key, models: [ONE, TWO], helper: { baseUrl: base, apiKey: key, models: [HELPER] } };
 // (no key: a scripted model that does everything right, to try the cells themselves)
 const dry = !key;
-export const setup = { files, reviews: true, ...(dry ? { models: [{ id: ONE }, { id: TWO }] } : { llm }), settings: { agents: { permissions: 'auto' } } };
+// (GitLab: the stand-in with requests and comments makes no new request – the review cells have it on a computer of their own)
+export const setup = { files, ...(dry ? { models: [{ id: ONE }, { id: TWO }] } : { llm }), settings: { agents: { permissions: 'auto' } } };
 const SUB = "export const sub = (a, b) => a - b;\n";
 function rehearse(k) {
   if (!dry) return;
@@ -260,18 +261,18 @@ export function cells({ host }) {
       await box.waitFor({ timeout: 30_000 });
       await box.locator('footer .btn.primary').click();
       await box.waitFor({ state: 'detached', timeout: 2 * MIN });
+      await k.w.locator('[data-fix-ended]').waitFor({ timeout: 2 * MIN }).catch(() => undefined);
       const now = git(k.host.bare, 'show', `refs/heads/${branch}:src/ortalama${n}.js`);
       await check('the repair is on the request\'s branch', () => !/i <= urunler\.length/.test(now) || now);
       await check('the repaired code is right', async () => { const f = join(k.home, `ortalama${n}.mjs`); writeFileSync(f, now); try { return execFileSync(process.execPath, ['--input-type=module', '-e', `import { ortalama } from ${JSON.stringify(new URL(`file://${f.replaceAll('\\', '/').replace(/^(?=[A-Za-z]:)/, '/')}`).href)}; console.log(ortalama([{ fiyat: 2 }, { fiyat: 4 }]), ortalama([]));`], { encoding: 'utf8' }).trim() === '3 0' || 'another result'; } catch (e) { return flat(e.stderr).slice(0, 300); } });
       await check('the comments have an answer', () => k.host.replies(n).size > 0 || 'no reply');
-    })),
+    }, { reviews: true })),
     cell('local review of what is not committed: the planted fault is found', ['glm.local-review'], async (k, check) => {
       clean(k);
       writeFileSync(join(k.project, 'src/sepet.js'), files['src/sepet.js'].replace('u.fiyat * u.adet', 'u.fiyat + u.adet'));
       await k.call('projects.add', { path: k.project });
       await k.go(`#/review/local/${encodeURIComponent(k.project)}`);
-      await k.w.locator('section.card.lrscope').waitFor({ timeout: 30_000 });
-      await k.w.locator('aside.details').getByRole('button', { name: 'Review', exact: true }).click();
+      await k.w.locator('section.card.lrscope').getByRole('button', { name: 'Review', exact: true }).click({ timeout: 30_000 });
       await k.w.locator('[aria-label="Review progress"]').waitFor({ timeout: 30_000 });
       await k.w.locator('[aria-label="Review progress"]').waitFor({ state: 'detached', timeout: 20 * MIN });
       const found = await k.w.locator('.rvf').allInnerTexts();
@@ -301,10 +302,9 @@ export function cells({ host }) {
       clean(k);
     }),
   ];
-  // (with a scripted model there is no proxy between)
-  if (dry) return all;
   // (the model that fails: the requests go through a proxy that answers 503, or nothing, for the first model)
-  for (const mode of ['error', 'hang']) all.push(cell(`${ONE} ${mode === 'error' ? 'answers 503' : 'stops answering'} in the middle: the work goes on with ${TWO}`, ['glm.fallback'], async (k, check) => {
+  // (a scripted model has no proxy between)
+  if (!dry) for (const mode of ['error', 'hang']) all.push(cell(`${ONE} ${mode === 'error' ? 'answers 503' : 'stops answering'} in the middle: the work goes on with ${TWO}`, ['glm.fallback'], async (k, check) => {
     clean(k);
     const id = await k.start('node test.js başarısız: nedenini bul, düzelt, testi çalıştır ve sonucu söyle.');
     const a = await toEnd(k, id, 20 * MIN, undefined);
@@ -316,5 +316,5 @@ export function cells({ host }) {
     const p = await startFaultProxy({ routes: Object.fromEntries([ONE, TWO, HELPER].map((m) => [m, { base, key }])), faulty: ONE, mode, after: 2 });
     return { llm: { baseUrl: p.url, apiKey: 'x', models: [ONE, TWO], helper: { baseUrl: p.url, apiKey: 'x', models: [HELPER] } } };
   }));
-  return host === 'azure' ? all.filter((c) => /jira|review|git$/.test(c.features.join())) : all;
+  return all.filter((c) => (host === 'azure' ? /jira|review|git$|together/.test(c.features.join()) : !c.features.includes('glm.together')));
 }

@@ -1591,10 +1591,12 @@ cell('a message that is larger than the model\'s window: said with what to do, n
   const id = decodeURIComponent(await k.sid());
   const s = await k.ended(id, 120_000);
   const text = (await k.w.locator('.turn').last().innerText()).replace(/(?:k\d+\s+){20,}/g, '… ').replace(/\s+/g, ' ');
-  const end = `k${Math.ceil(SMALL(k.agent) * 1.2) - 1}`;
-  const got = raw.filter((x) => x.tools.length).map((x) => `${x.model}: ${x.chars} characters, its end ${x.words.includes(end) ? 'is there' : 'is missing'}`);
-  const whole = raw.some((x) => x.words.includes(end));
-  await check('it is said that it does not fit – or a model had all of it (a larger one: said)', () => (whole ? !raw.some((x) => x.model === 'alfa' && x.tools.length) || /alfa/.test(text) : s.turns[0].result?.status === 'failed' && /window|too (long|large)|tokens/i.test(text)) || `${s.turns[0].result?.status}; what the model got: ${got.join(' | ')}; on the screen: ${text.slice(-400)}`);
+  // (Claude Code is given the beginning and the end of a message that has no room, with a word to the model about it: the middle tells)
+  const mid = ` k${Math.round(SMALL(k.agent) * 0.6)} `;
+  const got = raw.filter((x) => x.tools.length).map((x) => `${x.model}: ${x.chars} characters, the middle of the message ${x.words.includes(mid) ? 'is there' : 'is missing'}`);
+  const whole = raw.some((x) => x.tools.length && x.words.includes(mid));
+  const said = `${text} ${(await steps(k)).join(' | ')}`.replace(/şunu oku: [^|]*?…/, '');
+  await check('it does not fit: the person sees that it failed, that only a part was given, or which larger model has all of it', () => (whole ? !raw.some((x) => x.model === 'alfa' && x.tools.length) || /alfa/.test(said) : (s.turns[0].result?.status === 'failed' && /window|too (long|large)|tokens/i.test(said)) || /(message|it) (is|was) (too long|longer|cut|shortened)|part of (the|your) message/i.test(said)) || `${s.turns[0].result?.status}; what the model got: ${got.join(' | ')}; on the screen: ${said.slice(-500)}`);
   await check('not asked again and again', () => k.asked.length <= 12 || `${k.asked.length} requests`);
   await more(k, id, 'merhaba');
   await check('the next message is answered', async () => /Merhaba/.test(await answerOf(k)) || `${await answerOf(k)} ${(await k.w.locator('.turn').last().innerText()).slice(-400)}`);

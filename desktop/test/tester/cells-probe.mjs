@@ -29,6 +29,6 @@ export const cells = () => [{
     await k.ended(sid);
     await new Promise((r) => setTimeout(r, 1500));
     await k.sideTab('Git');
-    await check('Finish is there: the work is with the person again', async () => (await k.w.locator('aside.details').getByRole('button', { name: 'Finish', exact: true }).count()) === 1 || `no Finish; the issue is ${(await k.issue(key)).state}`);
+    await check('Finish is there: the work is with the person again', async () => (await k.w.locator('aside.details').getByRole('button', { name: 'Finish', exact: true }).count()) === 1 || `no Finish; the issue is ${(await k.issue(key)).row.state}`);
   },
 }];

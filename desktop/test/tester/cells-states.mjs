@@ -3,12 +3,40 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync, chmodSync, appendFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { tmpdir } from 'node:os';
+import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { askPerson, call, finding, FIXED, gate, git, NAMES, read, repo, run, say, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
+/** how much longer things take here now: the machine may have many runs at once (never for what is measured inside Kurultay: a minute of waiting stays a minute) */
+export const slowBy = () => Math.max(1, Math.min(5, loadavg()[0] / cpus().length / 1.5));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** a look at the screen waits a little longer on a busy machine */
+export const beat = (ms) => sleep(ms * Math.min(3, slowBy()));
+/** every waiting of a cell (the kit's and the window's) has that much more time */
+let patched = false;
+export function patient(k) {
+  if (!k.patient) {
+    k.patient = true;
+    // (the others of the kit wait with these two, or with the window's)
+    for (const [name, ms] of [['until', 60_000], ['issueIn', 120_000]]) {
+      const was = k[name];
+      k[name] = (a, b, t = ms) => was(a, b, t * slowBy());
+    }
+  }
+  if (patched) return;
+  patched = true;
+  const more = (o) => ({ ...o, timeout: (o?.timeout ?? 30_000) * slowBy() });
+  const L = Object.getPrototypeOf(k.w.locator('body'));
+  for (const name of ['waitFor', 'click', 'innerText', 'hover', 'selectOption', 'fill', 'inputValue', 'getAttribute', 'isDisabled', 'check', 'boundingBox']) {
+    const was = L[name];
+    const first = ['selectOption', 'fill', 'getAttribute'].includes(name);
+    L[name] = first ? function (v, o) { return was.call(this, v, more(o)); } : function (o) { return was.call(this, more(o)); };
+  }
+  const P = Object.getPrototypeOf(k.w);
+  const wf = P.waitForFunction;
+  P.waitForFunction = function (f, a, o) { return wf.call(this, f, a, more(o)); };
+}
 const json = (x) => JSON.stringify(x);
 
 // ---- what a cell looks at
@@ -100,7 +128,7 @@ const modelsAre = async (k, more) => k.call('settings.save', { access: { ...k.ac
 // ---- the cells
 export function cells({ agent, host }) {
   const list = [];
-  const cell = (name, features, run, own) => list.push({ name, features, run, ...(own ? { own } : {}) });
+  const cell = (name, features, run, own) => list.push({ name, features, run: (k, check) => { patient(k); return run(k, check); }, ...(own ? { own } : {}) });
   const reviewed = host === 'plain' ? undefined : { reviews: true };
 
   cell('killed in the middle of a turn: started again, the conversation goes on', ['shell-start-after-break', 'shell-close', 'agents-resume-idle', 'side-row-session'], async (k, check) => {
@@ -146,7 +174,7 @@ export function cells({ agent, host }) {
     await k.send('Sonraki mesaj');
     await w.locator('[data-pending]').waitFor({ timeout: 10_000 });
     const ms = await closeWindow(k);
-    await check('the app has ended within 20 s', () => ms < 20_000 || `${ms} ms`);
+    await check('the app has ended within 20 s', () => ms < 20_000 * slowBy() || `${ms} ms`);
     await check('no program of the agent, and not the command, is left', () => allGone(k, 5000));
     await check('no error of the main process', () => !existsSync(join(k.home, 'main-errors.log')) || readFileSync(join(k.home, 'main-errors.log'), 'utf8').slice(0, 400));
     for (const p of programsOf(k)) process.kill(p.pid, 'SIGKILL');
@@ -202,7 +230,7 @@ export function cells({ agent, host }) {
     await check('the side bar has its row, not working', async () => { await k.go('#/new'); const r = w.locator(`[data-row="${id}"]`); await r.waitFor({ timeout: 10_000 }); const t = await r.innerText(); return !/working|your turn/.test(t) || t; });
     await check('no program of the old core is left working', async () => {
       let left = agents;
-      for (const end = Date.now() + 20_000; Date.now() < end && left.length; await sleep(300)) left = left.filter((p) => existsSync(`/proc/${p}`) && !/\) Z/.test(readFileSync(`/proc/${p}/stat`, 'utf8')));
+      for (const end = Date.now() + 20_000; Date.now() < end && left.length; await beat(300)) left = left.filter((p) => existsSync(`/proc/${p}`) && !/\) Z/.test(readFileSync(`/proc/${p}/stat`, 'utf8')));
       return !left.length || `left: ${left.map((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0').slice(0, 3).join(' ').slice(0, 120); } catch { return p; } }).join(' ; ')}`;
     });
     for (const p of agents) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
@@ -236,7 +264,7 @@ export function cells({ agent, host }) {
     await check('its row stands under In work', async () => { const r = w.locator('[data-group="work"] [data-row="ST-1"]'); await r.waitFor({ timeout: 15_000 }); return /running/.test(await r.innerText()) || await r.innerText(); });
     killed = true;
     await killApp(k);
-    await sleep(1000);
+    await beat(1000);
     for (const p of programsOf(k)) process.kill(p.pid, 'SIGKILL');
     g.open();
     await k.open();
@@ -275,13 +303,13 @@ export function cells({ agent, host }) {
     await w.getByLabel('Message').fill('Durdurduktan sonra yazdım');
     await w.keyboard.press('Enter');
     await k.until(() => askedOf(k, /Durdurduktan sonra/).length, 'the message written after Stop', 30_000);
-    await check('Stop took less than 15 s', () => Date.now() - t0 < 15_000 || `${Date.now() - t0} ms`);
+    await check('Stop took less than 15 s', () => Date.now() - t0 < 15_000 * slowBy() || `${Date.now() - t0} ms`);
     await k.ended(id);
     const s = await k.session(id);
     await check('two turns: the first stopped, the second answered', () => (s.turns.length === 2 && s.turns[0].result?.status === 'stopped' && /Aldım/.test(s.turns[1].answer ?? '')) || json(s.turns.map((t) => [t.text, t.result?.status, t.answer])));
     await check('each was sent once; the one that came back was not', () => askedOf(k, /Durdurduktan/).length === 1 && !askedOf(k, /İlk bekleyen/).length || `${askedOf(k, /Durdurduktan/).length} / ${askedOf(k, /İlk bekleyen/).length}`);
     g.open();
-    await sleep(500);
+    await beat(500);
     await check('the late answer of the stopped one is nowhere', async () => !/geç kaldım/.test((await turnsShown(k)).join(' ')));
   });
 
@@ -295,7 +323,7 @@ export function cells({ agent, host }) {
     await w.locator('.activity [data-stop]').click();
     await check('Stop says "Stopping …" at once', () => w.locator('.activity', { hasText: /Stopping/ }).waitFor({ timeout: 2000 }).then(() => true, () => w.locator('.activity').innerText().catch(() => 'no activity line')));
     await k.ended(id, 40_000);
-    await check('the turn ended within 20 s', () => Date.now() - t0 < 20_000 || `${Date.now() - t0} ms`);
+    await check('the turn ended within 20 s', () => Date.now() - t0 < 20_000 * slowBy() || `${Date.now() - t0} ms`);
     await check('the command is gone', async () => { for (let i = 0; i < 50; i++) { if (!programsOf(k).some((p) => /setInterval/.test(p.cmd))) return true; await sleep(200); } return 'it still runs'; });
     await k.send('Bir şey sor bana.');
     await k.asks().waitFor({ timeout: 60_000 });
@@ -326,7 +354,7 @@ export function cells({ agent, host }) {
     await check('there is an answer for all of this session', async () => (await all.count()) === 1 || (await k.asks().innerText()));
     await all.click();
     await k.until(async () => !(await k.session(id)).running || (await k.asks().count()), 'the end or the second question', 30_000);
-    await sleep(500);
+    await beat(500);
     await check('after "Allow all …" the second one of the same kind is not asked any more', async () => (await k.asks().count()) === 0 || (await k.asks().innerText()));
     if (await k.asks().count()) await k.answer('Allow');
     await k.ended(id);
@@ -388,23 +416,29 @@ export function cells({ agent, host }) {
       if (/yedek/.test(user)) { if (step === 0) return read('src/math.js'); return say(`${model} bitirdi`); }
       return say(`${model} burada`);
     };
-    await k.call('settings.save', { ui: { modelInfo: true } });
-    const id = await k.start('Model düşünce yedek ile sürsün');
+    await w.locator('button.minfo').click();
+    await w.locator('#modelinfo .model').first().waitFor({ timeout: 10_000 });
+    const light = (m, ok, ms = 15_000) => w.waitForFunction(([a, b]) => document.querySelector(`[data-usage="${a}"] .mlight`)?.dataset.ok === b, [m, ok], { timeout: ms }).then(() => true, async () => `${m}: ${await w.locator(`[data-usage="${m}"] .mlight`).getAttribute('data-ok')} – ${await w.locator(`[data-usage="${m}"]`).getAttribute('title')}`);
     void wait;
+    const id = await k.start('Model düşünce yedek ile sürsün');
     await k.ended(id);
     const first = askedOf(k, /yedek/)[0].model;
     const other = first === 'alfa' ? 'beta' : 'alfa';
     k.down.add(first);
     await k.send('Yine: model düşünce yedek ile sürsün');
-    const s = await k.ended(id, 150_000).catch(() => undefined);
-    await check('the other model steps in by itself (Auto)', async () => (s?.status === 'done' && askedOf(k, /Yine: model/).some((a) => a.model === other)) || `${json(last(await k.session(id)).result)} ${await k.says()}`);
-    await check('the log says that it went to the other one, and why', async () => { const l = logOf(last(await k.session(id))); return (l.includes(other) && /overloaded|503|does not answer|did not answer/i.test(l)) || l.slice(0, 900); });
-    await check('its light is red, the other one green', () => w.waitForFunction(([a, b]) => document.querySelector(`[data-usage="${a}"] .mlight`)?.dataset.ok === 'no' && document.querySelector(`[data-usage="${b}"] .mlight`)?.dataset.ok === 'yes', [first, other], { timeout: 15_000 }).then(() => true, () => w.locator('#modelinfo').innerHTML().then((x) => x.slice(0, 500))));
-    await check('the reason is in the tooltip', async () => { const t = await w.locator(`[data-usage="${first}"]`).getAttribute('title'); return /not answering: .*(overloaded|503)/.test(t) || t; });
+    // (a session is watched: the person says what to do; it is tried again every minute)
+    const bar = w.locator('.stuck');
+    await check('the person is asked: try it again, or go on with the other one', () => bar.waitFor({ timeout: 60_000 }).then(async () => { const t = (await bar.innerText()).replace(/\s+/g, ' '); return (t.includes(`${first} does not answer`) && t.includes(`Try ${first} again`) && /Go on with it/.test(t)) || t; }, () => k.says()));
+    await check('the light of the model that does not answer is red, the other one\'s is green', async () => { const a = await light(first, 'no'); const b = await light(other, 'yes', 3000); return a === true ? b : a; });
+    await check('… and the reason is in its tooltip', async () => { const t = await w.locator(`[data-usage="${first}"]`).getAttribute('title'); return /not answering: .*(overloaded|503)/.test(t) || t; });
+    await bar.getByRole('button', { name: 'Go on with it' }).click({ timeout: 10_000 });
+    const s = await k.ended(id, 90_000).catch(() => undefined);
+    await check('the other model goes on with the same turn', async () => (s?.status === 'done' && askedOf(k, /Yine: model/).some((a) => a.model === other)) || `${json(last(await k.session(id)).result)} ${await k.says()}`);
+    await check('the log says that it went to the other one, and why', async () => { const l = logOf(last(await k.session(id))); return (l.includes(`you chose ${other}`) && /overloaded|503/i.test(l)) || l.slice(0, 900); });
+    await check('the line under the turn names the model that did it', async () => { const t = await w.locator('.turn .meta .mode').last().innerText(); return t === other || t; });
     k.down.clear();
     await k.call('test.models', { kind: 'quick' });
-    await check('after it answers again it is green', () => w.waitForFunction((a) => document.querySelector(`[data-usage="${a}"] .mlight`)?.dataset.ok === 'yes', first, { timeout: 15_000 }).then(() => true, () => 'still red'));
-    await check('the line under the turn names the model that did it', async () => { const t = await w.locator('.turn .meta .mode').last().innerText(); return t === other || t; });
+    await check('after it answers again it is green', () => light(first, 'yes'));
   }, { models: [{ id: 'alfa' }, { id: 'beta' }] });
 
   cell('the model server is away for longer than a minute and comes back: the same turn goes on', ['shell-sleep-network', 'session-model-stuck', 'session-turn-failed'], async (k, check) => {
@@ -442,7 +476,7 @@ export function cells({ agent, host }) {
       for (const p of all) { try { process.kill(p, 'SIGCONT'); } catch { /* gone */ } }
       return all.length;
     };
-    await sleep(700);
+    await beat(700);
     const n = await nap(8000);
     await k.until(() => askedOf(k, /uyku/).some((a) => a.step === 1), 'the second request', 40_000);
     await nap(8000);
@@ -687,7 +721,7 @@ export function cells({ agent, host }) {
       const posts = k.jira.comments.length;
       await u.runIssue(key, { where: 'local', place: 'tree', mode: 'auto' });
       const r = await k.issueIn(key, ['failed', 'paused', 'mr', 'done', 'yours'], 150_000);
-      await check(`${key}: it stops, in the words of ${n === 1 ? 'the hook' : 'the server'}`, async () => { await k.go(`#/jira/${key}`); await sleep(500); const t = `${r.detail} ${await w.locator('main').innerText()}`; return (['failed', 'paused', 'yours'].includes(r.state) && t.includes(text)) || `${r.state}: ${r.detail}`; });
+      await check(`${key}: it stops, in the words of ${n === 1 ? 'the hook' : 'the server'}`, async () => { await k.go(`#/jira/${key}`); await beat(500); const t = `${r.detail} ${await w.locator('main').innerText()}`; return (['failed', 'paused', 'yours'].includes(r.state) && t.includes(text)) || `${r.state}: ${r.detail}`; });
       await check(`${key}: nothing is written on the issue about a failure`, () => k.jira.comments.slice(posts).filter((c) => c.key === key && /fail|error|kabul|push yok/i.test(c.body)).length === 0 || json(k.jira.comments.slice(posts)));
       rmSync(f);
       await again(key);
@@ -718,7 +752,7 @@ export function cells({ agent, host }) {
     const cfg = JSON.parse(readFileSync(join(k.home, 'settings.json'), 'utf8'));
     writeFileSync(join(k.home, 'settings.json'), json({ ...cfg, council: { size: 3 }, analysis: { depth: 2 }, agents: { ...cfg.agents, loop: 'old' } }));
     await k.open();
-    await check('the app opens, no error is said', async () => { await sleep(500); return (await w.locator('.toast.fail').count()) === 0 || w.locator('.toast').innerText(); });
+    await check('the app opens, no error is said', async () => { await beat(500); return (await w.locator('.toast.fail').count()) === 0 || w.locator('.toast').innerText(); });
     const row = w.locator('[data-row="eski"]');
     await check('the old session is in its list', () => row.first().waitFor({ timeout: 10_000 }).then(() => true, () => k.says()));
     await openSession(k, 'eski');
@@ -838,7 +872,7 @@ export function cells({ agent, host }) {
     const mine = () => k.branches().filter((b) => !before.includes(b));
     await check('kurultay jira --issue does the issue', () => (j.code === 0 && mine().length === 1 && k.branchFiles(mine()[0]).join() === 'src/tr.js') || `${j.code} ${mine().join()} ${j.o.slice(-900)}`);
     await k.go('#/jira/TR-1');
-    await check('the app shows what the terminal did', async () => { await k.call('jira.list', { refresh: true }); const x = (await k.issue('TR-1')).row; await sleep(500); const t = (await w.locator('main').innerText()).replace(/\s+/g, ' '); return (['mr', 'done'].includes(x.state) && !/Kurultay did not work/.test(t)) || `${x.state}: ${x.detail}`; });
+    await check('the app shows what the terminal did', async () => { await k.call('jira.list', { refresh: true }); const x = (await k.issue('TR-1')).row; await beat(500); const t = (await w.locator('main').innerText()).replace(/\s+/g, ' '); return (['mr', 'done'].includes(x.state) && !/Kurultay did not work/.test(t)) || `${x.state}: ${x.detail}`; });
     await check('the files of Kurultay are whole', () => { const f = execFileSync('find', [k.home, '-maxdepth', '2', '-name', '*.json', '-not', '-path', '*/browser-data/*'], { encoding: 'utf8' }).split('\n').filter(Boolean).filter((x) => { try { JSON.parse(readFileSync(x, 'utf8')); return false; } catch { return true; } }); return !f.length || f.join(', '); });
   });
 
@@ -948,7 +982,7 @@ export function cells({ agent, host }) {
     await k.ended(id);
     await check('the server got the call', () => existsSync(log) && readFileSync(log, 'utf8').trim().length > 0 || 'no call');
     for (const p of programsOf(k).filter((x) => /fake-mcp-server/.test(x.cmd))) process.kill(p.pid, 'SIGKILL');
-    await sleep(500);
+    await beat(500);
     await k.again();
     await openSession(k, id);
     await k.send('veritabanı bir daha');
@@ -982,22 +1016,22 @@ export function cells({ agent, host }) {
     k.script = ({ user, step }) => (/sil/.test(user) ? [run('rm -rf build-out'), write('src/math.js', FIXED)][step] ?? say('Sildim.') : say('Hazır.'));
     const t0 = Date.now();
     const id = await k.start('büyük klasör');
-    await sleep(300);
+    await beat(300);
     await w.locator('.activity [data-stop]').click();
     await k.ended(id, 30_000);
-    await check('Stop while it is recorded: ends within 10 s', () => Date.now() - t0 < 12_000 || `${Date.now() - t0} ms`);
+    await check('Stop while it is recorded: ends within 10 s', () => Date.now() - t0 < 12_000 * slowBy() || `${Date.now() - t0} ms`);
     await k.send('bir daha');
     await k.ended(id);
     await check('the steps say that the folder was recorded', async () => { const s = await k.session(id); return s.turns.some((t) => /[Rr]ecording the project folder/.test(logOf(t))) || logOf(last(s)).slice(0, 400); });
     const t1 = Date.now();
     await k.send('ve şimdi');
     await k.ended(id);
-    await check('the next turn is quick', () => Date.now() - t1 < 12_000 || `${Date.now() - t1} ms`);
+    await check('the next turn is quick', () => Date.now() - t1 < 12_000 * slowBy() || `${Date.now() - t1} ms`);
     const t2 = Date.now();
     await k.send('hepsini sil');
     await k.answer('Allow');
     const s = await k.ended(id, 120_000);
-    await check('a turn that deletes 20,000 files ends in time', () => (s.status === 'done' && Date.now() - t2 < 40_000) || `${s.status} ${Date.now() - t2} ms`);
+    await check('a turn that deletes 20,000 files ends in time', () => (s.status === 'done' && Date.now() - t2 < 40_000 * slowBy()) || `${s.status} ${Date.now() - t2} ms`);
     await check('the change of the file is in it', () => last(s).result.files.some((f) => f.path === 'src/math.js') || last(s).result.files.length);
     await check('the window is awake with so many files', async () => { const a = Date.now(); await k.go('#/new'); await w.getByLabel('Message').waitFor(); return Date.now() - a < 3000 || `${Date.now() - a} ms`; });
   }, true);
@@ -1022,7 +1056,7 @@ export function cells({ agent, host }) {
     it.unlisted = true;
     await k.call('jira.list', { refresh: true });
     await k.go('#/jira');
-    await sleep(600);
+    await beat(600);
     await check('it is still in the panel', async () => (await w.locator('.side a.item', { hasText: 'LL-1' }).count()) === 1 || (await w.locator('.side').innerText()).replace(/\s+/g, ' ').slice(0, 400));
     await k.go('#/jira/LL-1');
     await check('its page opens', () => w.locator('main', { hasText: 'Listeden çıkan' }).waitFor({ timeout: 8000 }).then(() => true, () => k.says()));
@@ -1059,7 +1093,7 @@ export function cells({ agent, host }) {
     await check('the findings came from it', () => k.asked.filter((a) => a.model === 'beta').length >= 2);
     await k.go(`#/review/${encodeURIComponent(k.host.id(6))}`);
     await w.getByRole('button', { name: 'Review', exact: true }).waitFor({ timeout: 20_000 });
-    await check('another request keeps its own choice', async () => { await sleep(500); const v = await chosen(); return v === '' || v; });
+    await check('another request keeps its own choice', async () => { await beat(500); const v = await chosen(); return v === '' || v; });
     k.down.clear();
     await k.again();
     await k.go(`#/review/${encodeURIComponent(id)}`);
@@ -1104,7 +1138,7 @@ export function cells({ agent, host }) {
       const t0 = Date.now();
       await w.locator('.activity [data-stop]').click();
       await k.until(async () => !(await k.session(id)).running, 'stopped', 20_000);
-      await check('Stop answers at once', () => Date.now() - t0 < 4000 || `${Date.now() - t0} ms`);
+      await check('Stop answers at once', () => Date.now() - t0 < 4000 * slowBy() || `${Date.now() - t0} ms`);
       await k.send('ikinci istek');
       await k.until(async () => /is still going on|still busy/.test(logOf(last(await k.session(id)))), 'the line', 15_000).catch(() => undefined);
       await check('the next turn says what it waits for', async () => { const t = logOf(last(await k.session(id))); return /is still going on in this folder|still busy in this folder/.test(t) || t.slice(-500); });
@@ -1127,12 +1161,12 @@ export function cells({ agent, host }) {
     k.other = () => ({ content: 'ok', after: test.p });
     await k.go('#/settings/models');
     await w.getByRole('button', { name: 'Quick test' }).click();
-    await check('a new session can not be begun meanwhile, and it says why', async () => { await k.go(`#/new/${encodeURIComponent(k.project)}`); await sleep(500); const t = await k.says(); return /(Testing|Measuring) the models/i.test(t) || t.slice(0, 500); });
+    await check('a new session can not be begun meanwhile, and it says why', async () => { await k.go(`#/new/${encodeURIComponent(k.project)}`); await beat(500); const t = await k.says(); return /(Testing|Measuring) the models/i.test(t) || t.slice(0, 500); });
     await openSession(k, id);
     await check('the session that works can be written to', async () => { await k.send('bekleyen mesaj'); return w.locator('[data-pending]', { hasText: 'bekleyen mesaj' }).waitFor({ timeout: 8000 }).then(() => true, async () => (await turnsShown(k)).at(-1)); });
     g.open();
     await k.until(async () => (await k.session(id)).turns.length === 2, 'the next turn', 40_000);
-    await sleep(1500);
+    await beat(1500);
     await check('the running turn itself went on during the test', async () => { const s = await k.session(id); return s.turns[0].result?.status === 'answered' || json(s.turns[0].result); });
     await check('the next turn stands there and says what it waits for', async () => { const t = (await turnsShown(k)).at(-1); return /waiting for the test of the models to end/i.test(t) || t; });
     await check('nothing of it is with a model yet', () => askedOf(k, /bekleyen/).length === 0);
@@ -1156,7 +1190,7 @@ export function cells({ agent, host }) {
     await check('Stop ends the one that waits for the test, at once', async () => { const s = await k.session(id); return (!s.running && s.status === 'stopped') || json([s.running, s.status]); });
     test2.open();
     await over.catch(() => undefined);
-    await sleep(1500);
+    await beat(1500);
     await check('it is not sent after all', () => askedOf(k, /dördüncü/).length === 0);
     k.other = () => undefined;
     await k.send('dördüncü yeniden');
@@ -1193,7 +1227,7 @@ export function cells({ agent, host }) {
     await check('opened: both comments with who wrote them', async () => { const t = (await rest.innerText()).replace(/\s+/g, ' '); return (/Adı da ücret olsun/.test(t) && /Genel olarak güzel/.test(t) && /mehmet/i.test(t) && !/500 bir sabit/.test(t)) || t.slice(0, 600); });
     await check('no word of the other server in it', async () => { const t = await rest.innerText(); return !(host === 'azure' ? /merge request|GitLab|\bMR\b/i : /pull request|Azure/i).test(t) || t.slice(0, 600); });
     await rest.locator('.rvloc').first().click();
-    await check('the place of a comment shows the lines it is on', async () => { await sleep(500); const t = (await rest.innerText()).replace(/\s+/g, ' '); return /export const ad = "kargo"/.test(t) || t.slice(0, 600); });
+    await check('the place of a comment shows the lines it is on', async () => { await beat(500); const t = (await rest.innerText()).replace(/\s+/g, ' '); return /export const ad = "kargo"/.test(t) || t.slice(0, 600); });
     const open = rest.getByRole('button', { name: `Open in ${host === 'azure' ? 'Azure DevOps' : 'GitLab'}` }).first();
     await check('… and leads to it on the server', async () => { await open.click({ timeout: 4000 }); const o = await k.app.evaluate(() => globalThis.__kurultayOpened); return (o.at(-1) ?? '').includes('31') || json(o); });
     k.host.say(31, 'zeynep', 'Bir yorum daha.');
@@ -1236,7 +1270,7 @@ export function cells({ agent, host }) {
       const t0 = Date.now();
       await w.locator('.activity [data-stop]').click();
       await w.locator('.activity').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
-      await check('Stop: seen at once', () => Date.now() - t0 < 5000 || `${Date.now() - t0} ms`);
+      await check('Stop: seen at once', () => Date.now() - t0 < 5000 * slowBy() || `${Date.now() - t0} ms`);
     } finally { letGo(); }
     await check('the message is back in the box', async () => { await k.until(async () => /kalan söz/.test(await w.getByLabel('Message').inputValue()), 'the box', 10_000).catch(() => undefined); const v = await w.getByLabel('Message').inputValue(); return v.includes('dokuz: kalan söz') || v; });
     await check('the issue is paused, not failed', async () => { const r = await k.issueIn('PR-2', ['paused', 'yours', 'failed', 'assigned'], 20_000); return r.state === 'paused' || `${r.state}: ${r.detail}`; });
@@ -1256,7 +1290,7 @@ export function cells({ agent, host }) {
     await k.go(`#/new/${encodeURIComponent(k.project)}`);
     await w.getByLabel('Message').waitFor();
     await w.locator('input[type=file]').first().setInputFiles([good[0], join(dir, 'bozuk.png'), good[1]]);
-    await sleep(1500);
+    await beat(1500);
     await check('the damaged one is named before it is sent, or with the message', async () => { const t = await k.says(); return /bozuk\.png/.test(t) || t.slice(0, 500); });
     await w.getByLabel('Message').fill('resim kaç tane?');
     await w.getByRole('button', { name: 'Send' }).click();

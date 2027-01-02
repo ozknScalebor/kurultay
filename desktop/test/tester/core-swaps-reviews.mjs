@@ -76,6 +76,7 @@ export const swaps = [
   ['integration/review-edges-suite.js', "                    call('write_file', { path: 'src/a.cpp', content: 'broken' }),\n                    call('run_command', { command: 'echo hacked > hacked.txt' }),\n",
     (agent) => OWN_TOOLS[agent].map(([name, args]) => `                    { content: '', toolCall: { name: '${name}', args: ${JSON.stringify(args)}, raw: true } },\n`).join(''), GONE],
   ['integration/review-edges-suite.js', "assert.deepEqual([told[0], told[1]], ['the user refused', 'the user refused to run it']);", (agent) => `assert.match(told[0], ${NO_TOOL[agent][0]});\n            assert.match(told[1], ${NO_TOOL[agent][1]});`, GONE],
+  ['integration/desktop-review-again.test.js', '/^The new review failed: .*ended without a word and without a finding/', (agent) => `/^The new review failed: .*(ended without a word and without a finding|${agent === 'qwen' ? 'Model stream ended with empty response text' : 'no answer came – the model sent an empty answer, also when it was asked again'})/`, 'an empty answer is an error of this agent\'s: that is the reason said (that it is not asked once more by Kurultay: see "a review can be stopped" in review-suite)'],
 
   // ---- files with a review
   ['integration/desktop-files-review.test.js', '.filter((f) => /test-agent[\\\\/]sessions[\\\\/].+\\.json$/.test(f)).map((f) => join(d, f))', '.filter((f) => /\\.(jsonl?|db|db-wal|txt|log)$/.test(f)).map((f) => join(d, f))', RECORDS],

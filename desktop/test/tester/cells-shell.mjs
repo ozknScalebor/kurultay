@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { programsOf, closeWindow } from './cells-states.mjs';
+import { beat, closeWindow, patient, programsOf, slowBy } from './cells-states.mjs';
 import { appDir, askPerson, finding, FIXED, gate, git, NAMES, read, run, say, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
@@ -32,7 +32,7 @@ const oldSession = (k, id, more = {}) => writeFileSync(join(k.home, 'sessions', 
 
 export function cells({ agent, host }) {
   const list = [];
-  const cell = (name, features, run, own) => list.push({ name, features, run, ...(own ? { own } : {}) });
+  const cell = (name, features, run, own) => list.push({ name, features, run: (k, check) => { patient(k); return run(k, check); }, ...(own ? { own } : {}) });
   const azure = host === 'azure';
   const plain = host === 'plain';
 
@@ -132,13 +132,13 @@ export function cells({ agent, host }) {
     await w.locator('.wk[data-kind="review"] a').first().click();
     await check('a click on the review opens it in Review', async () => { await w.waitForFunction(() => location.hash.startsWith('#/review/')); return (await w.locator('.side .item.on, .side .scroll .on').count()) === 1 || `${await w.locator('.side .scroll .on').count()} rows marked`; });
     await k.go('#/queue');
-    await check('the Queue screen shows what runs and what waits', async () => { const m = w.locator('main'); await m.waitFor(); await sleep(500); const t = one(await m.innerText()); return (/RV-1/.test(t) && /RV-2/.test(t)) || t.slice(0, 600); });
+    await check('the Queue screen shows what runs and what waits', async () => { const m = w.locator('main'); await m.waitFor(); await beat(500); const t = one(await m.innerText()); return (/RV-1/.test(t) && /RV-2/.test(t)) || t.slice(0, 600); });
     // the side bar while three agents work: what is typed in the search stays, one hit, the click opens it
     await k.go('#/new');
     await w.getByRole('button', { name: 'Search the work' }).click();
     const box = w.getByLabel('Search the work').last();
     await box.pressSequentially('OTURUM', { delay: 60 });
-    await sleep(1500);
+    await beat(1500);
     await check('the search finds it whatever the case, and keeps the focus while works go on', async () => { const r = await w.evaluate(() => ({ at: document.activeElement?.className, v: document.activeElement?.value, rows: [...document.querySelectorAll('.wk')].map((x) => x.dataset.row) })); return (r.at === 'sfind' && r.v === 'OTURUM' && r.rows.length === 1 && r.rows[0] === s) || json(r); });
     await row(k, s).locator('a').click();
     await check('a click on the hit opens it', async () => (await k.hash()) === `#/s/${s}` || k.hash());
@@ -190,7 +190,7 @@ export function cells({ agent, host }) {
     await check('no agent of it is left running', async () => { for (let i = 0; i < 50; i++) { if (!programsOf(k).some((p) => /acp|opencode|claude\.exe/i.test(p.cmd) && !/electron/i.test(p.cmd))) return true; await sleep(200); } return programsOf(k).map((p) => p.cmd).join(' ; '); });
     await check('the project\'s own files are as they were', () => git(k.project, 'status', '--porcelain') === before && (k.fileOf('src/yeni.js') ?? '').includes(secret));
     await k.call('projects.add', { path: k.project });
-    await check('opened again it is empty', async () => { await k.go('#/projects'); await sleep(500); const p = (await k.call('projects.list')).find((x) => x.path === k.project); return p?.sessions.length === 0 || json(p); });
+    await check('opened again it is empty', async () => { await k.go('#/projects'); await beat(500); const p = (await k.call('projects.list')).find((x) => x.path === k.project); return p?.sessions.length === 0 || json(p); });
   }, true);
 
   cell('notices of the system: a question, a permission, done, a model that does not answer, an issue – none while the window is in front', ['shell-notifications', 'shell-links'], async (k, check) => {
@@ -206,7 +206,7 @@ export function cells({ agent, host }) {
       shell.openExternal = async (x) => void globalThis.__urls.push(x);
     });
     const notes = () => k.app.evaluate(() => globalThis.__notes);
-    const note = async (re, n = 1, ms = 20_000) => { let got; for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) { got = (await notes()).filter((x) => re.test(`${x.title} | ${x.body}`)); if (got.length >= n) break; } await sleep(300); got = (await notes()).filter((x) => re.test(`${x.title} | ${x.body}`)); return got.length === n || `${got.length} of: ${json(await notes())}`; };
+    const note = async (re, n = 1, ms = 20_000) => { let got; for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) { got = (await notes()).filter((x) => re.test(`${x.title} | ${x.body}`)); if (got.length >= n) break; } await beat(300); got = (await notes()).filter((x) => re.test(`${x.title} | ${x.body}`)); return got.length === n || `${got.length} of: ${json(await notes())}`; };
     k.script = ({ user, step }) => (/bildirim/.test(user) ? [askPerson('Hangi yol?', ['Kısa', 'Uzun']), run('node test.js'), write('src/math.js', FIXED)][step] ?? say('Bitti: https://example.com/a?b=1 ve [bağ](http://example.org/x).') : say('Tamam.'));
     const id = await k.start('bildirim denemesi');
     await k.asks().waitFor({ timeout: 60_000 });
@@ -218,7 +218,7 @@ export function cells({ agent, host }) {
     const n0 = (await notes()).length;
     await k.answer('Allow');
     await k.ended(id);
-    await sleep(500);
+    await beat(500);
     await check('the window is in front: nothing is told', async () => (await notes()).length === n0 || json((await notes()).slice(n0)));
     // a link the agent wrote: the system's browser gets it, the window stays
     await w.locator('.answer a', { hasText: 'bağ' }).click();
@@ -249,12 +249,12 @@ export function cells({ agent, host }) {
     const was = mains()[0];
     const over = new Promise((x) => k.app.process().once('exit', x));
     await k.app.evaluate(({ app, BrowserWindow }) => { app.removeAllListeners('window-all-closed'); BrowserWindow.getAllWindows()[0].destroy(); });
-    await sleep(400);
+    await beat(400);
     await startByHand(k);
     await over;
     const now = await k.until(() => mains().find((p) => p !== was), 'the app started anew', 30_000).catch(() => undefined);
     await check('an app without its window: it ends and a new one is there', () => !!now || 'none');
-    await sleep(3000);
+    await beat(3000);
     await check('… and stays', () => mains().length === 1 || String(mains().length));
     for (const p of mains()) process.kill(p, 'SIGTERM');
     for (let i = 0; i < 100 && mains().length; i++) await sleep(150);
@@ -303,17 +303,17 @@ export function cells({ agent, host }) {
     await k.go('#/s/yok-boyle-bir-sey');
     await check('an unknown session: said', () => w.locator('main', { hasText: /no such session/i }).waitFor({ timeout: 8000 }).then(() => true, () => k.says()));
     await k.go(`#/projects/${encodeURIComponent('/yok/burada')}`);
-    await check('an unknown project: a screen one can use', async () => { await sleep(400); return (await w.getByLabel('Message').count()) === 1 || k.says(); });
+    await check('an unknown project: a screen one can use', async () => { await beat(400); return (await w.getByLabel('Message').count()) === 1 || k.says(); });
     await k.go('#/review/999%21999');
-    await check('an unknown request: said', async () => { await sleep(2500); const t = one(await w.locator('main').innerText()); return /not (found|there|open)|no such|404|cannot|could not|No .*merge|not set up|unknown/i.test(t) || t.slice(0, 500) || 'empty'; });
+    await check('an unknown request: said', async () => { await beat(2500); const t = one(await w.locator('main').innerText()); return /not (found|there|open)|no such|404|cannot|could not|No .*merge|not set up|unknown/i.test(t) || t.slice(0, 500) || 'empty'; });
     await k.go('#/jira/YOK-1');
-    await check('an unknown issue: said', async () => { await sleep(2000); const t = one(await w.locator('main').innerText()); return /not|no such|does not exist|404/i.test(t) || t.slice(0, 500) || 'empty'; });
+    await check('an unknown issue: said', async () => { await beat(2000); const t = one(await w.locator('main').innerText()); return /not|no such|does not exist|404/i.test(t) || t.slice(0, 500) || 'empty'; });
     await k.go('#/boyle/bir/yer');
-    await check('an unknown place: a new session', async () => { await sleep(300); return (await w.getByLabel('Message').count()) === 1 || k.says(); });
+    await check('an unknown place: a new session', async () => { await beat(300); return (await w.getByLabel('Message').count()) === 1 || k.says(); });
     await k.go(`#/s/${id}`);
     await w.locator('.turn').first().waitFor();
     await k.call('sessions.remove', { id });
-    await check('deleted while it is open: said, or another screen', async () => { await sleep(1500); const t = one(await w.locator('main').innerText()); return /no such session|deleted|New session/i.test(t) || t.slice(0, 400); });
+    await check('deleted while it is open: said, or another screen', async () => { await beat(1500); const t = one(await w.locator('main').innerText()); return /no such session|deleted|New session/i.test(t) || t.slice(0, 400); });
     // the folder of the project is away for a while (a stick, a share)
     const s = await k.start('Klasör gidince');
     await k.ended(s);
@@ -324,7 +324,7 @@ export function cells({ agent, host }) {
     await check('the folder is gone: a message says so in words', async () => { await sleep(4000); const t = `${one(await w.locator('.turns').innerText().catch(() => ''))} ${await w.locator('.toast').innerText().catch(() => '')}`; return /(folder|directory|not there|no longer|gone|not a folder|does not exist)/i.test(t.replace('Klasör gidince', '')) || t.slice(-600); });
     await k.until(async () => !(await k.session(s)).running, 'the end', 30_000).catch(() => undefined);
     await k.go('#/projects');
-    await sleep(800);
+    await beat(800);
     await check('its project is still listed, or the window says why it is not', async () => { const t = one(await w.locator('.side').innerText()); return /\bapp\b/.test(t) || t.slice(0, 300); });
     execFileSync('mv', [away, k.project]);
     await k.go('#/new');
@@ -348,7 +348,7 @@ export function cells({ agent, host }) {
     await k.go('#/projects');
     await w.getByRole('button', { name: 'Open a folder' }).click();
     await w.waitForFunction(() => location.hash.startsWith('#/new/'));
-    await sleep(800);
+    await beat(800);
     await k.go('#/projects');
     const listed = await w.locator('.proj').evaluateAll((e) => e.map((x) => x.title));
     await check('the 16th project is opened: the oldest stays listed, or the window says that it went', async () => listed.includes(k.project) || /15|oldest|no longer/i.test(await w.locator('.toast').innerText().catch(() => '')) || `${listed.length} listed, the first one is gone without a word`);
@@ -359,7 +359,7 @@ export function cells({ agent, host }) {
     await k.until(async () => !(await k.session(b.id)).running, 'the turn');
     await k.call('projects.add', { path: k.project });
     await k.go('#/projects');
-    await sleep(800);
+    await beat(800);
     await check('opened again, its sessions are back; the other folder of the same name has its own', async () => { const p = await k.call('projects.list'); const a = p.find((x) => x.path === k.project)?.sessions.map((x) => x.id); const c = p.find((x) => x.path === dirs[14])?.sessions.map((x) => x.id); return (json(a) === json([first]) && json(c) === json([b.id])) || json([a, c]); });
     await k.go(`#/s/${first}`);
     await k.send('Hâlâ orada mısın?');
@@ -405,11 +405,11 @@ export function cells({ agent, host }) {
       const bar = w.locator('.updatebar');
       await check('the bar says that it is ready, with the first line of its notes', async () => { await bar.waitFor({ timeout: 20_000 }); const t = one(await bar.innerText()); return /Kurultay 99\.0\.0 is ready Yeni sürüm/.test(t) || t; });
       await w.getByRole('button', { name: 'Hide the sidebar' }).click();
-      await sleep(400);
+      await beat(400);
       const over = (how) => check(`the bar covers nothing one wants to press (${how})`, async () => { const r = await w.evaluate(() => { const b = document.querySelector('.updatebar').getBoundingClientRect(); return [...document.querySelectorAll('main button, main textarea, main select, .side button, .side a')].filter((e) => { const x = e.getBoundingClientRect(); return x.width && x.left < b.right && x.right > b.left && x.top < b.bottom && x.bottom > b.top; }).map((e) => e.getAttribute('aria-label') || e.textContent.slice(0, 30)); }); return !r.length || r.join(', '); });
       await over('side bar folded');
       await w.getByRole('button', { name: 'Show the sidebar' }).click();
-      await sleep(400);
+      await beat(400);
       await over('side bar open');
       const g = gate();
       k.script = ({ user, step }) => (/uzun/.test(user) ? [read('src/math.js')][step] ?? { ...say('bitti'), after: g.p } : say('Kaldığım yerden.'));
@@ -447,7 +447,7 @@ export function cells({ agent, host }) {
     await check('the first message works although the models were never tested', async () => { const s = await k.session(id); return (s.status === 'done' && k.fileOf('src/math.js') === FIXED) || json(s.turns.at(-1).result); });
     await k.go('#/settings/git');
     const other = azure ? 'GitLab' : 'Azure DevOps';
-    await check('Settings › Git says that the token comes from the environment, and the other server is closed', async () => { await sleep(800); const t = one(await w.locator('main').innerText()); return new RegExp(`its token comes from ${azure ? 'AZURE_TOKEN' : 'GITLAB_TOKEN'}`).test(t) && t.includes(`${other} cannot be set up`) || t.slice(0, 700); });
+    await check('Settings › Git says that the token comes from the environment, and the other server is closed', async () => { await beat(800); const t = one(await w.locator('main').innerText()); return new RegExp(`its token comes from ${azure ? 'AZURE_TOKEN' : 'GITLAB_TOKEN'}`).test(t) && t.includes(`${other} cannot be set up`) || t.slice(0, 700); });
     await check('the token is in no file and not on the screen', () => { let f = ''; try { f = execFileSync('grep', ['-rlaF', '--exclude-dir=bundled-agents', '--exclude-dir=browser-data', k.envToken ?? 'env-token-1234', k.home], { encoding: 'utf8' }).trim(); } catch { /* none */ } return !f || f; });
     await k.again();
     await check('started again: Home with the work of before', () => row(k, id).first().waitFor({ timeout: 15_000 }).then(async () => (await k.hash()) === '#/new' || k.hash(), () => k.says()));
@@ -483,11 +483,11 @@ export function cells({ agent, host }) {
     const n = /(\d+)\/?$/.exec(r.mr ?? '')?.[1];
     await check('its row on Home has the number of the request', async () => { await row(k, 'WD-1').waitFor({ timeout: 10_000 }); const t = one(await row(k, 'WD-1').locator('.wtag').innerText()); return t === `!${n}` || `"${t}", not !${n}`; });
     await k.go('#/jira');
-    await sleep(600);
+    await beat(600);
     await check('the Jira list and its panel use the word of the server', async () => { const x = await words('body'); return !x || x; });
     await k.go('#/jira/WD-1');
     await w.locator('main aside.details [data-issue-part="actions"]').waitFor();
-    await sleep(800);
+    await beat(800);
     await check('the page of the issue uses the word of the server', async () => { const x = await words('main'); return !x || x; });
     const links = w.locator('main .open-link');
     if (!(await links.count())) for (const b of await w.locator('main .wlhead, main [aria-label="The steps"], main .flowhead').all()) await b.click().catch(() => undefined);
@@ -496,7 +496,7 @@ export function cells({ agent, host }) {
     await check('a step that opened the request has a button with its address, in the right word', async () => { const b = await w.locator('.open-link').evaluateAll((e) => e.map((x) => [x.textContent, x.title])); const m = b.find((x) => x[1] === r.mr); return m?.[0] === (azure ? 'Open pull request' : 'Open merge request') || json(b); });
     await w.keyboard.press('Escape');
     await k.go('#/queue');
-    await sleep(500);
+    await beat(500);
     await check('the Queue screen: a done row with its button, in the right word', async () => { const b = w.locator('main .qact button').first(); await b.waitFor({ timeout: 5000 }); const t = await b.innerText(); if (t !== (azure ? 'Open pull request' : 'Open merge request')) return t; await b.click(); const o = await k.app.evaluate(() => globalThis.__kurultayOpened); return o.includes(r.mr) || json(o); });
     await check('the lead of the Queue screen uses the word of the server', async () => { const x = await words('main .lead'); return !x || x.slice(0, 200); });
     await check('the mark at the foot is the server\'s logo, green', async () => { await k.call(azure ? 'test.azure' : 'test.gitlab'); return w.waitForFunction((x) => document.querySelector(`[data-service="${x}"]`)?.dataset.state === 'on', azure ? 'azure' : 'gitlab', { timeout: 8000 }).then(() => true, () => w.locator('.foot').innerHTML().then((x) => x.slice(0, 400))); });
@@ -544,7 +544,7 @@ export function cells({ agent, host }) {
     // the keys of a browser
     await w.evaluate(() => { window.__same = true; });
     for (const key of ['F5', 'Control+r', 'Control+w', 'Control+Shift+r', 'Alt+ArrowLeft', 'Control+p', 'F11']) await w.keyboard.press(key);
-    await sleep(600);
+    await beat(600);
     await check('F5, Ctrl+R, Ctrl+W, Alt+Left: the window stays as it is', async () => { const x = await w.evaluate(() => [window.__same, location.hash]).catch((e) => e.message); return json(x) === json([true, `#/s/${id}`]) || json(x); });
     const box = w.getByLabel('Message');
     await box.focus();
@@ -560,12 +560,12 @@ export function cells({ agent, host }) {
     await k.send('yavaş anlat');
     await w.locator('.turn').nth(1).getByText(/kelime kelime/).first().waitFor({ timeout: 30_000 });
     await w.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.turn .answer')); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); });
-    await sleep(1500);
+    await beat(1500);
     await check('text selected in an answer stays selected while the agent writes', async () => { const t = await w.evaluate(() => window.getSelection().toString()); return /Bu cevabın ilk satırı/.test(t) || `"${t}"`; });
     await w.keyboard.press('Control+c');
     await check('… and is copied as it is seen', async () => { const t = await k.app.evaluate(({ clipboard }) => clipboard.readText()); return /Bu cevabın ilk satırı/.test(t) || `"${t}"`; });
     await w.locator('.activity [data-stop]').focus();
-    await sleep(1200);
+    await beat(1200);
     await check('the focus stays on Stop while the screen is drawn again', async () => (await w.evaluate(() => document.activeElement?.hasAttribute('data-stop'))) || at());
     await w.keyboard.press('Enter');
     await k.ended(id);
@@ -595,7 +595,7 @@ export function cells({ agent, host }) {
     await w.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /Light/ }).click();
     await w.getByRole('radiogroup', { name: 'Text size' }).getByRole('radio', { name: '125 %' }).click();
     await w.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { name: 'Ctrl+Enter' }).click();
-    await sleep(600);
+    await beat(600);
     await k.go(`#/s/${id}`);
     await w.locator('.turn').first().waitFor();
     await w.locator('.turn').last().getByRole('button', { name: 'View diff' }).click();
@@ -611,11 +611,11 @@ export function cells({ agent, host }) {
     await w.mouse.move(b.x + b.width - 120, b.y + b.height - 90, { steps: 5 });
     await w.mouse.up();
     const box = await diff.boundingBox();
-    await sleep(500);
+    await beat(500);
     await w.keyboard.press('Escape');
     await w.getByRole('button', { name: 'Hide the sidebar' }).click();
     await k.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setMinimumSize(300, 300)).catch(() => undefined);
-    await sleep(500);
+    await beat(500);
     await k.again();
     const ground = () => w.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0, 3).map(Number));
     await check('the light theme is there after a restart', async () => { const c = await ground(); return Math.min(...c) > 200 || json(c); });
@@ -643,7 +643,7 @@ export function cells({ agent, host }) {
     const fold = w.locator('.side [data-fold]').first();
     const key = await fold.getAttribute('data-fold');
     await fold.click();
-    await sleep(500);
+    await beat(500);
     await k.again();
     await k.go('#/new');
     await check('a folded group stays folded over a restart', () => w.waitForFunction((x) => [...document.querySelectorAll('.side [data-fold]')].find((e) => e.dataset.fold === x)?.getAttribute('aria-expanded') === 'false', key, { timeout: 8000 }).then(() => true, () => `${key} is open`));
@@ -657,7 +657,7 @@ export function cells({ agent, host }) {
     }
     // the command window: of the open project
     await k.go(`#/p/${encodeURIComponent(k.project)}`);
-    await sleep(500);
+    await beat(500);
     await check('the page of the project lists its session', async () => { const t = await w.locator('main').innerText(); return /Bir şey yaz/.test(t) || t.slice(0, 400); });
     await w.getByRole('button', { name: 'Open a command window' }).click();
     await check('a command window opens in the folder of the open project, and it is said', async () => { await k.toast(/A command window opened in/, 8000); const o = await k.app.evaluate(() => globalThis.__kurultayOpened); return o.includes(`terminal:${k.project}`) || json(o); });
@@ -692,7 +692,7 @@ export function cells({ agent, host }) {
     }
     // the window made larger and smaller by the system
     await k.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 620));
-    await sleep(600);
+    await beat(600);
     await k.go(`#/s/${id}`);
     await w.locator('.turn').first().waitFor();
     await check('in a small window nothing is cut off at the side', async () => { const x = await w.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); return x[0] <= x[1] || json(x); });
