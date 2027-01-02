@@ -1,0 +1,66 @@
+## Work – 12 steps (0:47) [done]
+0:05 WAIT still working
+0:28 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -11,0 +11,1 @@
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+0:29 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -30,0 +30,1 @@
+    +    /** The discount amount of the line, in lira. */
+0:32 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -16,0 +16,10 @@
+    +    private static void hata(String ne, Runnable kod) {
+    +        try {
+    +            kod.run();
+    +            System.out.println("FAIL " + ne + ": expected IllegalArgumentException");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   " + ne);
+    +        }
+    +    }
+    +
+0:34 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -32,0 +32,2 @@
+    +        esit(12500.00, new Siparis().ekle(kalem, 1000).toplam(), "exactly 1000 pens is allowed");
+    +        hata("quantity over 1000", () -> new Siparis().ekle(kalem, 1001));
+0:36 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    Directory: D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   exactly 1000 pens is allowed
+    ok   quantity over 1000
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:36 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app] (Derle ve SiparisTest testlerini çalıştır)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app] (Derle ve SiparisTest testlerini çalıştır)
+0:40 RUN running `rmdir /s /q out`
+    Directory: D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:40 WAIT the agent asks: The agent wants to run: rmdir /s /q out [in D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app] (Geçici derleme çıktısı out klasörünü sil)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: rmdir /s /q out [in D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app] (Geçici derleme çıktısı out klasörünü sil)
+0:47 CHANGE 2 files changed in the work tree – Discard puts them back
+    src/siparis/Kalem.java +2/-0
+    test/siparis/SiparisTest.java +12/-0

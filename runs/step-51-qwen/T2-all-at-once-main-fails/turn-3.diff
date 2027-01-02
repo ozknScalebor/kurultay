@@ -1,0 +1,26 @@
+diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java
+index bf7a023..a72b56a 100644
+--- a/src/siparis/Urun.java
++++ b/src/siparis/Urun.java
+@@ -14,4 +14,9 @@ public final class Urun {
+     public String ad() { return ad; }
+ 
+     public double birimFiyat() { return birimFiyat; }
++
++    /** The unit price including VAT at the given percent rate, rounded to kuruş. */
++    public double kdvliFiyat(int oranYuzde) {
++        return Math.round(birimFiyat * (1 + oranYuzde / 100.0) * 100) / 100.0;
++    }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..2274a32 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -16,6 +16,7 @@ public final class SiparisTest {
+     public static void main(String[] args) {
+         Urun kalem = new Urun("Kalem", 12.50);
+         Urun defter = new Urun("Defter", 30.00);
++        esit(15.00, kalem.kdvliFiyat(20), "pen price with 20% VAT");
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");

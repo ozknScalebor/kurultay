@@ -1,0 +1,72 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "qwen",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T07:23:13.645Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T07-23-13-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 9,
+            "removed": 2
+          },
+          {
+            "path": "test.js",
+            "added": 6,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2027-01-02T07-23-13-0ba701-2027-01-02T07-23-13-1\\changes.diff",
+        "tokens": 115786,
+        "requests": 9
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 651.67
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 16,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 12087,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js [in D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi] (Mevcut testleri çalıştırır)"
+    },
+    {
+      "at": 635665,
+      "what": "the agent asked 1 question(s) – answered: average düzeltilsin – [Mevcut hata] test.js'te önceden var olan başarısız assert (`average([])` beklentisi 0 ama NaN dönüyor) nasıl ele alınmalı?"
+    },
+    {
+      "at": 647699,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js [in D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi] (Test paketini çalıştırır)"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "hang",
+    "after": 2
+  },
+  "seconds": 651.711
+}
