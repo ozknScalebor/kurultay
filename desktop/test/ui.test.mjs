@@ -3589,6 +3589,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
     const card = b.closest('.scard')?.getBoundingClientRect();
     return { inRow: !!row, top: Math.round(r.top), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2), tabsMid: tabs ? Math.round(tabs.top + tabs.height / 2) : null, tabsRight: tabs ? Math.round(tabs.right) : null, cardRight: card ? Math.round(card.right) : null, pad: card ? Math.round(card.right - r.right) : null };
   });
+  await w.locator('.rbar button.rtoggle:visible').first().waitFor();
   const open = await top();
   assert.ok(open.inRow && Math.abs(open.mid - open.tabsMid) <= 1 && open.tabsRight < open.right - 20 && open.pad <= 20, `beside the tabs, at the bar's right (${JSON.stringify(open)})`);
   await w.getByRole('button', { name: 'Hide the details' }).click();
