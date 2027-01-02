@@ -188,10 +188,12 @@ async function until(fn, what, ms = 30_000) {
   for (const end = Date.now() + ms; ; ) {
     const v = await fn();
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}; the window says: ${await says()}`);
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+/** what stands in the window (its left panel aside), for a failure on a machine nobody looks at */
+const says = () => w.locator('main.screen').innerText({ timeout: 2000 }).then((t) => t.replace(/\s*\n\s*/g, ' | ').slice(0, 1500), (e) => `nothing (${e.message.split('\n')[0]})`);
 /** the chips in a box, read (none is still being read) */
 const chips = async (area, n) => {
   let c;
