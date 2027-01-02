@@ -7,6 +7,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirS
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { crc32, deflateSync } from 'node:zlib';
 import { call, finding, gate, git, NAMES, read, run, say, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
@@ -122,6 +123,22 @@ async function commitPush(k, { branch = 'stay', push = true, paths } = {}) {
   return { ...c, push: p };
 }
 
+/** a black picture that every program can open */
+function picture(width, height) {
+  const part = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 0, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(Buffer.alloc((width + 1) * height))), part('IEND', Buffer.alloc(0))]);
+}
 /** what the bridge saw (k.trace is the first computer's only) */
 const heard = [];
 function tap() {
@@ -227,7 +244,7 @@ export function cells({ agent, host }) {
         git(dir, 'checkout', '-q', '--detach');
         await k.go('#/home');
         await open(k, dir);
-        await check('a detached HEAD is said', async () => has(await w.locator('.issuehead .rvsub').innerText(), /^detached HEAD · 1 changed file/));
+        await check('a detached HEAD is said', () => soon(async () => has(await w.locator('.issuehead .rvsub').innerText(), /^detached HEAD · 1 changed file/)));
         await review(k, { scope: 'branch', target: 'main' });
         await check('reviewed all the same', async () => is([await pill(k), await files()], ['Findings open', ['src/kdv.js', 'src/sepet.js', 'src/yeni.js']]));
       },
@@ -1075,7 +1092,7 @@ function rest({ agent, host }) {
       },
     },
     {
-      name: 'A model whose window is too small for this agent: the line says it, Review is refused and the last review stays',
+      name: 'A model whose window is too small for this agent: the line says it and who works instead; the review is done by that one',
       features: ['local-window-line', 'local-model-pick', 'local-failed'],
       own: { models: [{ id: 'alfa', images: true }, { id: 'minik', ctx: 4096 }, { id: 'sinirda', ctx: MINE + 1024 }] },
       run: async (k, check) => {
@@ -1089,10 +1106,10 @@ function rest({ agent, host }) {
         const pick = w.getByLabel('Model for this review', { exact: true });
         await pick.selectOption('minik');
         await check('too small: said at once', () => soon(async () => has(await line.innerText(), /minik/, /window|context/i)));
+        await check('… and who works on it until then', async () => has(await line.innerText(), /Until then (alfa|sinirda) works on it/));
         const mark = k.asked.length;
-        await w.locator('section.card.lrscope').getByRole('button', { name: 'Review again' }).click();
-        await check('Review is refused, with the reason', () => w.locator('.toast', { hasText: /window|context/i }).last().waitFor({ timeout: 10_000 }).then(() => true));
-        await check('no agent was asked, the last review stays', async () => is([k.asked.length - mark, await pill(k), await F(k, 1).count()], [0, 'Findings open', 1]));
+        await review(k);
+        await check('reviewed by the other one, and the chip says which', async () => is([[...new Set(k.asked.slice(mark).map((a) => a.model))].includes('minik'), await pill(k), /alfa|sinirda/.test(await w.locator('.rvsection .rvfacts').innerText())], [false, 'Findings open', true]));
         await pick.selectOption('sinirda');
         await check('just enough: another line, or none', () => soon(async () => { const t = await line.innerText(); return !/minik/.test(t) || t; }));
         await pick.selectOption('alfa');
@@ -1107,7 +1124,7 @@ function rest({ agent, host }) {
         const { dir } = await project(k, { change: { 'src/sepet.js': WRONG } });
         const files = mkdtempSync(join(tmpdir(), 'loc-files-'));
         const png = join(files, 'ekran.png');
-        writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGP4z8BAEmIY1TCqYfhqAABDQv8BMJ8cJQAAAABJRU5ErkJggg==', 'base64'));
+        writeFileSync(png, picture(240, 160));
         writeFileSync(join(files, 'kurallar.txt'), 'Tutarlar kuruş olmalı.\n');
         let saw = 0;
         k.script = (a) => { if (/You review a change/.test(a.user)) saw = Math.max(saw, a.images.length); return reviewer([f1])(a); };

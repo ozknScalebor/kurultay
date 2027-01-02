@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { beat, closeWindow, patient, programsOf, slowBy } from './cells-states.mjs';
+import { beat, clean, closeWindow, patient, programsOf } from './cells-states.mjs';
 import { appDir, askPerson, finding, FIXED, gate, git, NAMES, read, run, say, write } from './kit.mjs';
 import { ui } from './ui.mjs';
 
@@ -32,7 +32,7 @@ const oldSession = (k, id, more = {}) => writeFileSync(join(k.home, 'sessions', 
 
 export function cells({ agent, host }) {
   const list = [];
-  const cell = (name, features, run, own) => list.push({ name, features, run: (k, check) => { patient(k); return run(k, check); }, ...(own ? { own } : {}) });
+  const cell = (name, features, run, own) => list.push({ name, features, run: async (k, check) => { patient(k); if (!own) await clean(k); return run(k, check); }, ...(own ? { own } : {}) });
   const azure = host === 'azure';
   const plain = host === 'plain';
 

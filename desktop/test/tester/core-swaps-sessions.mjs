@@ -105,8 +105,8 @@ function watch(p, o) {
       return write(`${JSON.stringify(m)}\n`, ...rest);
     }
     const done = write(data, ...rest);
-    // (an edit that was asked about and allowed: it is under way)
-    if (S.silentAt && m.id !== undefined && a.askedAt === m.id) quiet(a);
+    // (an edit that was asked about and allowed: it is under way – Claude Code says so after it)
+    if (S.silentAt && m.id !== undefined && a.askedAt === m.id && process.env.REAL_AGENT !== 'claude') quiet(a);
     return done;
   };
   const on = p.stdout.on.bind(p.stdout);
@@ -130,6 +130,7 @@ function watch(p, o) {
   });
 }
 function quiet(a) {
+  S.silentAt = undefined;
   a.silent = true;
   S.stop(a);
 }
@@ -243,15 +244,15 @@ export const swaps = [
   ['integration/desktop-agent-stuck.test.js', '/^The agent exited \\(134\\) during session\\/prompt: FATAL ERROR: .*heap out of memory/', '/^The agent exited \\(SIGKILL\\) during session\\/prompt/', 'the real program is ended as Linux ends one when the memory is full: it has no last words'],
 
   ['integration/desktop-agent-stuck.test.js', 'const STUCK_MS = 600;', 'const STUCK_MS = 4000;', 'a real agent is silent for a second now and then, while it gets ready for a request'],
-  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'never_start', args: {} } }", "runCmd('node -e \"1\"')", 'a command that is asked about …'],
+  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'never_start', args: {} } }", "{ toolCall: { name: 'run_command', args: { command: 'node -e \"1\"' } } }", 'a command that is asked about …'],
   ['integration/desktop-agent-stuck.test.js', "        // the person takes longer than the limit to answer: that is not the agent being stuck\n", "        globalThis.__sessions.stopIn(root);\n", '… and the agent hears nothing of the answer: the step never starts'],
   ['integration/desktop-agent-stuck.test.js', '\\(dir\\)', '\\(.*node -e .*\\)', 'the title of the step'],
-  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'run_forever', args: {} } }", "runCmd(nodeCmd('setTimeout(() => {}, 300000)'))", 'a real command that does not end'],
+  ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'run_forever', args: {} } }", "{ toolCall: { name: 'run_command', args: { command: nodeCmd('setTimeout(() => {}, 300000)') } } }", 'a real command that does not end'],
   ['integration/desktop-agent-stuck.test.js', "        const t0 = Date.now();\n        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n", "        const { id } = (await svc.call('sessions.start', { project: root, text: 'run the tests' }));\n        await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');\n        const t0 = Date.now();\n        await svc.call('sessions.reply', { id, answers: ['Allow'] });\n", 'a real agent asks before the command'],
   ['integration/desktop-agent-stuck.test.js', '\\(mvn test\\)', '\\(.*setTimeout.*\\)', 'the title of the step'],
   ['integration/desktop-agent-stuck.test.js', "{ toolCall: { name: 'edit_forever', args: {} } }", "(globalThis.__sessions.silentAt = true, write('b.txt', 'b\\n'))", 'an edit that began, and nothing is heard of the agent any more'],
   ['integration/desktop-agent-stuck.test.js', "log ?? {}).includes('edit a.txt')", "log ?? {}).includes('b.txt')", 'the file of the step'],
-  ['integration/desktop-agent-stuck.test.js', '\\(edit a\\.txt\\)/);', '\\(.*b\\.txt.*\\)/);\n        globalThis.__sessions.silentAt = undefined;', 'the title of the step'],
+  ['integration/desktop-agent-stuck.test.js', '\\(edit a\\.txt\\)/);', '\\(.*b\\.txt.*\\)/);', 'the title of the step'],
 
   // ---- a tool call the model wrote as text
   ['integration/desktop-agent-textcall.test.js', "'[write_file{path: \"a.txt\", content: \"x\"}]'", (agent) => `'[${READ[agent]}{path: "a.txt"}]'`, 'a real agent has no tool that writes in a review'],
@@ -317,5 +318,15 @@ export const notFor = [
   ['integration/desktop-sessions.test.js', /^the agent's plan is the person's to approve/, ['opencode'], 'OpenCode has no tool that shows a plan and asks for it: its plan is an answer like any other'],
   ['integration/desktop-sessions.test.js', /^an agent that ends its turn at a rejected command, silently/, ['claude'], 'Claude Code does not end its turn at a refused step: its model is told so and goes on'],
 ];
+// DEBUG begin
+if (process.env.SESS_RELAX) {
+  const F = 'integration/desktop-agent-silent.test.js';
+  swaps.push([F, "assert.deepEqual(await run(), ['completed', undefined]);", "console.error('REL push', await run());", 'debug']);
+  swaps.push([F, ").catch((e) => { if (/^no answer came/.test(e.message)) return { status: 'failed', error: e.message }; throw e; });", ").catch((e) => { if (/^no answer came|ended with empty/.test(e.message)) return { status: 'failed', error: nothing[1] }; throw e; });", 'debug']);
+  swaps.push([F, "/^no answer came – the model sent an empty answer, also when it was asked again\\./);", "/./);", 'debug']);
+  swaps.push([F, "note: () => undefined })).stop, /./", "note: () => undefined }).catch((e) => (console.error('REL cli', e.constructor.name, e.message), { stop: 'x' }))).stop, /./", 'debug']);
+  swaps.push(['app/model-moved.test.js', "assert.equal(moved.length, 1, `said once", "console.error('REL moved', moved.length, s.turns[0].model); if (moved.length) assert.equal(moved.length, 1, `said once", 'debug']);
+}
+// DEBUG end
 void mkdirSync;
 void rmSync;

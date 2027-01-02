@@ -13,6 +13,14 @@ export const slowBy = () => Math.max(1, Math.min(5, loadavg()[0] / cpus().length
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** a look at the screen waits a little longer on a busy machine */
 export const beat = (ms) => sleep(ms * Math.min(3, slowBy()));
+/** what a cell before left at work (one that failed in the middle) is stopped: another session in the same folder would wait for it */
+export async function clean(k) {
+  for (const p of await k.call('projects.list').catch(() => [])) for (const x of p.sessions ?? []) if (['running', 'waiting'].includes(x.status)) await k.call('sessions.stop', { id: x.id }).catch(() => undefined);
+  k.down.clear();
+  k.other = () => undefined;
+  k.script = () => undefined;
+  for (let i = 0; i < 60; i++) { const l = (await k.call('projects.list').catch(() => [])).flatMap((p) => p.sessions ?? []); if (!l.some((x) => ['running', 'waiting'].includes(x.status))) break; await sleep(250); }
+}
 /** every waiting of a cell (the kit's and the window's) has that much more time */
 let patched = false;
 export function patient(k) {
@@ -128,7 +136,7 @@ const modelsAre = async (k, more) => k.call('settings.save', { access: { ...k.ac
 // ---- the cells
 export function cells({ agent, host }) {
   const list = [];
-  const cell = (name, features, run, own) => list.push({ name, features, run: (k, check) => { patient(k); return run(k, check); }, ...(own ? { own } : {}) });
+  const cell = (name, features, run, own) => list.push({ name, features, run: async (k, check) => { patient(k); if (!own) await clean(k); return run(k, check); }, ...(own ? { own } : {}) });
   const reviewed = host === 'plain' ? undefined : { reviews: true };
 
   cell('killed in the middle of a turn: started again, the conversation goes on', ['shell-start-after-break', 'shell-close', 'agents-resume-idle', 'side-row-session'], async (k, check) => {

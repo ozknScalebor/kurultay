@@ -866,18 +866,22 @@ cell('A command of the project (/gemi adı) and /compact', ['session-slash-comma
   plays(k, { 'GEMİ KOMUTU': ({ user }) => say(`Komut geldi: ${/GEMİ KOMUTU: (.*) için/.exec(user)?.[1]}`), 'KELİME': [say('ezberledim')], 'NEYDİ': ({ all }) => say(/The work so far\.|ANANAS/.test(all) ? 'biliyorum' : 'bilmiyorum') });
   const id = await k.start('/gemi yelkenli');
   const a = (await drive(k, id)).s;
-  await check('the command of the project is done with its words', () => a.turns[0].answer === 'Komut geldi: yelkenli' || `${a.turns[0].answer} ${JSON.stringify(a.turns[0].result)} ${k.asked.at(-1)?.user.slice(-300)}`);
-  await k.send('KELİME: ANANAS');
+  await check('as the first message of a session the command of the project is done with its words', () => a.turns[0].answer === 'Komut geldi: yelkenli' || `the model was asked: …${k.asked.at(-1)?.user.slice(-160)}`);
+  await k.send('/gemi sandal');
   await k.until(async () => (await k.session(id)).turns.length === 2, 'the next turn');
+  const a2 = (await drive(k, id)).s;
+  await check('… and as a later one', () => a2.turns[1].answer === 'Komut geldi: sandal' || `the model was asked: …${k.asked.at(-1)?.user.slice(-160)}`);
+  await k.send('KELİME: ANANAS');
+  await k.until(async () => (await k.session(id)).turns.length === 3, 'the next turn');
   await drive(k, id);
   await k.send('/compact');
-  await k.until(async () => (await k.session(id)).turns.length === 3, 'the next turn');
-  const c = (await drive(k, id)).s;
-  await check('/compact ends well, in words', () => ['answered', 'done'].includes(c.turns[2].result?.status) && !/summary of the conversation so far|<summary>/i.test(c.turns[2].answer ?? '') || JSON.stringify([c.turns[2].answer, c.turns[2].result]));
-  await k.send('NEYDİ?');
   await k.until(async () => (await k.session(id)).turns.length === 4, 'the next turn');
+  const c = (await drive(k, id)).s;
+  await check('/compact ends well, in words', () => ['answered', 'done'].includes(c.turns[3].result?.status) && !/summary of the conversation so far|<summary>/i.test(c.turns[3].answer ?? '') || JSON.stringify([c.turns[3].answer, c.turns[3].result]));
+  await k.send('NEYDİ?');
+  await k.until(async () => (await k.session(id)).turns.length === 5, 'the next turn');
   const d = (await drive(k, id)).s;
-  await check('it still knows', () => d.turns[3].answer === 'biliyorum' || d.turns[3].answer);
+  await check('it still knows', () => d.turns[4].answer === 'biliyorum' || d.turns[4].answer);
   rmSync(join(k.project, dir.split('/')[0]), { recursive: true, force: true });
 });
 
@@ -969,7 +973,7 @@ cell('The app closed while idle, while it asks and with a message waiting: the s
   await check('no agent of the closed app is left', () => !programsIn(k.project).length || programsIn(k.project).join());
   await k.go(`#/s/${asks}`);
   await turnOf(k).waitFor({ timeout: T(20_000) });
-  await check('it says that the app was closed', async () => { await turnOf(k).locator('.result').getByText(/Kurultay was closed while it worked/).waitFor({ timeout: T(20_000) }); return true; });
+  await check('it says that the app was closed', async () => { await turnOf(k).locator('.result').getByText(/Stopped: Kurultay was closed/).waitFor({ timeout: T(20_000) }); return true; });
   await check('the waiting message is in the box', async () => { const v = await k.until(async () => (await k.w.getByLabel('Message').inputValue()) || undefined, 'the box', 8000); return v === 'bekleyen mesaj' || v; });
   await turnOf(k).getByRole('button', { name: 'Discard', exact: true }).click({ timeout: T(20_000) });
   await k.w.locator('.modal.ask').last().getByRole('button', { name: 'Discard', exact: true }).click();
