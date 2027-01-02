@@ -30,6 +30,7 @@
 - **While the agent weighs a comment of a review, it may look around with a command** (`git log`, `ls`). Every command was refused without a word, and some models ended there without an answer. What it is not allowed to do, its plan and a question to you among it, stands in the log, and it goes on without it.
 - **A sub-agent can ask you from the first message on.** In the first seconds of a conversation Kurultay's own tools were not there yet, and one that was started then had no way to ask. The first message waits for them, two seconds at most.
 - **Ask: an answer that comes at once is shown.** A quick answer could end while its screen was still being read: *Thinking …* stood there until the question was opened again.
+- **A message that waited while the agent asked you goes with the next Send.** It is in the box again once you have answered, but on a busy computer Send and Enter did nothing there for a moment.
 - Two answers of the agent in one turn stand in two paragraphs; the second one began in the last line of the first.
 
 ## v0.6.7

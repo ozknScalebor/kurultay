@@ -2869,15 +2869,18 @@ function sessionScreen(id, projectArg, opts = {}) {
     back.addEventListener('remove', () => (picker = undefined));
     await fill().catch((e) => toast(e.message, true));
   }
+  // (once the answers are on their way the box is for a message again, also before the window has read that the question
+  // is over: a message that was put aside is in it, and Send sends that)
+  const answersIt = () => !!asking && !asking.aside && !asking.sent();
   input.addEventListener('keydown', (e) => {
-    if (asking && !asking.aside && e.key === 'Escape') {
+    if (answersIt() && e.key === 'Escape') {
       e.preventDefault();
       asking.aside = true;
       syncComposer();
       return;
     }
     // answering: Enter sends the answer (Shift+Enter is a new line)
-    if (asking && !asking.aside && e.key === 'Enter' && !e.shiftKey) {
+    if (answersIt() && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void asking.answer();
       return;
@@ -2906,7 +2909,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   let wasTesting = testingNow();
   const here = stillHere(el);
   async function send() {
-    if (asking && !asking.aside) return asking.answer();
+    if (answersIt()) return asking.answer();
     const sent = await files.send(sendBtn, async (text) => {
       if (!id) {
         const project = projSelect.value;
@@ -3039,7 +3042,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         }),
         h('div', { class: 'qfoot muted' }, sent ? 'Sending your answers …' : !q ? '' : !q.options.length ? 'Write your answer in the box below.' : q.multiSelect ? 'Pick one or more and press Enter, or write your own answer in the box below.' : 'Pick an option, or write your own answer in the box below.'));
     }
-    asking = { key, el, paint, answer, aside: false, current: () => { const i = cur(); return i < 0 || sent ? undefined : { i, n: qs.length, q: qs[i], picked: picked[i].size }; } };
+    asking = { key, el, paint, answer, aside: false, sent: () => sent, current: () => { const i = cur(); return i < 0 || sent ? undefined : { i, n: qs.length, q: qs[i], picked: picked[i].size }; } };
     paint();
     return el;
   }

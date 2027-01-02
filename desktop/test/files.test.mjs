@@ -904,6 +904,28 @@ test('a message that could not be sent comes back into the box with its files an
   await gone(files.map((x) => x.id), 'the files of the deleted session');
 });
 
+test('the agent is answered: the message that was put aside goes with the next Send, also before the window has read that the question is over', async () => {
+  const { id } = await call('sessions.start', { project, text: 'hello there' });
+  await until(async () => !(await call('sessions.get', { id })).running, 'its answer');
+  await call('sessions.send', { id, text: 'ASK ME' });
+  await call('sessions.box', { id, text: 'then the second part' });
+  await go(`#/s/${id}`);
+  const { area, input } = composer();
+  await w.locator('.composer.answering').waitFor();
+  assert.equal(await input.inputValue(), '');
+  const release = await hold('sessions.get');
+  await input.fill('Green');
+  await input.press('Enter');
+  await until(async () => (await input.inputValue()) === 'then the second part', 'the message in the box again');
+  await area.getByLabel('Send').click();
+  const r = await asked(/then the second part/);
+  assert.ok(r.all.includes('Green'), r.all.slice(-800));
+  assert.equal(await input.inputValue(), '');
+  await release();
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of it');
+  await call('sessions.remove', { id });
+});
+
 test('attached and never sent: gone from the disk when one goes on to another screen; one of a closed window too', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const { area, input } = composer();
