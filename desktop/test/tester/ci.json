@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:19:14.340243377",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"local:gitlab","only":"weighs a finding,a folder inside,git settings,while the models,the fixes in the files,made by the agent,notes:,stop: while,large change,second look,two reviews,create merge"}]
+  "at": "2027-01-02T12:19:19.765838548",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"local:gitlab","only":"keys and folds,compared with is,review again while,project is deleted,cannot be done,push refused,nothing found"}]
 }
