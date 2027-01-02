@@ -1,0 +1,301 @@
+{
+  "summary": "2 scenarios: 1 pass, 1 warn, 0 fail",
+  "results": [
+    {
+      "id": "D3-two-models-two-agents",
+      "title": "Everything at once on two models and two agents: a conversation, an Auto and a Manual Jira issue and two reviews, each on the model and the agent chosen for it",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 192.42,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai, glm-5.3-flash@zai2"
+        },
+        {
+          "turn": 2,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-5.3-flash@zai2, glm-4.5-air@zai"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "session: the model chosen",
+          "detail": "glm-4.5-air was chosen, glm-5.3-flash worked on it, too"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session: the agent chosen",
+          "detail": "OpenCode"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "KUR-85: the model chosen",
+          "detail": "glm-5.3-flash was chosen, glm-4.5-air worked on it, too"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86: the model chosen",
+          "detail": "glm-4.5-air, and no other one"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86: the agent chosen",
+          "detail": "OpenCode"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1: the model chosen",
+          "detail": "glm-5.3-flash, and no other one"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2: the model chosen",
+          "detail": "glm-4.5-air, and no other one"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2: the agent chosen",
+          "detail": "OpenCode 2.7.0"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session its own change",
+          "detail": "/toplamAdet/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-85 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-85 merge request",
+          "detail": "kurultay/KUR-85: src/siparis/Kalem.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-85 its own change",
+          "detail": "/indirimTutari/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-85 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/1"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86 merge request",
+          "detail": "kurultay/KUR-86: src/siparis/Urun.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86 its own change",
+          "detail": "/kdvliFiyat/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-86 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's folder",
+          "detail": "on main, its commit as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's own note",
+          "detail": "kept as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1",
+          "detail": "draft · 1 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2",
+          "detail": "draft · 3 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing published",
+          "detail": "the reviews are drafts"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "reviewed branches",
+          "detail": "as they were"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "models",
+          "detail": "2 model(s) answered: glm-4.5-air 22 ok, 1 failed · glm-5.3-flash 19 ok, 1 failed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Siparis.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 190.594
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 190.594
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Urun.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 190.594
+        },
+        {
+          "n": 4,
+          "status": "answered",
+          "files": [],
+          "seconds": 190.594
+        },
+        {
+          "n": 5,
+          "status": "answered",
+          "files": [],
+          "seconds": 190.594
+        }
+      ]
+    },
+    {
+      "id": "R2-local-review-to-agent",
+      "title": "Local review: the most serious finding is sent to the agent, which weighs it, changes nothing yet, and fixes it once the person says so",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 144.912,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "src/humanize/bounds\\.py changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "findings",
+          "detail": "1 (at least 1): src/humanize/bounds.py:6 blocker (fix)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fixed in the file",
+          "detail": "src/humanize/bounds.py: as expected"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "sent to the agent",
+          "detail": "finding f1 → session 2027-01-02T13-56-42-2bfbcc"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "weighed first",
+          "detail": "nothing changed until the person said so"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 14.029
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/humanize/bounds.py",
+            "tests/test_bounds.py"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 78.185
+        }
+      ]
+    }
+  ]
+}

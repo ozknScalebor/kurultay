@@ -1,0 +1,29 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.36.1",
+  "summary": "Değişiklik, değeri `[low, high]` aralığına kırpan yeni bir `limit` fonksiyonu içeren yeni bir modül (`src/humanize/bounds.py`) ekliyor. Mantık hatası kaydettim: üst sınır dalı (`value > high`) `low` döndürüyor, `high` döndürmesi gerekirken — bu, fonksiyonun ana kullanım senaryosunda yanlış sonuç üretir. Repoda bu modülü kullanan hiçbir kod ve test yok; dolayısıyla çağıran taraf etkisini ve gelecekteki kullanım beklentilerini kontrol edemedim, ayrıca read-only inceleme yaptığım için kodu çalıştırarak doğrulama yapmadım.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "value > high durumunda low döndürülüyor; docstring değeri [low, high] aralığına kırpma vaat ediyor, yani burada high dönmeli. Örneğin limit(10, 0, 5) 5 yerine 0 döndürüyor — fonksiyonun ana amacı olan üst sınır durumu tamamen yanlış. Yeni fonksiyon için test de yok; value > high case'ini kontrol eden tek bir test bu hatayı yakalardı.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "sent": {
+    "id": "f1",
+    "session": "2027-01-02T13-56-42-2bfbcc"
+  },
+  "weighed": {
+    "changed": []
+  },
+  "final": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

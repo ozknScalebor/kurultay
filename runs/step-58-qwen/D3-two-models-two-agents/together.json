@@ -1,0 +1,160 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 4,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 2,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-85",
+      "on": "glm-5.3-flash",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-85",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-ZNQTd2_app.issues\\KUR-85",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 12,
+          "failed": 1
+        },
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-86",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1",
+      "branch": "kurultay/KUR-86",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\local\\D3-two-models-two-agents-mine-796b689a\\KUR-86",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 10,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "on": "glm-5.3-flash",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) bir long döndürür; long / 100 ise integer division olduğu için kuruş basamağı tamamen atılır. Örneğin 3 × 12,50 TL = 37,50 iken toplam() artık 37,0 döner; javadoc'taki \"rounded to two decimals\" sözü ve ozet() çıktısı da yanlış olur. Mevcut testler (25,00 / 55,00 / 0,00) tam lira tutarlar kullandığı için bu hatayı görmüyor. Böleni 100.0 yapınca long → double promotion geri gelir ve davranış eski haline döner."
+        }
+      ],
+      "summary": "Değişiklik, `Siparis.toplam()` içindeki yuvarlamayı `/ 100.0` yerine `/ 100` yazarak sadeleştirmeyi hedefliyor; diff tüm dosyayı yeniden yazmış gibi görünse de içerikte tek satır değişmiş durumda. Ancak bu sadeleştirme `Math.round`'ın `long` döndürmesiyle birleşince integer division oluşuyor ve kuruş bilgisi kayboluyor — sadeleştirme değil, davranış bozulması. Derleyiciyi veya testleri burada çalıştıramadığım için doğrulamayı kod okuyarak yaptım; mevcut test paketinin yalnızca tam lira tutarlar kullandığını ve bu yüzden hatayı yakalamadığını test dosyasından okuyarak teyit ettim.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode 2.7.0",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "integer division hatası: `yuzde` int olduğu için `yuzde / 100` ifadesi 1–99 aralığındaki tüm oranlarda 0 döner; indirim sessizce yok sayılır ve metot tam fiyatı verir. Örneğin 100.0 liralık ürün için `indirimliFiyat(25)` 75.0 yerine 100.0 döndürür. Bölmeyi double yapın: `yuzde / 100.0`."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "javadoc 0–100 diyorsa da aralık kontrolü yok: `indirimliFiyat(150)` bugün bile negatif fiyat döndürüyor (`150/100 == 1`), negatif `yuzde` ise fiyatı büyütüyor. Sınıfın kendi kuralı (constructor) ve Kalem'in constructor'ı aynı aralığı IllegalArgumentException ile doğruluyor; burada da aynı kontrolü ekleyin."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "nit",
+          "body": "Yeni davranış için test yok: SiparisTest'te örneğin `esit(9.375, kalem.indirimliFiyat(25), \"discounted price\")` gibi tek bir satır, yukarıdaki integer division hatasını da yakalardı."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzde bazlı indirimli birim fiyatı hesaplayan yeni bir metot (`indirimliFiyat`) ekliyor; mevcut constructor, accessor'lar ve diğer sınıflar olduğu gibi kalıyor. Ana sorun, `yuzde / 100` bölmesinin integer division olması: 1–99 arasındaki tüm indirim oranları sessizce yok sayılıyor ve metot tam fiyatı döndürüyor — yani metodun tek amacı şimdiki haliyle çalışmıyor. Ayrıca javadoc'taki 0–100 sözleşmesi doğrulanmıyor ve yeni davranış teste sahip değil.\n\nProjeyi derlemedim/çalıştırmadığım için test çıktısını göremedim; `indirimliFiyat`'ın henüz bir çağıranı olmadığından sipariş toplamına entegrasyon etkisini koddan doğrulayamadım. MR dışındaki `Kalem.tutar()` (src/siparis/Kalem.java:26) aynı ifadeyi kullanıyor ve muhtemelen aynı integer division hatasını içeriyor — bu MR'ın kapsamı dışında ama değdirmeye değer.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 22,
+      "failed": 1
+    },
+    "glm-5.3-flash": {
+      "answered": 19,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 190.594
+}
