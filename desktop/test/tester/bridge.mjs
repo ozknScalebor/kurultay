@@ -38,7 +38,9 @@ const withoutNotices = (s) => s
   .replace(/<qwen:user-prompt-submit-context>[^]*?<\/qwen:user-prompt-submit-context>\s*/g, '')
   // (the line above a picture a tool gave: the picture comes in a message of its own)
   .replace(/^(\[The picture \w+ gave\]|\[?Attached (media|image\(s\)) from tool result:?\]?|\(attached media from previous tool call\))[^\n]*$/gm, '')
-  .trim();
+  .trim()
+  // (the same with the picture's place alone above it, and Kurultay's line for a model that sees none)
+  .replace(/^(?:(?:[A-Za-z]:)?[\\/][^\n]*\.(?:png|jpe?g|gif|webp|bmp)\s*)?(?:\[A picture was given here,[^\]]*\])?$/i, '');
 const UNREAD = /has not been read( in this session)?|must (be )?read (it|the file)|read it first|Read the file|changed since it was (last )?read|modified since (it was |you )?(last )?read|must use (the )?read/i;
 const OWN_NUDGE = /^(Your previous response had no visible output|Your last response hit the output token limit|Output token limit hit\. |Your response above was cut off mid-stream|\[Your previous )/;
 const REFUSED = /user (has )?(doesn't want|rejected|refused|declined|denied)|permission (denied|rejected)|rejected (this|the) (tool|permission)|was rejected|not allowed|The user (said no|does not)/i;
@@ -166,7 +168,11 @@ export function asStandIn(r) {
       if (OWN_NUDGE.test(raw.trim())) continue;
       const words = withoutNotices(raw);
       const pictures = Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'image_url') : [];
-      if (!words && !pictures.length) continue;
+      if (!words && !pictures.length) {
+        const unseen = /\[A picture was given here,[^\]]*\]/.exec(raw)?.[0];
+        if (unseen && out.at(-1)?.role === 'tool' && typeof out.at(-1).content === 'string') out.at(-1).content += `\n${unseen}`;
+        continue;
+      }
       // (a picture a tool gave comes in a message of its own: servers take none in a tool's)
       if (!words && out.at(-1)?.role === 'tool') {
         const at = out.at(-1);
