@@ -131,13 +131,21 @@ export function asQwenReads(p: string): string {
   return process.platform === 'win32' ? at : at.replace(/\\([ \t()[\]{};|*?$`'"#&<>!~,])/g, '$1');
 }
 
+/**
+ * The project as Qwen Code calls it: links are followed, but what Windows knows by two names keeps the one it was opened
+ * by – a short name ("PROJE~1"), the letter of a network drive. (realpathSync.native tells the other one)
+ */
+function asQwenStands(root: string): string {
+  try { return realpathSync(root); } catch { return resolve(root); }
+}
+
 /** The folders a search by file name looks in, in full; none: its pattern may go up again further on, it can be anywhere. */
 export function searchPlaces(input: { pattern?: unknown; path?: unknown } | undefined, root: string): string[] | undefined {
   const { pattern, path } = input ?? {};
   const base = typeof path === 'string' && path ? inFull(path, root) : root;
   // (it takes the folder it searches off a full pattern as the folder is called: "Proje [2024]" is a name there, and no pattern;
-  // one it is not given is the project by its real name)
-  const below = typeof pattern === 'string' && isAbsolute(pattern) && !/\{|(^|[\\/])\.\.([\\/]|$)/.test(pattern) ? relative(base === root ? realPlace(root) ?? resolve(root) : resolve(base), pattern) : '';
+  // one it is not given is the project)
+  const below = typeof pattern === 'string' && isAbsolute(pattern) && !/\{|(^|[\\/])\.\.([\\/]|$)/.test(pattern) ? relative(base === root ? asQwenStands(root) : resolve(base), pattern) : '';
   if (below && !/^\.\.([\\/]|$)/.test(below) && !isAbsolute(below)) return searchPlaces({ pattern: below.replaceAll(sep, '/'), path }, root);
   const each = typeof pattern === 'string' ? alternatives(pattern) : undefined;
   if (!each) return undefined;
