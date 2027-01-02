@@ -102,12 +102,32 @@ export interface AgentSpec {
   ready?(o: { home: string; installDir: string; say?: (text: string) => void }): Promise<{ left?: string }>;
   /** a conversation went on in an earlier version of the agent after this one took it over: this one would go on without what was said there */
   behind?(o: { home: string; id: string }): Promise<boolean>;
-  /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one */
+  /** a message that is a command of the agent which ends its conversation: what follows is kept under an id it does not tell, so Kurultay opens a new one (see `endsTalk`) */
   anew?: RegExp;
+  /** has the project, or the person, a command of this name? That one runs then, and the agent's own of that name does not */
+  hasCommand?(project: string, name: string): boolean;
   /** the folders outside the project it reads by itself, by its home: what it keeps of long outputs and tells the model of, its skills. Nobody is asked about a reading there */
   reads?(home: string): string[];
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
+}
+
+/**
+ * Does this message end the agent's conversation (AgentSpec.anew)? Not when the project has a command of that name: that one
+ * runs. `own`: whether the agent lists one of that name as its own, once it has said which commands it has.
+ */
+export function endsTalk(spec: AgentSpec, message: string, project: string, own?: (name: string) => boolean): boolean {
+  const [, name] = (spec.anew?.test(message) && /^\/(\S+)/.exec(message)) || [];
+  return !!name && (own ? own(name) : !spec.hasCommand?.(project, name));
+}
+
+/**
+ * "/clear" with more behind it, in other lines: to the agent all of it is the command, and what was to be done then was lost.
+ * The command, and what is the message after it. (Words in its own line stay with it when nothing follows: "/new let us begin".)
+ */
+export function behindCommand(message: string): { command: string; rest: string } | undefined {
+  const [, command, rest] = /^(\/\S+)([^\n]*\n[\s\S]*\S)/.exec(message) ?? [];
+  return command && rest ? { command, rest: rest.trim() } : undefined;
 }
 
 /** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start, an edit or a command */
@@ -322,6 +342,9 @@ export const qwen: AgentSpec = {
   askPersonTool: true,
   // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
   anew: /^\/(clear|reset|new)(\s|$)/,
+  // (also a skill of that name)
+  hasCommand: (project, name) => ['md', 'toml'].some((x) => existsSync(join(project, '.qwen', 'commands', `${name}.${x}`)))
+    || [join(project, '.qwen'), join(project, '.agents'), join(homedir(), '.agents')].some((d) => existsSync(join(d, 'skills', name, 'SKILL.md'))),
   // (Storage.getProjectTempDir, getUserSkillsDirs, … of its own: a sub-agent's reading outside the project comes to Kurultay, see subAgentHook)
   reads: (home) => [...['tmp', 'skills', 'extensions', 'workflows', 'plans'].map((d) => join(home, 'qwen', d)), join(homedir(), '.agents', 'skills')],
   // (its questions with their options, not as text)

@@ -43,7 +43,7 @@ import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import type { StuckAnswer } from '../agents/gateway.js';
 import { textCallError } from '../agents/text-call.js';
-import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
+import { AGENT_IDS, AGENTS, behindCommand, endsTalk, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
@@ -1080,7 +1080,9 @@ export class DesktopService extends EventEmitter {
       case 'sessions.send': {
         // (a turn that runs: what waits for it is looked at when it begins)
         if (!this.running.has(s('id'))) this.windowHolds('session', s('agent') || this.get(s('id')).agent?.id || '', typeof p.model === 'string' ? p.model : this.get(s('id')).model);
-        const r = this.sendWritten(s('id'), fewFiles(s('text')), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+        const [first, ...later] = this.asWritten(this.get(s('id')), fewFiles(s('text')));
+        const r = this.sendWritten(s('id'), first, modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+        for (const text of later) this.sendWritten(s('id'), text, modeOf(s('mode')));
         this.setBox(s('id'), '');
         return r;
       }
@@ -2045,9 +2047,25 @@ export class DesktopService extends EventEmitter {
     return turns.map((t) => ({ ...t, text: t.parts.join('\n\n') }));
   }
 
-  /** Does this text end the conversation of the session's agent ("/clear")? By its words: a command of the project may have that name */
+  /** Does this text end the conversation of the session's agent ("/clear")? */
   private endsTalk(s: SessionData, text: string): boolean {
-    return !!AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))].anew?.test(text);
+    return endsTalk(AGENTS[agentFor(s.agent?.id ?? this.agentChoice('session'))], text, s.project);
+  }
+
+  /**
+   * A text that is sent, as the messages it was written as: where a stopped turn put what waited back into the box, a line
+   * "/clear" in it was a message of its own – with words before it the agent took it for one of them. (In a text written as
+   * one, a pasted one say, it is a line like any other.)
+   */
+  private asWritten(s: SessionData, text: string): [string, ...string[]] {
+    if (!s.box) return [text];
+    const parts = [''];
+    for (const x of text.split(/(\n\s*\n)/)) {
+      if (!x.includes('\n') && this.endsTalk(s, x.trim())) parts.push(x, '');
+      else parts.push(parts.pop()! + x);
+    }
+    const [first = text, ...later] = parts.filter((x) => x.trim());
+    return [first, ...later];
   }
 
   /** A message to wait for the turn that runs: the next turn has all that was written, in order (see `waiting`) */
@@ -3520,8 +3538,8 @@ export class DesktopService extends EventEmitter {
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
-    // what waited beside "/clear" comes back from a stopped turn as one text: the command is a turn of its own here, too
-    const [, command, rest] = (this.endsTalk(s, text) && /^([^\n]+)\n\s*\n([\s\S]*\S)/.exec(text)) || [];
+    // "/clear" with what is to be done then below it: the command is a turn of its own, and the rest the next one
+    const { command, rest } = (this.endsTalk(s, text) && behindCommand(text)) || {};
     if (command) text = command;
     const log = new WorkLog('session');
     // one kind of turn: the agent reads from the message whether to answer, plan or change – no mode is chosen
@@ -3686,7 +3704,6 @@ export class DesktopService extends EventEmitter {
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
       if (e.type === 'llm.request' && sent) hear();
-      if (e.type === 'llm.request' && sent && e.data?.tools) worked = true;
       if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
         const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
@@ -3724,10 +3741,6 @@ export class DesktopService extends EventEmitter {
     /** the message is a command that ends the agent's conversation: nothing is told beside it – and it did end it */
     let alone = false;
     let ended = false;
-    /** what a new conversation is told at its start, beside the rules: with the next message when nothing could be told beside this one */
-    const owed: string[] = [];
-    /** the model worked in this turn (a request with tools: not the one for the conversation's name) */
-    let worked = false;
     /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
     const has = () => heard || (sent && !!sid && !!h?.rt.answered.has(sid));
     let agentWas: SessionData['agent'];
@@ -3880,9 +3893,7 @@ export class DesktopService extends EventEmitter {
         s.agent.guide = textHash(guide.text);
         s.agent.skills = [];
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
-        if (gone.length) owed.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
-        told.push(...owed);
-        if (earlier) owed.push(`Earlier in this session:\n${earlier}`);
+        if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
       }
       // … and has them before its first message: a sub-agent it starts has only those that are there then, and one without
       // Kurultay's question tool cannot ask the person. Waited for while the folder is recorded, a moment at most
@@ -3892,7 +3903,6 @@ export class DesktopService extends EventEmitter {
       const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(earlierOnes().flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
       if (pictures) {
         told.push(pictures);
-        if (fresh) owed.push(pictures);
         log.step('info', 'the pictures of earlier messages are given to the agent again', [], { stage: 'agent' });
       }
       // which agent works on it: said when it is not the one of the session's turn before
@@ -3988,7 +3998,7 @@ export class DesktopService extends EventEmitter {
       const notes = had.filter((n) => !isUnread(n, t.text));
       const asked = withWords(t.text);
       // (a command that ends the conversation is one only when it stands alone)
-      alone = h.rt.ends(asked);
+      alone = await h.rt.ends(asked);
       const message = alone ? asked : [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
@@ -4017,9 +4027,8 @@ export class DesktopService extends EventEmitter {
         stop = await h.rt.prompt(sid, refusedTell(r!.what, h.rt.givenUp(sid)), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
-      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error.
-      // Nor is a command of the project with that name, at which the model works)
-      ended = alone && !worked && stop === 'end_turn' && !ctl.signal.aborted;
+      // (one that did not work – something still runs in the background – is no end of it: the agent says so with an error)
+      ended = alone && stop === 'end_turn' && !ctl.signal.aborted;
       if (ended) {
         this.forgetTalks(this.talkOf(s));
         s.agent = { id: agent };
@@ -4096,14 +4105,9 @@ export class DesktopService extends EventEmitter {
     } finally {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
-      if (!has() && agentWas) s.agent = agentWas;
-      // (it ended nothing, or it is a command of the project: the conversation goes on, and hears the rules with the next one)
-      else if (alone && !ended && agentWas) {
-        s.agent = { ...agentWas, sessionId: s.agent!.sessionId, guide: agentWas.guide ?? '' };
-        s.notes = [...owed, ...(s.notes ?? [])];
-      }
+      if ((!has() || (alone && !ended)) && agentWas) s.agent = agentWas;
       if (has()) notesTold();
-      else if (!(h ? h.rt.ends(t.text) : this.endsTalk(s, t.text))) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      else if (!this.endsTalk(s, t.text)) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];

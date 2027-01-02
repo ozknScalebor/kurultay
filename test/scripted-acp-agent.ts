@@ -124,7 +124,7 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
 const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 
 /** (as OpenCode: a moment after the conversation is open) */
-const sayCommands = (s: Session): void => void setTimeout(() => update(s.id, { sessionUpdate: 'available_commands_update', availableCommands: ['init', ...commandsOf(s.cwd)].map((name) => ({ name })) }), 20);
+const sayCommands = (s: Session): void => void setTimeout(() => update(s.id, { sessionUpdate: 'available_commands_update', availableCommands: [...['init', 'clear'].filter((name) => !commandsOf(s.cwd).includes(name)).map((name) => ({ name, _meta: { source: 'builtin-command' } })), ...commandsOf(s.cwd).map((name) => ({ name, _meta: { source: 'skill-dir-command' } }))] }), 20);
 /** the project's own commands */
 function commandsOf(cwd: string): string[] {
   const d = join(cwd, '.qwen', 'commands');

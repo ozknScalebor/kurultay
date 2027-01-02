@@ -311,6 +311,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     seen = [];
     for (const command of ['/clear', '/reset', '/new x']) {
       assert.match(command, AGENTS.qwen.anew!);
+      assert.equal(await s.h.rt.ends(command), true, 'it lists "clear" as its own');
       const r = await s.say(command);
       assert.deepEqual([r.stop, r.said, seen.length], ['end_turn', 'Context cleared. Previous messages are no longer in context.', 0]);
     }
@@ -333,5 +334,26 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     script = () => ({ content: 'Heard.' });
     await busy.say('Which word?');
     assert.match(seen.at(-1)!.messages.map(wordsOf).join('\n'), /CEVIZ/);
+  });
+
+  it('… which a command or a skill of the project with that name takes the place of: it runs, with all the words behind it', async () => {
+    script = () => ({ content: 'Heard.' });
+    const work = project();
+    mkdirSync(join(work, '.qwen', 'commands'), { recursive: true });
+    writeFileSync(join(work, '.qwen', 'commands', 'clear.md'), 'EMPTY THE CACHE OF {{args}}\n');
+    writeFileSync(join(work, '.qwen', 'commands', 'new.toml'), 'prompt = "SCAFFOLD {{args}}"\n');
+    mkdirSync(join(work, '.agents', 'skills', 'reset'), { recursive: true });
+    writeFileSync(join(work, '.agents', 'skills', 'reset', 'SKILL.md'), '---\nname: reset\ndescription: resets the database\n---\nDROP ALL TABLES\n');
+    const s = await session({}, work);
+    await s.say('The word is ANANAS');
+    for (const [command, heard] of [['/clear prod\n\nand test', /EMPTY THE CACHE OF prod\n\nand test/], ['/new Button\nin blue', /SCAFFOLD Button\nin blue/], ['/reset', /DROP ALL TABLES/]] as const) {
+      const name = /\w+/.exec(command)![0];
+      assert.deepEqual([AGENTS.qwen.hasCommand!(work, name), await s.h.rt.ends(command)], [true, false], name);
+      seen = [];
+      assert.equal((await s.say(command)).said, 'Heard.');
+      const all = seen.at(-1)!.messages.map(wordsOf).join('\n');
+      assert.match(all, heard);
+      assert.match(all, /ANANAS/, 'the conversation goes on');
+    }
   });
 });

@@ -125,13 +125,42 @@ describe('a message that begins the agent\'s conversation anew', () => {
       for (const text of ['/clear', 'Three']) await svc.call('sessions.send', { id, text });
       const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 3 ? x : undefined; }, 60_000, 'the turns after Stop');
       assert.deepEqual([s.turns.map((t) => t.text), ((await svc.call('sessions.takeUnsent', { id })) as { text: string }).text], [['Begin', '/clear', 'Three'], 'One\n\n/clear\n\nTwo']);
-      // … and sent from there again: the command is still a turn of its own, and what stood below it the next one
-      const text = '/clear\n\nNow do Y\n\nand Z';
-      await svc.call('sessions.send', { id, text });
-      const all = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === 5 ? x : undefined; }, 60_000, 'the turn below the command');
-      assert.deepEqual(all.turns.slice(3).map((t) => [t.text, !!t.anew]), [['/clear', true], ['Now do Y\n\nand Z', false]]);
-      assert.deepEqual(heard, [`${told(project)}Now do Y\n\nand Z`]);
+      // … and sent from there again: three turns, as it was meant – also when the app was closed meanwhile
+      const sent = async (text: string, n: number) => {
+        const { turns: { length } } = await kit.session(svc, id);
+        await svc.call('sessions.send', { id, text });
+        const all = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length >= length + n ? x : undefined; }, 60_000, 'the turns of the text');
+        return all.turns.slice(length).map((t) => [t.text, !!t.anew]);
+      };
+      await again();
+      assert.equal(((await svc.call('sessions.takeUnsent', { id })) as { text: string }).text, 'One\n\n/clear\n\nTwo');
+      assert.deepEqual(await sent('One\n\n/clear\n\nTwo\n\nand so on', 3), [['One', false], ['/clear', true], ['Two\n\nand so on', false]]);
+      assert.deepEqual(heard, [`${told(project)}Two\n\nand so on`]);
+      // (a text written as one, with such a line in it, is one message)
+      assert.deepEqual(await sent('What does this do?\n\n/clear\n\nTell me', 1), [['What does this do?\n\n/clear\n\nTell me', false]]);
+      assert.equal(heard.length, 2);
     } finally { kit.script = script; }
+  });
+
+  it('with what is to be done then below it, in one message: that is the next turn, with all of its words and its files', async () => {
+    const project = kit.project({ 'a.txt': 'a\n' });
+    const pic = (await svc.call('files.add', { name: 'picture.png', path: file('picture.png') })) as { mark: string };
+    const id = await start(project, 'The word is ANANAS');
+    await kit.ended(svc, id);
+    for (const [text, command, rest] of [
+      ['/clear\nNow do Y', '/clear', 'Now do Y'],
+      ['/clear\n\nNow do Y\n\nand Z', '/clear', 'Now do Y\n\nand Z'],
+      ['/new Build the login page\n\nIt has two fields.', '/new', 'Build the login page\n\nIt has two fields.'],
+      [`/clear What is in it?\n\n${pic.mark}`, '/clear', `What is in it?\n\n${pic.mark}`],
+    ]) {
+      const { turns: { length } } = await kit.session(svc, id);
+      await svc.call('sessions.send', { id, text });
+      const s = await until(async () => { const x = await kit.session(svc, id); return !x.running && x.turns.length === length + 2 ? x : undefined; }, 60_000, 'the turn below the command');
+      assert.deepEqual(s.turns.slice(length).map((t) => [t.text, !!t.anew]), [[command, true], [rest, false]]);
+      assert.equal(heard.length, 1, 'the conversation is a new one');
+      assert.ok(heard[0].startsWith(told(project)) && heard[0].includes(rest.replace(pic.mark, '').trim()), heard[0]);
+      if (rest.includes(pic.mark)) assert.match(heard[0], /picture\.png/);
+    }
   });
 
   it('one the agent refuses – a command still runs in the background – ends nothing, and what was to be told is told with the next message', async () => {
@@ -226,8 +255,12 @@ describe('a message that begins the agent\'s conversation anew', () => {
       await send(id, 'make it blue');
       assert.equal(heard.length, 3);
       assert.ok(heard[0].includes('ANANAS'), heard.join('\n---\n'));
+      // … with all that stands below it
+      const long = `/${name} component Button\n\nIt has a label.`;
+      const s = await send(id, long);
+      assert.deepEqual([s.turns.length, s.turns.at(-1)!.text, heard.at(-1)], [4, long, long]);
       // … also as the first message, and after another agent: the conversation stays, and what stands before a first message
-      // (the rules, what was said to the other agent) is told once – with the next one when the command went alone
+      // (the rules, what was said to the other agent) is told once
       const first = await start(project, `/${name} component Button`);
       await kit.ended(svc, first);
       await send(first, 'make it blue');
@@ -242,9 +275,42 @@ describe('a message that begins the agent\'s conversation anew', () => {
       for (const [all, words] of [[mine, 'Instructions for this project'], [heard, 'KIRAZ']] as const) {
         assert.deepEqual(all.map((m) => m.split('\n').at(-1)), [`/${name} component Button`, 'make it blue', 'and now red'], 'one conversation');
         assert.equal(all.join('\n').split(words).length, words === 'KIRAZ' ? 3 : 2, all.join('\n---\n'));
-        if (name === 'clear') assert.ok(all[0].startsWith('/clear') && all[1].includes(words), all.join('\n---\n'));
+        assert.ok(all[0].includes(words), all.join('\n---\n'));
       }
+      // (told once, too, when the agent changes again right after it)
+      const third = await start(project, 'The word is KIRAZ', 'opencode');
+      await kit.ended(svc, third);
+      for (const [agent, text] of [['qwen', `/${name} component Button`], ['opencode', 'Go on']] as const) {
+        await svc.call('sessions.setAgent', { id: third, agent });
+        await send(third, text);
+      }
+      assert.deepEqual([heard.length, heard[0].split('Earlier in this session').length], [1, 2], heard[0]);
     }
+  });
+
+  it('… also after a restart, with the pictures of before, and stopped before the agent had it: it is told of it', async () => {
+    const script = kit.script;
+    const project = kit.project({ 'a.txt': 'a\n', '.qwen/commands/clear.md': 'Clear the cache: {{args}}\n' });
+    const pic = (await svc.call('files.add', { name: 'picture.png', path: file('picture.png') })) as { mark: string };
+    const id = await start(project, `look ${pic.mark}`);
+    await kit.ended(svc, id);
+    await again();
+    await send(id, '/clear the cache');
+    assert.match(heard.at(-1)!, /given again because you do not have it any more[^\n]*picture\.png\]\n\n\/clear the cache\n/);
+    const go = join(project, 'go');
+    kit.script = (o) => (o.user.includes('Begin') && !o.step ? { toolCall: { name: 'read_file', args: { path: 'a.txt', until: go } } } : script(o));
+    try {
+      const first = await start(project, 'Begin');
+      await until(async () => (await kit.session(svc, first)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => l.what.includes('a.txt')), 30_000, 'the step');
+      const second = await start(project, '/clear the cache');
+      await until(async () => (await kit.session(svc, second)).turns[0].log.stages.flatMap((s) => s.lines).some((l) => /another session works in this folder/.test(l.what)), 30_000, 'it waits for the folder');
+      await svc.call('sessions.stop', { id: second });
+      await kit.ended(svc, second);
+      writeFileSync(go, '');
+      await kit.ended(svc, first);
+      await send(second, 'go on with it');
+      assert.match(heard[0], /had written this and stopped it[\s\S]*\/clear the cache[\s\S]*go on with it$/);
+    } finally { kit.script = script; }
   });
 
   it('the command line: --continue after it finds no conversation to go on with', async () => {
@@ -260,5 +326,10 @@ describe('a message that begins the agent\'s conversation anew', () => {
     await run('Which word?');
     assert.equal(heard.length, 1);
     assert.doesNotMatch(heard[0], /ANANAS/);
+    // (with the next message below it: that one is answered, in a new conversation)
+    assert.match((await run('/clear\nThe word is KIRAZ')).answer, /heard: The word is KIRAZ$/);
+    assert.equal(heard.length, 1);
+    await run('Which word?');
+    assert.match(heard.join('\n---\n'), /KIRAZ[\s\S]*\n---\nWhich word\?$/);
   });
 });

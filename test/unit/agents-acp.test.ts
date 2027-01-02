@@ -584,16 +584,28 @@ describe('agent runtime', () => {
   });
 
   it('a command that ends the conversation is none when the project has one of that name', async () => {
-    const rt = runtime({ spec: { ...fakeSpec, anew: /^\/(clear|reset|new)(\s|$)/ } });
+    const spec = { ...fakeSpec, anew: /^\/(clear|reset|new)(\s|$)/ };
+    let rt = runtime({ spec });
     await rt.start();
-    const s = await rt.newSession('/w');
-    const ends = () => ['/clear', '/new', '/new component Button', '/reset', '/newsletter', 'say /new'].map((m) => rt.ends(m));
-    assert.deepEqual(ends(), [true, true, true, true, false, false]);
-    await rt.prompt(s.sessionId, `script ${JSON.stringify([{ update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'clear' }, { name: 'new' }] } }])}`);
-    assert.deepEqual(ends(), [true, false, false, true, false, false], '(its own list has "clear" and not the other names of it)');
+    let s = await rt.newSession('/w');
+    const ends = () => Promise.all(['/clear', '/new', '/new component Button', '/reset', '/newsletter', 'say /new'].map((m) => rt.ends(m)));
+    const list = (...own: Array<[string, string?]>) => rt.prompt(s.sessionId, `script ${JSON.stringify([{ update: { sessionUpdate: 'available_commands_update', availableCommands: own.map(([name, source]) => ({ name, ...(source ? { _meta: { source } } : {}) })) } }])}`);
+    assert.deepEqual(await ends(), [true, true, true, true, false, false]);
+    await rt.close();
+    rt = runtime({ spec });
+    await rt.start();
+    s = await rt.newSession('/w');
+    // (it says which it has a moment after the conversation is open: the first message waits for that)
+    const early = rt.ends('/new component Button');
+    await list(['clear', 'builtin-command'], ['new', 'skill-dir-command']);
+    assert.equal(await early, false);
+    assert.deepEqual(await ends(), [true, false, false, true, false, false], '(its own list has "clear" and not the other names of it)');
+    // … also "clear" itself; and a command that is taken out of the project again is none
+    await list(['clear', 'skill-dir-command']);
+    assert.deepEqual(await ends(), [false, true, true, true, false, false]);
     await rt.close();
     const other = runtime();
-    assert.equal(other.ends('/clear'), false, 'an agent without such a command');
+    assert.equal(await other.ends('/clear'), false, 'an agent without such a command');
   });
 
   it('lines of its own Qwen Code sends as the agent\'s – when a conversation is resumed, when a command in the background has ended – are not its answer', async () => {

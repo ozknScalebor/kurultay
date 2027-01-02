@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { agentEnv } from '../../src/agents/fence.js';
-import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, qwenWindow, type LaunchContext } from '../../src/agents/specs.js';
+import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, behindCommand, endsTalk, isAgentId, merge, qwenWindow, type LaunchContext } from '../../src/agents/specs.js';
 
 /** How each bundled agent is pointed at the gateway and kept offline – the files and environment Kurultay gives it. */
 
@@ -268,6 +268,23 @@ describe('bundled agents', () => {
     const args = (id: (typeof AGENT_IDS)[number]) => AGENTS[id].interactive!(AGENTS[id].prepare(ctx({ node: { command: '/n' } })).args);
     assert.deepEqual(args('opencode'), ['--standalone']);
     assert.equal(args('qwen').includes('--acp'), false);
+  });
+
+  it('a message that ends the agent\'s conversation: its own command, not one the project has of that name; what stands below it is another message', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'k-spec-'));
+    const ends = (m: string) => endsTalk(AGENTS.qwen, m, dir);
+    for (const m of ['/clear', '/reset', '/new', '/new let us begin again', '/clear\nNow do Y']) assert.equal(ends(m), true, m);
+    for (const m of ['/newsletter is broken', '/clear/all', 'say /clear', ' /clear', '/init']) assert.equal(ends(m), false, m);
+    assert.equal(endsTalk(AGENTS.opencode, '/clear', dir), false, 'OpenCode has none');
+    for (const [file, m] of [['.qwen/commands/clear.md', '/clear'], ['.qwen/commands/new.toml', '/new Button'], ['.agents/skills/reset/SKILL.md', '/reset']] as const) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), 'x');
+      assert.equal(ends(m), false, file);
+    }
+    // what the agent says of it counts, once it has said it
+    assert.deepEqual([endsTalk(AGENTS.qwen, '/clear', dir, () => true), endsTalk(AGENTS.qwen, '/new x', dir, (name) => name !== 'new')], [true, false]);
+    assert.deepEqual(['/clear\nNow do Y', '/clear  \n\n Now\n\ndo Y \n', '/new Build it\n\nwith two fields', '/new let us begin again', '/clear\n\n', '/clear'].map(behindCommand),
+      [{ command: '/clear', rest: 'Now do Y' }, { command: '/clear', rest: 'Now\n\ndo Y' }, { command: '/new', rest: 'Build it\n\nwith two fields' }, undefined, undefined, undefined]);
   });
 
   it('merge: nested objects merge, the second wins, arrays are replaced', () => {

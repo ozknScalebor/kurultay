@@ -13,7 +13,7 @@ import { projectStateDir } from '../config.js';
 import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
 import { AgentHost, agentFor, userMcpServers } from './host.js';
-import { AGENTS, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { AGENTS, behindCommand, endsTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
 import { textCallError } from './text-call.js';
 
 export interface CliRunOptions {
@@ -88,7 +88,10 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
     let sid: string | undefined;
     const file = lastFile(app.root, agent);
-    if (o.resume && existsSync(file) && h.rt.canLoad) {
+    // ("/clear" with what is to be done then below it: that is a new conversation)
+    const { rest } = (endsTalk(h.rt.spec, message, app.root) && behindCommand(message)) || {};
+    if (rest) message = rest;
+    if (o.resume && !rest && existsSync(file) && h.rt.canLoad) {
       const last = (JSON.parse(readFileSync(file, 'utf8')) as { sessionId?: string }).sessionId;
       if (last) sid = await h.rt.loadSession(last, app.root, h.mcp).then(() => last, () => undefined);
       if (!sid) note('the last conversation could not be resumed – a new one starts');
@@ -122,7 +125,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
     // (a command that ends the conversation stands alone; --continue finds none after it)
-    const anew = h.rt.ends(message);
+    const anew = await h.rt.ends(message);
     const stop = await h.rt.prompt(sid, (anew ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
     if (anew && stop === 'end_turn') rmSync(file, { force: true });
     write('\n');

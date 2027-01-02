@@ -14,7 +14,7 @@ import { AcpClient, AcpError, TREE_MS, contentText, killTree, type AcpFormReply,
 import { agentEnv } from './fence.js';
 import { abortable, sleep } from '../util/async.js';
 import { isRunning, readySoon } from '../util/process-tree.js';
-import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
+import { AGENTS, endsTalk, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
@@ -408,13 +408,20 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  /** the commands the agent says it has: a message may begin with one ("/init") */
-  private readonly commands = new Set<string>();
+  /** the commands the agent says it has, and whether one is its own (not the project's): a message may begin with one ("/init") */
+  private commands = new Map<string, boolean>();
 
-  /** does this message end the agent's conversation (AgentSpec.anew)? Not when the project has a command of that name: that one runs */
-  ends(message: string): boolean {
-    const [, word] = (this.spec.anew?.test(message) && /^\/(\S+)/.exec(message)) || [];
-    return !!word && (word === 'clear' || !this.commands.has(word));
+  /** which commands it has, it says a moment after the conversation is open */
+  private async commandsSaid(): Promise<void> {
+    for (let i = 0; !this.commands.size && i < 40; i++) await sleep(50);
+  }
+
+  /** does this message end the agent's conversation (see `endsTalk`)? */
+  async ends(message: string): Promise<boolean> {
+    if (!this.spec.anew?.test(message)) return false;
+    await this.commandsSaid();
+    // (other names of a command of its own, as "/new" for "/clear", are not in its list)
+    return endsTalk(this.spec, message, this.opts.cwd, this.commands.size ? (name) => this.commands.get(name) ?? true : undefined);
   }
 
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
@@ -440,9 +447,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
     // a command of OpenCode ("/init"): over ACP it calls one done as soon as it is sent, so Kurultay's part in it runs it
-    // (agents/opencode). Which it has, it says a moment after the conversation is open
+    // (agents/opencode)
     const [, command, rest] = (this.spec.id === 'opencode' && /^\s*\/(\S+)\s?([\s\S]*)$/.exec(message)) || [];
-    for (let i = 0; command && !this.commands.size && i < 40; i++) await sleep(50);
+    if (command) await this.commandsSaid();
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.(sessionId, more && !words);
     if (command && command !== 'compact' && this.commands.has(command)) message = `[Kurultay] Run the command /${command} ${rest}`;
@@ -680,7 +687,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
       // (the window is the model's: an agent may have been told another one – qwenWindow)
       case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
-      case 'available_commands_update': { for (const c of (u.availableCommands as Array<{ name: string }> | undefined) ?? []) this.commands.add(c.name); emit({ type: 'other', update: u }); return; }
+      case 'available_commands_update': this.commands = new Map(((u.availableCommands as Array<{ name: string; _meta?: { source?: string } }> | undefined) ?? []).map((c) => [c.name, c._meta?.source === 'builtin-command'])); emit({ type: 'other', update: u }); return;
       default: {
         // OpenCode shortens the conversation (one that is resumed: it did before)
         if (conversation === sid && shortening(u) === 'started' && this.turnsRunning.has(sid)) emit({ type: 'shortened' });
