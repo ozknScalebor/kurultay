@@ -1,7 +1,7 @@
 name: Scenario step
 
 # One small step of the real-model scenarios, by hand: a few scenarios (samples/scenarios/scenarios.json)
-# with each bundled agent, on one OS – so a problem is seen in minutes, fixed, and the next step taken.
+# with each agent, on one OS – so a problem is seen in minutes, fixed, and the next step taken.
 # Main model: the ZAI_API_KEY secret (GLM); second and helper: NVIDIA_API_KEY. The agents run one after
 # another (one main-model key). Logs: branch scenario-logs, runs/step-<run>-<agent>/.
 on:
@@ -12,7 +12,7 @@ on:
         required: true
         default: 'J1-remove-columns'
       agents:
-        description: 'bundled agents (comma separated: opencode,qwen)'
+        description: 'agents (comma separated: opencode,qwen,claude)'
         required: true
         default: 'opencode,qwen'
       repeat:

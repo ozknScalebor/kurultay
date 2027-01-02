@@ -55,10 +55,11 @@ const min = 60_000;
 export const UPDATE_URL = 'https://argejira02.arge2004.com.tr/download/attachments/144161681/Kurultay.json';
 
 
-/** the bundled agents as the settings offer them (their versions are in agents.lock.json) */
+/** the agents as the settings offer them: two are in the package (their versions are in agents.lock.json), one the person installs */
 const AGENT_OPTIONS: SettingOption[] = [
   { value: 'opencode', label: 'OpenCode', help: 'The default. A coding agent with its own tools for reading, editing, searching and running commands; it resumes its sessions.' },
   { value: 'qwen', label: 'Qwen Code', help: 'A coding agent made for the Qwen coder models; it runs on the Node.js inside Kurultay.' },
+  { value: 'claude', label: 'Claude Code', help: 'Not part of Kurultay: the Claude Code installed on this computer, working with your models – it needs no account. Its own instructions are long: a model with a window of 32K tokens or more suits it.' },
 ];
 
 /**
@@ -164,12 +165,15 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     path: `agents.${kind}`, tab: 'agents', section: 'Which agent', type: 'enum', default: 'opencode',
     label: { session: 'Project sessions', jira: 'Jira issues', review: 'Reviews' }[kind],
     help: {
-      session: 'The bundled agent that works in the sessions of a project: it answers, plans and changes the code. A session keeps the agent it started with.',
-      jira: 'The bundled agent that does a Jira issue, with nobody watching: it asks nothing and decides by itself. It can be changed for one run next to the Run button.',
-      review: 'The bundled agent that reviews a merge request or a local change: it reads and changes nothing. It can be changed for one review next to its button.',
+      session: 'The agent that works in the sessions of a project: it answers, plans and changes the code. A session keeps the agent it started with.',
+      jira: 'The agent that does a Jira issue, with nobody watching: it asks nothing and decides by itself. It can be changed for one run next to the Run button.',
+      review: 'The agent that reviews a merge request or a local change: it reads and changes nothing. It can be changed for one review next to its button.',
     }[kind],
     options: AGENT_OPTIONS,
   })),
+  { path: 'agents.claudePath', tab: 'agents', section: 'Which agent', label: 'Place of Claude Code', type: 'text', default: '', example: 'C:\\Tools\\claude\\claude.exe',
+    help: 'Where the Claude Code of this computer is, when Kurultay does not find it by itself. It is looked for on the PATH and where its installers put it.',
+    values: 'The full path of its program (claude.exe on Windows), or the folder it is in. Empty: Kurultay looks for it.' },
   { path: 'agents.jiraModel', tab: 'agents', section: 'Which agent', label: 'Model of the Jira work', type: 'text', default: '', example: 'qwen3-coder-30b',
     help: 'The model the Jira work uses. Another one can be chosen for an issue, beside its Run button (Auto and Manual). A session on Auto takes another model while one is free.',
     values: 'A model name as the server lists it. Empty: Auto – the best model an agent can work with.' },
@@ -262,7 +266,7 @@ export function deletePath(o: Record<string, unknown>, path: string): void {
  */
 const SHOWN = new Set([
   'llm.answerWaitMs', 'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
-  'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
+  'agents.session', 'agents.jira', 'agents.review', 'agents.claudePath', 'agents.jiraModel', 'agents.permissions',
   'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
   'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.cleanMerged', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'review.language',

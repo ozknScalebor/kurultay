@@ -8,6 +8,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startOf } from './claude-find.js';
+import { CLAUDE_WAY, RUN_KEY, addedPrompt, claudeArgs, claudeEnv, claudeSettings, mcpConfig, type ClaudeWay } from './claude-settings.js';
 import { PLUGIN } from './opencode-settings.js';
 import { AGENTS, lockOf, type AgentId } from './specs.js';
 
@@ -138,7 +140,7 @@ export function coreLaunch(id: AgentId, values: Record<string, unknown>): { file
   const spec = AGENTS[id];
   const home = mkdtempSync(join(tmpdir(), `k-core-${id}-`));
   try {
-    const l = spec.prepare({
+    let l = spec.prepare({
       installDir: '<agents>', home, baseUrl: 'http://127.0.0.1:<port>/v1', apiKey: '<the key of the run>',
       models: [{ id: 'auto', context: 32_768, output: 8192, tools: true }, { id: 'fast', context: 32_768, output: 8192, tools: true }],
       fenceEnv: {}, permissions: 'ask-commands', settings: values,
@@ -154,6 +156,15 @@ export function coreLaunch(id: AgentId, values: Record<string, unknown>): { file
       }
     };
     walk(home);
+    // (started is a small program of Kurultay's: shown is what that starts Claude Code with)
+    if (l.env[CLAUDE_WAY]) {
+      const way = JSON.parse(l.env[CLAUDE_WAY]) as ClaudeWay;
+      const env = claudeEnv(way, way.models[0]!);
+      const at = (name: string): string => join(home, 'run', name);
+      files.push({ name: 'run/settings.json', text: JSON.stringify(claudeSettings(way, env), null, 2) }, { name: 'run/mcp.json', text: JSON.stringify(mcpConfig([]), null, 2) }, { name: 'run/rules.md', text: addedPrompt() });
+      const s = startOf(way.bin, claudeArgs(way, { settings: at('settings.json'), mcp: at('mcp.json'), prompt: at('rules.md') }, { id: '<conversation>', resume: false }));
+      l = { command: s.command, args: [s.command, ...s.args], env: { ...env, ...s.env, ANTHROPIC_AUTH_TOKEN: l.env[RUN_KEY]! } };
+    }
     const env = Object.entries(l.env).filter(([k]) => !/^(PATH|Path)$/.test(k)).map(([k, v]): [string, string] => [k, v.split(home).join('<agent folder>')]).sort((a, b) => a[0].localeCompare(b[0]));
     return { files, args: l.args.map((a) => a.split(home).join('<agent folder>')), env };
   } finally {

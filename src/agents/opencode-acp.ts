@@ -101,6 +101,6 @@ export function formQuestions(req: AcpFormRequest): { questions: AskQuestion[]; 
   };
 }
 
-/** it begins to shorten the conversation, or has done so before (a conversation that is resumed) */
+/** it begins to shorten the conversation, or has done so before (a conversation that is resumed); Claude Code's comes from claude-steps.ts */
 export const shortening = (u: AcpUpdate): 'started' | 'completed' | 'failed' | undefined =>
-  obj(obj(u._meta)['opencode/compaction']).status as 'started' | undefined;
+  obj(obj(u._meta)['opencode/compaction'] ?? obj(u._meta)['kurultay/compaction']).status as 'started' | undefined;

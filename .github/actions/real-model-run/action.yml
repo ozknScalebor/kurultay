@@ -38,6 +38,11 @@ runs:
     - name: Build Kurultay and fetch the bundled agents
       shell: bash
       run: npm ci && npm run build && node scripts/fetch-agents.mjs
+    # (it is no part of Kurultay: a person installs it)
+    - name: Claude Code
+      if: contains(inputs.args, '--agent claude')
+      shell: bash
+      run: node scripts/claude-code.mjs "${{ runner.temp }}/claude-code"
     - name: Models
       if: inputs.validate != 'true'
       shell: bash

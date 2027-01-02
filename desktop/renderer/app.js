@@ -773,8 +773,8 @@ function dayOf(iso) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** the bundled agents by id (Settings › Agent) */
-const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code' };
+/** the agents by id (Settings › Agent) */
+const AGENT_TITLES = { opencode: 'OpenCode', qwen: 'Qwen Code', claude: 'Claude Code' };
 const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
 
 /** the list of another place was opened: the row of what is open is still to be brought in sight */
@@ -3564,7 +3564,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('span', { class: 'muted sfoot' }, tokens ? `${k(tokens)} tokens · ${plural(requests, 'request')}` : 'no requests yet')),
       h('section', {}, h('div', {}, h('b', { class: 'stitle' }, 'Project'), ' ', h('span', { class: 'sval', title: data?.project }, data?.name ?? '')),
         branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
-        data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
+        data?.agent ? h('div', { class: 'muted', title: 'The agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff({ path: f.path }, undefined, changedTurn.id)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
@@ -6305,8 +6305,8 @@ function settingControl(d) {
 }
 
 /**
- * Settings › Agents › Agent Core: every setting of each bundled agent, from the schema of its
- * pinned version – a tab per agent, the settings in the agent's own groups, each with its ⓘ;
+ * Settings › Agents › Agent Core: every setting of each agent, from the schema of its
+ * version – a tab per agent, the settings in the agent's own groups, each with its ⓘ;
  * what Kurultay decides is locked with the reason. Saved in settings.json (agentCore.<agent>), each when its field is
  * left; `say` tells the screen that something was saved, or that it was not.
  */
@@ -6602,21 +6602,35 @@ function settingsScreen(tabArg) {
       btn.disabled = false;
     }
   }
-  // --- agents: the bundled agents, which one does what, and what every agent is told
-  const agentRows = h('div', { class: 'agentlist', role: 'list', 'aria-label': 'Bundled agents' });
-  async function showAgents() {
+  // --- agents: which there are, which one does what, and what every agent is told
+  const agentRows = h('div', { class: 'agentlist', role: 'list', 'aria-label': 'Agents' });
+  const agentsNow = async () => {
     const { agents } = await call('agents.list');
+    agentsCache = undefined;
+    // (one that is not there can be chosen all the same – it may be installed later; another one does the work until then)
+    for (const o of tabFields.agents.querySelectorAll('[data-path="agents.session"] option, [data-path="agents.jira"] option, [data-path="agents.review"] option')) {
+      const a = agents.find((x) => x.id === o.value);
+      if (a) o.textContent = a.installed ? a.title : `${a.title} – missing`;
+    }
+    return agents;
+  };
+  async function showAgents() {
+    const agents = await agentsNow();
     set(agentRows, ...agents.map((a) => {
-      const state = h('span', { class: 'muted agentstate', style: 'font-size:12px' }, a.installed ? '' : 'not in this package');
+      const state = h('span', { class: 'muted agentstate', style: 'font-size:12px' }, a.installed ? '' : a.own ? a.missing ?? 'not on this computer' : 'not in this package');
+      const version = h('span', { class: 'mono muted', style: 'font-size:12px' }, a.version || (a.installed ? '' : '–'));
       return h('div', { class: 'agentrow', role: 'listitem', 'data-agent': a.id },
-        h('b', {}, a.title), h('span', { class: 'mono muted', style: 'font-size:12px' }, a.version),
+        h('b', {}, a.title), version,
         state,
-        h('button', { class: 'btn small', 'aria-label': `Check ${a.title}`, disabled: !a.installed, onclick: (e) => act(e.currentTarget, async () => {
+        // (one of this computer also where it is missing: the person has just put it there, or updated it)
+        h('button', { class: 'btn small', 'aria-label': `Check ${a.title}`, disabled: !a.installed && !a.own, onclick: (e) => act(e.currentTarget, async () => {
           state.textContent = 'starting…';
           state.className = 'muted agentstate';
           const r = await call('agents.check', { id: a.id });
           state.textContent = r.ok ? `✓ works · ${r.version} · ${(r.ms / 1000).toFixed(1)} s` : `✕ ${r.error}`;
           state.className = `agentstate ${r.ok ? 'c-ok' : 'c-fail'}`;
+          const now = a.own && (await agentsNow()).find((x) => x.id === a.id);
+          if (now) version.textContent = now.version || (now.installed ? '' : '–');
         }) }, 'Check'));
     }));
   }
@@ -6626,7 +6640,7 @@ function settingsScreen(tabArg) {
   } });
   panes.agents = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
-      h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--text)' }, 'Bundled agents'), h('span', { class: 'muted', style: 'font-size:12px' }, 'In the package, offline – Check starts one.')),
+      h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--text)' }, 'Agents'), h('span', { class: 'muted', style: 'font-size:12px' }, 'In the package, offline – but Claude Code, which is the one installed on this computer. Check starts one.')),
       agentRows),
     tabFields.agents,
     core.el,
@@ -6817,6 +6831,7 @@ function settingsScreen(tabArg) {
     begun(r.said);
     showBanner(r.problems);
     agentsCache = undefined;
+    if (sent.has('values.agents.claudePath')) void showAgents().catch(() => undefined);
     for (const [kind, keys] of Object.entries(MADE_WITH)) if (keys.some((k) => sent.has(`access.${k}`))) void conns[kind].check();
     // the models that came with it get their quick test: the ones added, or all of them once their server has its address
     const now = r.view.access;
@@ -6889,6 +6904,7 @@ function settingsScreen(tabArg) {
       for (const d of v.fields) if (!d.advanced) controls.push(settingControl(d));
       for (const c of controls) c.input.addEventListener('change', () => void save({ [`values.${c.d.path}`]: c.get() }));
       for (const t of Object.keys(tabFields)) set(tabFields[t], cards(t));
+      void showAgents().catch(() => undefined);
       const hidden = v.fields.filter((d) => d.advanced).length;
       set(more, `${hidden} more settings for special cases are in settings.json, with their explanations.`, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api.openSettingsFile()) }, 'Open settings.json'));
     }

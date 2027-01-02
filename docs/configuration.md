@@ -116,7 +116,8 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 
 | Field | Default | Meaning |
 |---|---|---|
-| `agents.session`, `agents.jira`, `agents.review` | `opencode` | The agent of a desktop session, of the Jira work and of reviews: `opencode`, `qwen` |
+| `agents.session`, `agents.jira`, `agents.review` | `opencode` | The agent of a desktop session, of the Jira work and of reviews: `opencode`, `qwen`, `claude` ([installed by you](#claude-code)) |
+| `agents.claudePath` | – | The Claude Code to start, when Kurultay does not find it by itself, or another one than the first it finds: a full path, one in your home (`~/…`) or with a variable (`${NAME}`). It counts in `settings.json`, `config.json` and the file of `--config`, not in a project's `kurultay.config.json`: a repository does not name a program that is started |
 | `agents.jiraModel` | the best one an agent can use | The model of the Jira work, Auto and Manual, unless one is chosen for the issue beside its Run |
 | `agents.permissions` | `ask-commands` | What the agent of a session asks before: `ask-commands`, `ask-all`, `auto` |
 | `agentCore.<agent>` | – | The agent's own settings (*Settings › Agents › Agent Core*); the ones Kurultay decides (the gateway, telemetry, updates, permissions, MCP) are refused |
@@ -126,5 +127,22 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | `stateDir` | `.kurultay` | Where the state of a project is kept. The default: `~/.kurultay/projects/<project>` – nothing is written into the project |
 
 **Build and test commands when none are configured.** A skill may give them in its front matter (`build:` / `test:`); otherwise Kurultay reads the project's CI pipeline – `.gitlab-ci.yml` (with its local `include:` files), `.github/workflows/*.yml`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.drone.yml`, `.woodpecker.yml` – and takes the commands of the build and test tools (Maven, Gradle, CMake/CTest, Make, Meson, npm, dotnet, Go, Cargo, pytest …), leaving out deploy, publish, container and install steps; a command with a variable the pipeline does not set waits for `verify.variables`. Without a usable pipeline the project's build system decides (CMake presets for this OS, Maven/`mvnw`, Gradle, Meson, .NET, Cargo, Go, npm scripts, pytest, Make). `kurultay init` writes what it found into the project file.
+
+### Claude Code
+
+Kurultay works with the **Claude Code on your computer**; it does not bring one along ([why](../THIRD-PARTY-AGENTS.md#claude-code)). Install it once (`npm install -g @anthropic-ai/claude-code`, or its makers' installer), version 2.1.327 or newer, and choose it in *Settings › Agents*. Kurultay looks on the PATH and where its installer, npm, nvm, fnm, Volta, pnpm, Yarn, Bun, mise, asdf and Homebrew put it; *Settings › Agents › Place of Claude Code* (`agents.claudePath`) names another one. While there is none, *Settings › Agents* and `kurultay status` say so, and work that was given to it goes to another agent, with a line that says so – also when it is too old, or does not start; a command that names it (`--agent claude`) ends with the reason. *Check* starts the program itself: it says so when it is there and cannot run.
+
+**On a closed network** copy it from one with internet: the npm package of your system (`npm pack @anthropic-ai/claude-code-win32-x64`, `…-linux-x64`) holds the whole program, one file of about 300 MB. Unpack it into a folder of its own and name that folder, or `claude.exe` in it (Linux: `claude`), in *Place of Claude Code*.
+
+- It needs **no account and no log-in**: it gets Kurultay's own gateway as its server and a key that holds for one run. Its requests go to your models, with the next one taking over when a model fails, as for the other agents.
+- It **reaches nothing outside**: updates, telemetry, its web tools, cloud sessions and its marketplace are off, and Kurultay's network fence refuses what is left.
+- **Your own use of it stays as it is.** It works with a folder of its own in Kurultay's; your log-in, your settings and your conversations in `~/.claude` are neither read nor changed. Only your skills there (`~/.claude/skills`) are told to every agent, unless `skills.includeUser` is off. Your `CLAUDE_…` and `ANTHROPIC_…` variables do not count in Kurultay.
+- A project's `CLAUDE.md` counts, and its `AGENTS.md` where there is none or where that one names it (`@AGENTS.md`); in a session so do its `.claude` settings, commands, skills and sub-agents. In a Jira work and in a review its settings are not read: they start programs and allow things. Its rules are told all the same, by Kurultay: `CLAUDE.md` in the folder and in those below, `.claude/rules` – one for some files (`paths`) with the first of them –, and the files of the project they name with `@`. They are there again when a long conversation was shortened, and every sub-agent has them. What you leave out with *Claude Md Excludes* (`agentCore.claude.claudeMdExcludes`) is left out everywhere, also in the work tree of a Jira issue.
+- It says more to the model before the work begins than the other agents do: for a session a context window of 32K tokens and more is right, 16K is the least; a review works from 8K.
+- In `kurultay tui` you have its own terminal interface; at the first start it asks what it asks everybody (the colours, whether you trust the folder).
+- An MCP server of yours that does not answer holds a conversation up for a minute, not longer; the log of the work names it. Jira works and reviews leave it out for ten minutes then, and say so.
+- What a company sets for the computer (managed settings of Claude Code) stands above everything, Kurultay's settings, too.
+
+Claude Code is made for the models of its makers. With others it works as well as those models call tools; its makers give no support for that.
 
 Old settings of Kurultay's own agent (`orchestrator`, `tools`, `index`, `embeddings`, `lsp`, the analysis and the context ladder) are ignored; the desktop app names them and removes them from `settings.json` when it saves.

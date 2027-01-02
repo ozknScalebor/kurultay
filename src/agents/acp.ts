@@ -98,6 +98,9 @@ export interface AcpClientEvents {
 
 interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: NodeJS.Timeout }
 
+/** how long an agent may take to begin a conversation. With servers of the person's beside Kurultay's (the first one) longer: it waits a minute for one that does not answer, and Claude Code 2.1.327 was seen to try such a one twice */
+const beginsIn = (servers: AcpMcpServerStdio[]): number => (servers.length > 1 ? 200_000 : 120_000);
+
 /**
  * Talks to one agent process. Requests the agent sends to us are answered by
  * `onPermission` (session/request_permission) or rejected as "method not found":
@@ -249,12 +252,12 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   }
 
   newSession(cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<AcpSessionInfo> {
-    return this.request<AcpSessionInfo>('session/new', { cwd, mcpServers }, 120_000);
+    return this.request<AcpSessionInfo>('session/new', { cwd, mcpServers }, beginsIn(mcpServers));
   }
 
   /** load an earlier session; the agent replays its history as session/update notifications */
   loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<unknown> {
-    return this.request('session/load', { sessionId, cwd, mcpServers }, 120_000);
+    return this.request('session/load', { sessionId, cwd, mcpServers }, beginsIn(mcpServers));
   }
 
   /** a turn: resolves when the agent is done (or was cancelled) */

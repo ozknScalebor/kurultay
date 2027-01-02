@@ -177,7 +177,7 @@ jobs:
       - run: npm run build
       - run: node scripts/ci-run.mjs cli
 
-  # 4b) each bundled ready-made agent (agents.lock.json) against a scripted model: ACP, files, commands and
+  # 4b) each ready-made agent (agents.lock.json; Claude Code: the one a person installs) against a scripted model: ACP, files, commands and
   # permissions, Stop, model switch, the Kurultay MCP tool, resume, nothing written outside, nothing reaching out
   agents:
     name: Agent ${{ matrix.agent }} (${{ matrix.os }})
@@ -187,7 +187,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        agent: [opencode, qwen]
+        agent: [opencode, qwen, claude]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -197,8 +197,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Install the pinned agent
+        if: matrix.agent != 'claude'
         run: node scripts/fetch-agents.mjs ${{ matrix.agent }}
-      # (all files named after it: what is its own way, too – and what holds for both)
+      # (Claude Code is no part of Kurultay: it is installed as a person does it, the version Kurultay was tried with)
+      - name: Install Claude Code
+        if: matrix.agent == 'claude'
+        run: node scripts/claude-code.mjs "${{ runner.temp }}/claude-code"
+      # (all files named after it: what is its own way, too – and what holds for all)
       - run: node scripts/ci-run.mjs agents --file=agents/${{ matrix.agent }}
       - run: node scripts/ci-run.mjs agents --file=agents/agent-steps
 

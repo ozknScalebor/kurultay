@@ -122,15 +122,14 @@ export function withoutImages(messages: unknown[], drop: (url: string, i: number
   });
 }
 
+/** the messages of an agent's request as they are sent, without their pictures */
+export const messageText = (messages: unknown[] | undefined): string => JSON.stringify(imagesOf(messages).length ? (messages ?? []).map((m) => {
+  const c = (m as { content?: unknown } | null)?.content;
+  return Array.isArray(c) ? { ...(m as object), content: c.filter((p) => !isImage(p)) } : m;
+}) : messages ?? []);
+
 /** the tokens of the messages of an agent's request, a picture counted as what it costs and not as its base64 text */
-export function messageTokens(messages: unknown[] | undefined): number {
-  const images = imagesOf(messages).length;
-  const text = JSON.stringify(images ? (messages ?? []).map((m) => {
-    const c = (m as { content?: unknown } | null)?.content;
-    return Array.isArray(c) ? { ...(m as object), content: c.filter((p) => !isImage(p)) } : m;
-  }) : messages ?? []);
-  return estimateTokens(text) + images * IMAGE_TOKENS;
-}
+export const messageTokens = (messages: unknown[] | undefined): number => estimateTokens(messageText(messages)) + imagesOf(messages).length * IMAGE_TOKENS;
 
 /** the same for Kurultay's own requests */
 export const chatTokens = (messages: ChatMessage[], toolCalls = false): number =>

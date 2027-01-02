@@ -72,6 +72,53 @@ function qwenPart(text: string, call: Call['function']): Part | undefined {
   return { path, from, to: read, more: read < of, ...(left < 0 ? {} : { fits: Math.max(1, Math.floor(lines.length * 0.8)) }) };
 }
 
+/** … as Claude Code's Read gives it: each line with its number; what there is to read, and from where, stands in the call */
+const CLAUDE_LINE = /^ *(\d+)(?:\t|→|:)/;
+/** what it says below a part that is not all that was asked for (asked for more than it gives at once, from a line on, it gives nothing: so many lines at a time is what there is to say) */
+const CLAUDE_MORE = /\[Truncated: PARTIAL view[^\]]* Call Read with offset=\d+ limit=(\d+)/;
+
+function claudePart(text: string, call: Call['function']): Part | undefined {
+  const path = call?.name === 'Read' ? pathIn(call) : undefined;
+  if (!path) return undefined;
+  const lines = text.split('\n');
+  const from = Number(CLAUDE_LINE.exec(lines[0] ?? '')?.[1] ?? NaN);
+  if (Number.isNaN(from)) return undefined;
+  // (words of Claude Code itself may follow)
+  let n = 1;
+  while (n < lines.length && Number(CLAUDE_LINE.exec(lines[n]!)?.[1]) === from + n) n++;
+  // (whether the file goes on it seldom says: take() looks)
+  const limit = Number(CLAUDE_MORE.exec(text)?.[1]);
+  return { path, from, to: from + n - 1, more: false, ...(limit ? { fits: limit } : {}) };
+}
+
+/** one that is no longer than this: with its last lines cut off, and how to go on, in Claude Code's own words */
+function claudeCut(text: string, call: Call['function'], max: number): { text: string; part?: Part; /** it was cut */ less?: boolean } {
+  const all = claudePart(text, call);
+  if (text.length <= max) return { text, ...(all ? { part: all } : {}) };
+  // (its search gives 20,000 characters, whatever the window)
+  if (!all) return { text: truncateMiddle(text, max) };
+  const every = text.split('\n');
+  const lines = every.splice(0, all.to - all.from + 1);
+  // (what follows them is Claude Code's own, and comes once: the rules of the folder, where it works after the conversation
+  // was shortened)
+  const more = every.join('\n').trim();
+  let size = 0;
+  const over = lines.findIndex((l) => (size += l.length + 1) > max);
+  // (only what follows its lines makes it longer, or it is one long line: there is nothing to go on with)
+  const kept = Math.max(1, over);
+  if (over < 0 || kept === lines.length) return { text, part: all };
+  const to = all.from + kept - 1;
+  return {
+    text: `${lines.slice(0, kept).join('\n')}\n\n<system-reminder>\n[Truncated: PARTIAL view — ${all.path}: showing lines ${all.from}-${to}${NO_ROOM} Call Read with offset=${to + 1} limit=${kept} for the next page.]\n</system-reminder>${more && `\n\n${more}`}`,
+    part: { path: all.path, from: all.from, to, more: true, fits: kept },
+    less: true,
+  };
+}
+/** … so it is known from Claude Code's */
+const NO_ROOM = ', for there is no room for more at once.';
+/** its word on a part, which stands below the last answer of those that came at once: it is another one where that part was cut here */
+const CLAUDE_PARTIAL = /\[Truncated: PARTIAL view — (.*?): showing lines (\d+)-[^\n]*\]\n*/g;
+
 /** a tool's answer that is no longer than this: a part of a file by whole lines, another one without its middle */
 const cutTo = (text: string, max: number): { text: string; part?: Part } => part(text, max) ?? { text: truncateMiddle(text, max) };
 
@@ -167,10 +214,10 @@ export class Reading {
   /**
    * `parent`: the conversation it is a sub-agent of; `given`: the answers of tools in the conversation that a model got
    * already, and how much of each (in characters) – it stays the same, and what a message before was about is nothing new.
-   * `qwen`: the agent is Qwen Code, which cuts the answers of its tools itself; OpenCode's are cut here. `cwd`: the folder
-   * it works in, which OpenCode names its files from.
+   * `own`: whose words the answers are in (Qwen Code, which cuts them itself, Claude Code; none: OpenCode). `cwd`: the
+   * folder it works in, which OpenCode names its files from.
    */
-  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map(), readonly qwen = false, readonly cwd = '') {}
+  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map(), readonly own?: 'qwen' | 'claude', readonly cwd = '') {}
 
   /** a file by one name, however a call names it */
   private at(path: string): string {
@@ -189,7 +236,9 @@ export class Reading {
     /** the files whose writing stands in it */
     const writes = new Set<string>();
     /** the parts of files that were asked for at once, by the last answer of the model */
-    const reads: Array<{ i: number; key: string; text: string; cost: number }> = [];
+    const reads: Array<{ i: number; key: string; text: string; call?: Call['function']; cost: number }> = [];
+    /** the parts that were cut here, by their file and first line */
+    const less = new Set<string>();
     const out = [...(messages as Msg[])];
     const answer = out.map((m) => m.role).lastIndexOf('assistant');
     const put = (i: number, text: string): void => {
@@ -205,9 +254,10 @@ export class Reading {
       // (a server may give every call the same id)
       const key = `${m.tool_call_id}\n${words}`;
       const had = this.given.get(key);
-      const read = this.qwen ? qwenPart(text, call) : undefined;
-      const cut = this.qwen ? { text, ...(read ? { part: read } : {}) } : cutTo(text, Math.min(had ?? max, max));
+      const read = this.own === 'qwen' ? qwenPart(text, call) : undefined;
+      const cut = this.own === 'claude' ? claudeCut(text, call, Math.min(had ?? max, max)) : this.own ? { text, ...(read ? { part: read } : {}) } : cutTo(text, Math.min(had ?? max, max));
       if (cut.part) cut.part.path = this.at(cut.part.path);
+      if ('less' in cut) less.add(`${cut.part!.path}:${cut.part!.from}`);
       put(i, cut.text);
       // (a part that was here and is a few words now was taken out: it is gone)
       if (cut.part || !this.parts.has(key)) last.all.add(key);
@@ -222,26 +272,33 @@ export class Reading {
         if (!this.calls.has(done)) last.calls.add(done);
         return;
       }
-      last.parts.set(key, cut.part);
-      this.fileOf(cut.part.path);
-      if (i > answer && !this.qwen) reads.push({ i, key, text, cost: tokensAtMost(text.slice(0, max)).tokens });
+      last.parts.set(key, this.seen(cut.part));
+      if (i > answer && this.own !== 'qwen') reads.push({ i, key, text, call, cost: tokensAtMost(text.slice(0, max)).tokens });
     });
     // several files read at once share the room there is, the short ones first: together they came to more than the window,
     // each time anew. (With next to no room they do not fit: the conversation is shortened first, and they come again. Other
     // answers are not cut for it: they cannot be read on)
     if (reads.length > 1) {
-      for (const { i, text } of reads) put(i, cutTo(text, 0).text);
+      const to = (r: { text: string; call?: Call['function'] }, most: number) => (this.own ? claudeCut(r.text, r.call, most) : cutTo(r.text, most));
+      for (const r of reads) put(r.i, to(r, 0).text);
       let room = Math.max(left(out), max / 4);
-      reads.sort((a, b) => a.cost - b.cost).forEach(({ i, key, text, cost }, n) => {
+      reads.sort((a, b) => a.cost - b.cost).forEach((r, n) => {
+        const { i, key, text, cost } = r;
         const tokens = Math.min(cost, room / (reads.length - n));
         room -= tokens;
         const share = Math.min(max, tokensAtMost(text, tokens).end);
-        const cut = cutTo(text, share);
+        const cut = to(r, share);
+        if ('less' in cut) less.add(`${this.at(cut.part!.path)}:${cut.part!.from}`);
         put(i, cut.text);
         last.given.set(key, share);
-        last.parts.set(key, { ...cut.part!, path: this.at(cut.part!.path) });
+        last.parts.set(key, this.seen({ ...cut.part!, path: this.at(cut.part!.path) }));
       });
     }
+    if (less.size) out.forEach((m, i) => {
+      const text = m.role === 'tool' ? said(m) : undefined;
+      const left = text?.replace(CLAUDE_PARTIAL, (is: string, path: string, from: string) => (!is.includes(NO_ROOM) && less.has(`${this.at(path)}:${from}`) ? '' : is));
+      if (text !== left) put(i, left!.replace(/<system-reminder>\s*<\/system-reminder>\s*/g, ''));
+    });
     this.last = last;
     this.shortened = [...this.there].some((k) => !last.all.has(k));
     // (asked for a summary, OpenCode leaves the last messages out: the conversation is not shortened yet, and what the server has read already stays as it is)
@@ -288,6 +345,12 @@ export class Reading {
     this.circles = 0;
   }
 
+  /** a part as it is known here: whether the file goes on after it Claude Code does not say of one that is as long as it was asked for */
+  private seen(p: Part): Part {
+    const { lines } = this.fileOf(p.path);
+    return this.own === 'claude' ? { ...p, more: p.to < lines } : p;
+  }
+
   /** what was read of a file, looked at again when it was changed since */
   private fileOf(path: string): FileRead {
     const now = stamp(path);
@@ -328,7 +391,7 @@ export class Reading {
       // (the end of a file may be read first: it goes on at the first lines that are missing)
       const next = runs.length > 1 || first.more ? first.to + 1 : first.from > 1 ? 1 : 0;
       // (Qwen Code's offset is the number of lines it leaves out)
-      return [`- ${path}: lines ${runs.map((r) => `${r.from}-${r.to}`).join(', ')}${next ? ` – go on with offset=${next - Number(this.qwen)}${f.fits ? `, limit=${f.fits}` : ''}` : ' (to its end)'}`];
+      return [`- ${path}: lines ${runs.map((r) => `${r.from}-${r.to}`).join(', ')}${next ? ` – go on with offset=${next - Number(this.own === 'qwen')}${f.fits ? `, limit=${f.fits}` : ''}` : ' (to its end)'}`];
     }).slice(-20);
     if (!list.length) return '';
     const wrote = [...this.wrote].filter((f) => !writes.has(f)).slice(-20);

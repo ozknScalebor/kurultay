@@ -70,13 +70,13 @@ export interface MockRequest {
 }
 
 export type MockReply =
-  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** … and it thinks (reasoning_content) until this resolves */ thinks?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
+  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; /** more calls in the same answer */ also?: Array<{ name: string; args: Record<string, unknown> }>; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** … and it thinks (reasoning_content) until this resolves */ thinks?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
   | { content?: string; toolCall: { name: string; args: Record<string, unknown> }; completionTokens?: number }
   | { status: number; /** '': nothing, not even JSON */ error: string; retryAfter?: string; after?: Promise<unknown> }
   | { hangMs: number }
   /** stream the first chunks, then go silent (a model that stalls mid-answer) */
   | { stallAfter: string[]; stallMs: number }
-  | { raw: string; contentType?: string };
+  | { raw: string; contentType?: string; /** the connection breaks off there */ breaks?: boolean };
 
 export interface Msg {
   role: string;
@@ -475,7 +475,9 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       return;
     }
     if (custom && 'raw' in custom) {
-      res.writeHead(200, { 'content-type': custom.contentType ?? 'text/event-stream' }).end(custom.raw);
+      res.writeHead(200, { 'content-type': custom.contentType ?? 'text/event-stream' });
+      if (custom.breaks) res.write(custom.raw, () => setTimeout(() => res.destroy(), 20));
+      else res.end(custom.raw);
       return;
     }
     const n = failures.get(model.id) ?? 0;
@@ -517,7 +519,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     const finish = long ? 'length' : out.finish ?? (call ? 'tool_calls' : 'stop');
     const beside = !!thought && (!!call || !!model.llamacpp);
     const content = thought && !beside && said ? `<think>${thought}</think>${said}` : said;
-    const toolCalls = call ? [{ id: `call_${count}`, type: 'function', function: { name: call.name, arguments: call.args } }] : undefined;
+    const toolCalls = call ? [{ id: `call_${count}`, type: 'function', function: { name: call.name, arguments: call.args } }, ...(custom && 'also' in custom ? custom.also ?? [] : []).map((c, i) => ({ id: `call_${count}_${i + 1}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }))] : undefined;
     const usage = { prompt_tokens: promptTok, completion_tokens: reported ?? Math.max(1, tok(content) + (toolCalls ? 20 : 0)) };
     if (body.stream && !model.noStream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -536,9 +538,11 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
           if (res.destroyed) return;
           sse(res, { id, choices: [{ index: 0, delta: { content: content.slice(i, i + 12) } }] });
         }
-        sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: toolCalls[0].id, type: 'function', function: { name: toolCalls[0].function.name, arguments: '' } }] } }] });
-        const args = toolCalls[0].function.arguments;
-        for (let i = 0; i < args.length; i += 16) sse(res, { id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, i + 16) } }] } }] });
+        for (const [index, c] of toolCalls.entries()) {
+          sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index, id: c.id, type: 'function', function: { name: c.function.name, arguments: '' } }] } }] });
+          const args = c.function.arguments;
+          for (let i = 0; i < args.length; i += 16) sse(res, { id, choices: [{ index: 0, delta: { tool_calls: [{ index, function: { arguments: args.slice(i, i + 16) } }] } }] });
+        }
         sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: finish }] });
       } else {
         for (let i = 0; i < content.length; i += 12) {

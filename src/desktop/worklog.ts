@@ -547,7 +547,7 @@ export class WorkLog {
     }
     if (e.type === 'note') {
       this.begin('agent');
-      this.step('info', clip(e.text.trim().split('\n')[0]), [], { stage: 'agent' });
+      this.step(e.warn ? 'warn' : 'info', clip(e.text.trim().split('\n')[0]), [], { stage: 'agent' });
       return;
     }
     if (e.type === 'shortened') {

@@ -166,9 +166,11 @@ export function specFor(agent: AgentId): AgentSpec {
   return script ? testAgentSpec(agent, script) : AGENTS[agent];
 }
 
-/** is the agent's program in the package (vendor/agents, or the app's resources)? */
+/** is the agent's program there: in the package (vendor/agents, or the app's resources), or – one that is not in it – on this computer? */
 export function agentInstalled(agent: AgentId): boolean {
   if (process.env.KURULTAY_TEST_AGENT) return true;
+  const { program } = AGENTS[agent];
+  if (program) return !!program();
   try {
     return existsSync(join(agentsInstallRoot(PKG_ROOT), agent, AGENTS[agent].bin()));
   } catch {
@@ -181,7 +183,7 @@ export function agentInstalled(agent: AgentId): boolean {
  * first start of these agents – the work waits for it). The window offers what this says (the agents list).
  */
 export function agentAvailable(agent: AgentId, pkgRoot = PKG_ROOT, home = kurultayHome()): boolean {
-  if (process.env.KURULTAY_TEST_AGENT) return true;
+  if (process.env.KURULTAY_TEST_AGENT || AGENTS[agent].program) return agentInstalled(agent);
   try {
     // where the app runs it from: the pack's folder in this Kurultay home (see agentsInstallRoot)
     const pack = process.env.KURULTAY_AGENTS_DIR ? undefined : packInfo(pkgRoot);
@@ -199,15 +201,23 @@ export function agentPath(agent: AgentId): string {
 
 /**
  * The agent a piece of work runs on: the one chosen, or – when its program is not on this computer
- * (an antivirus removed it) – another bundled one that is, so the work goes on. `missing`: why the
+ * (an antivirus removed it, or nobody installed it) – another one that is, so the work goes on. `missing`: why the
  * chosen one could not run, to be said where the work is shown.
  */
 export function runnableAgent(wanted: AgentId): { agent: AgentId; missing?: string } {
   if (agentInstalled(wanted)) return { agent: wanted };
-  const why = missingAgentText(AGENTS[wanted].title, agentPath(wanted));
+  const why = AGENTS[wanted].missing?.() ?? missingAgentText(AGENTS[wanted].title, agentPath(wanted));
   const other = AGENT_IDS.find((id) => id !== wanted && agentInstalled(id));
   return { agent: other ?? wanted, missing: why };
 }
+
+/** an agent that is not in the package is asked whether it starts here, before what runnableAgent says of it counts (`agents`: these, else all) */
+export async function agentsAsked(agents: AgentId[] = AGENT_IDS, again = false): Promise<void> {
+  if (!process.env.KURULTAY_TEST_AGENT) await Promise.all(agents.map(async (id) => AGENTS[id].asked?.(again)));
+}
+
+/** … the line that says it; `what`: "this session" */
+export const otherAgent = (wanted: AgentId, agent: AgentId, what: string): string => `${AGENTS[wanted].title} cannot be used on this computer – ${what} goes on with ${AGENTS[agent].title}`;
 
 /** how long the tools just read take to reach the agent (see toolsReady) */
 const TOOLS_SETTLE_MS = 300;
@@ -334,6 +344,7 @@ export class AgentHost {
       onMessage: (session, more) => g.messageGoes(key, session, more),
       onDone: (session, step) => g.stepDone(key, session, step),
       activity: () => g.activity(key),
+      tooLong: (since) => g.tooLong(key, since),
       say: (text) => this.opts.bus.info?.('agents', text, { label: o.label }),
       window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),

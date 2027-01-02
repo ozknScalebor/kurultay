@@ -17,6 +17,7 @@ export type AgentWork = 'session' | 'review';
 const NEEDS: Record<AgentId, Record<AgentWork, { least: number; good: number }>> = {
   qwen: { session: { least: 15_000, good: 24_000 }, review: { least: 10_000, good: 16_000 } },
   opencode: { session: { least: 12_000, good: 24_000 }, review: { least: 8_000, good: 16_000 } },
+  claude: { session: { least: 16_000, good: 32_000 }, review: { least: 8_000, good: 16_000 } },
 };
 /** the least window an agent does this work in at all */
 export const leastWindow = (agent: AgentId, work: AgentWork): number => NEEDS[agent][work].least;
@@ -52,6 +53,9 @@ const COUNTS = [
   /prompt tokens: (?<need>\d+)/,
 ];
 
+/** Claude Code may leave out why a request was refused, or say in its place why it cannot shorten the conversation: the gateway knows the reason */
+export const saysNoReason = (said: string): boolean => /^prompt is too long/i.test(said) && !/\d|goes round in circles/i.test(said);
+
 /**
  * What the person reads when a request did not fit: how large the window is, what the agent needed, and what they can do –
  * and the reason as it was given, when it names no numbers: it may say more. `window`: of the model it works on, as far as
@@ -63,7 +67,9 @@ export function tooLongText(agent: AgentId, work: AgentWork, said: string, windo
   const n = COUNTS.map((re) => re.exec(said)?.groups).find(Boolean) as { need?: string; window?: string } | undefined;
   const [has, need] = [Number(n?.window) || window, Number(n?.need) || 0];
   // (without what the gateway wrote around it for the agent)
-  const reason = need ? '' : ` The reason given: “${serverWords(said.replace(/^\d{3} /, '').replace(/^This model's maximum context length is exceeded: (.*)\. Shorten the conversation.*$/s, '$1'))}”`;
+  const words = serverWords(said.replace(/^\d{3} /, '').replace(/^This model's maximum context length is exceeded: (.*)\. Shorten the conversation.*$/s, '$1'));
+  // (Claude Code may give none)
+  const reason = need || /^prompt is too long:?$/i.test(words) ? '' : ` The reason given: “${words}”`;
   if (!has) return `This is too long for the model's context window: ${instead(agent, work, 0)}.${reason}`;
   return `The model's context window is ${k(has)}K tokens, ${AGENTS[agent].title} needs ${need ? `about ${more(need, has)}K` : 'more'} for this: ${instead(agent, work, has)}.${reason}`;
 }
