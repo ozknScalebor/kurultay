@@ -1020,7 +1020,11 @@ async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
         if (j.mode === 'manual' && v?.manual && s && !s.running && s.turns.length && !finished.has(j.key)) {
           finished.add(j.key);
           say(`${j.key}: Commit, Create merge request`);
-          await handOn(svc, j.key, s, `feat: ${j.summary}`).catch((e) => say(`${j.key}: Create merge request failed: ${e.message}`));
+          // (one that could not be handed on is at its end, too: nobody else would end it before the limit)
+          await handOn(svc, j.key, s, `feat: ${j.summary}`).catch((e) => {
+            say(`${j.key}: Create merge request failed: ${e.message}`);
+            ended.add(j.key);
+          });
           continue;
         }
         // its end: a merge request, nothing to change, failed – or it ran and is no longer at work (stopped)
