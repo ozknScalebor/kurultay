@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:57:57.697618229",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"session:gitlab","only":"own plan,a tool of the person,two sub-agents,a sub-agent's command,a command of the project,becomes too long,a session deleted,the finer cases,keeps its place,settings file in the project,ends badly,does not answer"}]
+  "at": "2027-01-02T12:58:03.127444364",
+  "runs": [{"kind":"cells","agents":["qwen"],"os":["ubuntu"],"part":"1/1","what":"session:gitlab","only":"own plan,a tool of the person,two sub-agents,a sub-agent's command,a command of the project,becomes too long,a session deleted,the finer cases,keeps its place,settings file in the project,ends badly,does not answer"}]
 }
