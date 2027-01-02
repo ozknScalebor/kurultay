@@ -1,0 +1,53 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "claude",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T07:51:23.131Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T07-51-23-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 19121,
+        "requests": 2,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 13,
+      "seconds": 2706.369
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 15,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 2701407,
+      "what": "turn limit of 45 min – stopped"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "hang",
+    "after": 2
+  },
+  "seconds": 2706.41
+}

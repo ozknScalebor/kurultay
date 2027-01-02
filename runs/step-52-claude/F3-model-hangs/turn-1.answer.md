@@ -1,0 +1,1 @@
+Projeye bakayım önce.

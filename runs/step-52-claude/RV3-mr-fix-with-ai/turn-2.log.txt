@@ -1,0 +1,39 @@
+## Work – 8 steps (0:34) [done]
+0:05 WAIT still working
+0:12 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -11,0 +11,1 @@
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+0:12 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -30,0 +30,1 @@
+    +    /** The amount of the discount of the line, in lira. */
+0:16 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,7 @@
+    +        try {
+    +            new Kalem(kalem, 1001, 0);
+    +            System.out.println("FAIL quantity over 1000: expected IllegalArgumentException, got none");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   quantity over 1000");
+    +        }
+0:18 RUN running `cd "D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ cd "D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   quantity over 1000
+    all tests passed
+0:18 WAIT the agent asks: The agent wants to run: cd "D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to run: cd "D:\a\kurultay\kurultay\.scenario-home\mr-work\team_app-ce7f415c3f-1\app" && javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:34 CHANGE 2 files changed in the work tree – Discard puts them back
+    src/siparis/Kalem.java +2/-0
+    test/siparis/SiparisTest.java +7/-0
