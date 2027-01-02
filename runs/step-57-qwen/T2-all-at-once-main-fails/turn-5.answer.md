@@ -1,0 +1,10 @@
+Değişiklik, `Urun` sınıfına yüzde cinsinden indirim uygulayan yeni bir `indirimliFiyat(int)` metodu ekliyor; mevcut alanlara ve çağırıcılara (`Kalem`, `Siparis`) dokunmuyor, o kısımlar sağlam.
+
+Ana sorun, yeni metodun gövdesinde: `yuzde / 100` integer division olduğu için 1–99 aralığındaki hiçbir indirim uygulanmıyor ve method tam fiyatı döndürüyor — yani eklenen özelliğin kendisi çalışmıyor (blocker). Buna bağlı olarak 0–100 aralığı doğrulaması eksik ve yeni davranışı kapsayan test yok; ikisi de `Kalem`'deki mevcut kalıpla (constructor'da "discount must be 0-100" kontrolü, testlerdeki `esit` yardımcısı) kısa birer eklemle kapatılabilir.
+
+Not: `Kalem.tutar()` içindeki `indirimYuzde / 100` ifadesinde de aynı integer division kalıbı var, ama o satır bu merge request'in kapsamı dışında olduğundan yorumlamadım — ayrı bir düzeltme konusu olabilir. Testleri çalıştırma imkânım olmadığı için davranışı statik okudum.
+
+Projede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)
+- src/siparis/Urun.java:20 [blocker] `yuzde / 100` iki tarafı da `int` olduğu için integer division yapar: 1–99 arasındaki her yüzde için sonuç 0 çıkar ve method indirimsiz tam fiyatı döndürür; örneğin 12.50'lik ürün için `indirimliFiyat(50)` 6.25 yerine 12.50 verir. Bölmeyi double yapın.
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 söz veriyor ama method bunu doğrulamıyor: 100'ün üstü bir yüzde (bölme hatası düzeltildikten sonra) negatif fiyat, negatif bir yüzde ise list fiyatının üstünde bir değer döndürür. Bu sınıfın kendi kalıbına uyun — `Urun` constructor'ı negatif fiyatı, `Kalem` constructor'ı indirim yüzdesini "discount must be 0-100" ile reddediyor; burada da 0–100 dışında `IllegalArgumentException` atın.
+- src/siparis/Urun.java:19 [nit] Yeni davranışın testi yok: SiparisTest'teki `esit` yardımcısıyla `esit(10.00, kalem.indirimliFiyat(20), "...")` gibi 1–99 aralığından bir case eklenseydi integer division hatası ilk çalıştırmada görünürdü.

@@ -1,0 +1,13 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: D:\a\_temp\run-work\D3-two-models-two-agents-mine (remote file:///C:/Users/RUNNER%7E1/AppData/Local/Temp/k-fake-gitlab-UbG5Ag/app.git)
+0:00 GIT branch: kurultay/KUR-86 (goes on) – in a work tree of your repository (D:\a\_temp\run-work\D3-two-models-two-agents-jira-work\local\D3-two-models-two-agents-mine-796b689a\KUR-86); your folder stays as it is
+
+## Project – skills · rules (0:00) [done]
+0:00 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\D3-two-models-two-agents-mine-12cfb60c93
+
+## Agent (0:00) [done]
+0:00 AGENT the conversation goes on
+0:01 INFO the work tree let go of kurultay/KUR-86: you can check it out in your folder (an IDE) – a later run of KUR-86 takes it again
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:01 OK finished	the merge request stands as it was

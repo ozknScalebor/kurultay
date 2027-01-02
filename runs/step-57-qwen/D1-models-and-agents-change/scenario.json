@@ -1,0 +1,174 @@
+{
+  "id": "D1-models-and-agents-change",
+  "group": "two-models",
+  "title": "One conversation, the model changed twice and the agent once in the middle of it: each message goes to the one chosen, and what was agreed in the first message still holds",
+  "agent": "qwen",
+  "expect": {
+    "models": 2,
+    "turnChanges": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "answer": [
+      "hesapla\\w+"
+    ],
+    "changes": {
+      "include": [
+        "Siparis\\.java",
+        "Kalem\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2027-01-02T13:37:56.325Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T13-37-56-1",
+      "text": "Bu konuşmada eklenecek her yeni metodun adı `hesapla` ile başlasın (ör. hesaplaToplam); bunu sonraki mesajlarımda da uygula. Şimdilik hiçbir şeyi değiştirme, yalnız şunu söyle: Siparis.toplam() toplamı nasıl buluyor?",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 22206,
+        "requests": 2
+      },
+      "hasAnswer": true,
+      "events": 4,
+      "seconds": 22.067,
+      "on": "glm-5.3-flash"
+    },
+    {
+      "n": 2,
+      "id": "2027-01-02T13-38-18-2",
+      "text": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplamını) dönen bir metot ekle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Siparis.java",
+            "added": 7,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-siparis-14252acbb2\\sessions\\desktop-2027-01-02T13-37-56-91e6aa-2027-01-02T13-38-18-2\\changes.diff",
+        "tokens": 123681,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 16,
+      "seconds": 58.164,
+      "on": "glm-4.5-air"
+    },
+    {
+      "n": 3,
+      "id": "2027-01-02T13-39-16-3",
+      "text": "Kalem sınıfına da, satırın indirim tutarını (indirimsiz tutar ile indirimli tutar arasındaki fark, TL) dönen bir metot ekle.",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 5,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\java-siparis-14252acbb2\\sessions\\desktop-2027-01-02T13-37-56-91e6aa-2027-01-02T13-39-16-3\\changes.diff",
+        "tokens": 85371,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 112.319,
+      "on": "glm-5.3-flash",
+      "by": "OpenCode"
+    },
+    {
+      "n": 4,
+      "id": "2027-01-02T13-41-08-4",
+      "text": "Hiçbir şeyi değiştirmeden, bu konuşmada eklenen metotların adlarını yaz.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 14273,
+        "requests": 1
+      },
+      "hasAnswer": true,
+      "events": 2,
+      "seconds": 6.015,
+      "on": ""
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 4,
+      "what": "chosen: glm-5.3-flash"
+    },
+    {
+      "at": 22078,
+      "what": "chosen: glm-4.5-air"
+    },
+    {
+      "at": 54164,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in D:\\a\\_temp\\run-work\\java-siparis\\java-siparis] (Derle ve mevcut testleri çalıştır)"
+    },
+    {
+      "at": 68213,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -cp out GeciciKontrol.java && java -cp out;GeciciKontrol.class; siparis.SiparisTest [in D:\\a\\_temp\\run-work\\java-siparis\\java-siparis] (Geçici kontrol sınıfını derle)"
+    },
+    {
+      "at": 72226,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: java -cp \"out;.\" GeciciKontrol [in D:\\a\\_temp\\run-work\\java-siparis\\java-siparis] (Geçici kontrol sınıfını çalıştır)"
+    },
+    {
+      "at": 76231,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: del GeciciKontrol.java GeciciKontrol.class && rmdir /s /q out [in D:\\a\\_temp\\run-work\\java-siparis\\java-siparis] (Geçici kontrol dosyalarını ve derleme çıktısını sil)"
+    },
+    {
+      "at": 80245,
+      "what": "chosen: glm-5.3-flash, OpenCode"
+    },
+    {
+      "at": 160473,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest"
+    },
+    {
+      "at": 166488,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to change files: C:\\Users\\runneradmin\\AppData\\Local\\Temp\\opencode\\IndirimKontrol.java (C:\\Users\\runneradmin\\AppData\\Local\\Temp\\opencode\\IndirimKontrol.java, C:\\Users\\runneradmin\\AppData\\Local\\Temp\\opencode)"
+    },
+    {
+      "at": 170494,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -cp out -d out C:\\Users\\runneradmin\\AppData\\Local\\Temp\\opencode\\IndirimKontrol.java && java -cp out IndirimKontrol"
+    },
+    {
+      "at": 176514,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: Remove-Item -Force \"C:\\Users\\runneradmin\\AppData\\Local\\Temp\\opencode\\IndirimKontrol.java\""
+    },
+    {
+      "at": 178517,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: Remove-Item -Recurse -Force out"
+    },
+    {
+      "at": 192568,
+      "what": "chosen: the model Auto"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   Siparis: added [public int siparis.Siparis.hesaplaToplamAdet()]\r\nok   hesaplaToplamAdet: expected 7.0, got 7.0\r\nok   Kalem: added [public double siparis.Kalem.hesaplaIndirimTutari()]\r\nok   hesaplaIndirimTutari: expected 0.0, got 0.0\r\nhidden tests passed\r\n",
+    "seconds": 1
+  },
+  "seconds": 199.947
+}

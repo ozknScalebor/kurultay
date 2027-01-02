@@ -1,0 +1,12 @@
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -25,4 +25,9 @@
+         double brut = urun.birimFiyat() * adet;
+         return brut * (1 - indirimYuzde / 100);
+     }
++
++    /** The discount amount of the line: the undiscounted amount minus the discounted amount, in lira. */
++    public double hesaplaIndirimTutari() {
++        return urun.birimFiyat() * adet - tutar();
++    }
+ }

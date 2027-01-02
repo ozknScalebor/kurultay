@@ -1,0 +1,124 @@
+## Work – 17 steps (0:58) [done]
+0:00 MODEL works on glm-4.5-air (your choice)
+0:23 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:27 EDIT editing src/siparis/Siparis.java
+    --- a/src/siparis/Siparis.java
+    +++ b/src/siparis/Siparis.java
+    @@ -31,0 +31,7 @@
+    +    /** The total number of units ordered, summed over all lines. */
+    +    public int hesaplaToplamAdet() {
+    +        int t = 0;
+    +        for (Kalem k : kalemler) t += k.adet();
+    +        return t;
+    +    }
+    +
+0:31 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:31 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Derle ve mevcut testleri çalıştır)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Derle ve mevcut testleri çalıştır)
+0:41 EDIT editing GeciciKontrol.java
+    --- a/GeciciKontrol.java
+    +++ b/GeciciKontrol.java
+    @@ -1,0 +1,12 @@
+    +import siparis.Siparis;
+    +import siparis.Urun;
+    +
+    +public class GeciciKontrol {
+    +    public static void main(String[] args) {
+    +        Urun kalem = new Urun("Kalem", 12.50);
+    +        Urun defter = new Urun("Defter", 30.00);
+    +        System.out.println("bos: " + new Siparis().hesaplaToplamAdet());
+    +        System.out.println("2+1: " + new Siparis().ekle(kalem, 2).ekle(defter, 1).hesaplaToplamAdet());
+    +        System.out.println("5+7: " + new Siparis().ekle(defter, 5).ekle(kalem, 7).hesaplaToplamAdet());
+    +    }
+    +}
+0:45 RUN running `javac -cp out GeciciKontrol.java && java -cp out;GeciciKontrol.class; siparis.SiparisTest`
+    $ javac -cp out GeciciKontrol.java && java -cp out;GeciciKontrol.class; siparis.SiparisTest
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:45 WAIT the agent asks: The agent wants to run: javac -cp out GeciciKontrol.java && java -cp out;GeciciKontrol.class; siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol sınıfını derle)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:46 CHANGE you answered: Allow
+    The agent wants to run: javac -cp out GeciciKontrol.java && java -cp out;GeciciKontrol.class; siparis.SiparisTest [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol sınıfını derle)
+0:50 RUN running `java -cp "out;." GeciciKontrol`
+    $ java -cp "out;." GeciciKontrol
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): bos: 0
+    2+1: 3
+    5+7: 12
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:50 WAIT the agent asks: The agent wants to run: java -cp "out;." GeciciKontrol [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol sınıfını çalıştır)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: java -cp "out;." GeciciKontrol [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol sınıfını çalıştır)
+0:54 RUN running `del GeciciKontrol.java GeciciKontrol.class && rmdir /s /q out`
+    $ del GeciciKontrol.java GeciciKontrol.class && rmdir /s /q out
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:54 WAIT the agent asks: The agent wants to run: del GeciciKontrol.java GeciciKontrol.class && rmdir /s /q out [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol dosyalarını ve derleme çıktısını sil)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:54 CHANGE you answered: Allow
+    The agent wants to run: del GeciciKontrol.java GeciciKontrol.class && rmdir /s /q out [in D:\a\_temp\run-work\java-siparis\java-siparis] (Geçici kontrol dosyalarını ve derleme çıktısını sil)
+0:58 CHANGE 1 file changed in your folder – Discard puts it back
+    src/siparis/Siparis.java +7/-0

@@ -1,0 +1,118 @@
+## Work – 13 steps (0:48) [done]
+0:05 WAIT still working
+0:26 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -11,0 +11,1 @@
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+0:27 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -30,0 +30,1 @@
+    +    /** The discount amount of the line, in lira. */
+0:27 READ reading .gitignore
+    out/
+0:31 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -16,0 +16,10 @@
+    +    private static void firlatir(Runnable islem, String ne) {
+    +        try {
+    +            islem.run();
+    +            System.out.println("FAIL " + ne + ": expected IllegalArgumentException");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   " + ne);
+    +        }
+    +    }
+    +
+0:34 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -32,0 +32,2 @@
+    +        esit(12500.00, new Siparis().ekle(kalem, 1000).toplam(), "exactly 1000 pieces accepted");
+    +        firlatir(() -> new Siparis().ekle(kalem, 1001), "over 1000 pieces rejected");
+0:37 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    $ javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Directory: (root)
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   exactly 1000 pieces accepted
+    ok   over 1000 pieces rejected
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:37 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [timeout: 180000ms] (Projeyi derleyip testleri çalıştırır)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [timeout: 180000ms] (Projeyi derleyip testleri çalıştırır)
+0:42 RUN running `rmdir /s /q out && git diff`
+    $ rmdir /s /q out && git diff
+    Directory: (root)
+    Output (stdout and stderr combined): diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 602a051..97828aa 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -8,6 +8,7 @@ public final class Kalem {
+     
+         public Kalem(Urun urun, int adet, int indirimYuzde) {
+             if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+    +        if (adet > 1000) throw new IllegalArgumentException("quantity must be at most 1000");
+             if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+             this.urun = urun;
+             this.adet = adet;
+    @@ -26,6 +27,7 @@ public final class Kalem {
+             return brut * (1 - indirimYuzde / 100.0);
+         }
+     
+    +    /** The discount amount of the line, in lira. */
+         public double indirimTutari() {
+             return urun.birimFiyat() * adet - tutar();
+         }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..978e573 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -13,12 +13,24 @@ public final class SiparisTest {
+             }
+         }
+     
+    +    private static void firlatir(Runnable islem, String ne) {
+    +        try {
+    +            islem.run();
+    +            System.out.println("FAIL " + ne + ": expected IllegalArgumentException");
+    +            failed++;
+    +        } catch (IllegalArgumentException e) {
+    +            System.out.println("ok   " + ne);
+    +        }
+    +    }
+    +
+         public static void main(String[] args) {
+             Urun kalem = new Urun("Kalem", 12.50);
+             Urun defter = new Urun("Defter", 30.00);
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+             esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(12500.00, new Siparis().ekle(kalem, 1000).toplam(), "exactly 1000 pieces accepted");
+    +        firlatir(() -> new Siparis().ekle(kalem, 1001), "over 1000 pieces rejected");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: (none)
+0:42 WAIT the agent asks: The agent wants to run: rmdir /s /q out && git diff (Derleme çıktısını siler ve son diff'i gösterir)
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:42 CHANGE you answered: Allow
+    The agent wants to run: rmdir /s /q out && git diff (Derleme çıktısını siler ve son diff'i gösterir)
+0:48 CHANGE 2 files changed in the work tree – Discard puts them back
+    src/siparis/Kalem.java +2/-0
+    test/siparis/SiparisTest.java +12/-0

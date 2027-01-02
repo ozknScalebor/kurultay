@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.36.1",
+  "summary": "Değişiklik, bir değeri `[low, high]` aralığına sabitleyen yeni bir `limit` yardımcı fonksiyonu ekliyor (`src/humanize/bounds.py`, henüz hiçbir yerden import edilmiyor). Mantığın alt-sınır ve dönüş kısımları doğru; ancak 6. satırda üst sınır aşımında `high` yerine `low` döndürülüyor, yani her üst-sınır aşımı yanlış sonuca yol açıyor — bunu blocker olarak kaydettim. Dosya projede henüz kullanılmadığı ve testi olmadığı için fonksiyonun dışarıdan çağıranı veya test kapsamını doğrulayamadım.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `limit` (src/humanize/bounds.py:1)",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` durumunda `low` döndürülüyor; docstring [low, high] aralığına sınırlamayı söylüyor ama `limit(100, 0, 10)` 10 yerine 0 döner. Üst sınır aşımında `high` döndürülmeli.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

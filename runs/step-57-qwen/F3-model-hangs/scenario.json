@@ -1,0 +1,72 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "qwen",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T12:56:05.296Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T12-56-05-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 8,
+            "removed": 1
+          },
+          {
+            "path": "test.js",
+            "added": 3,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2027-01-02T12-56-05-d1b8a5-2027-01-02T12-56-05-1\\changes.diff",
+        "tokens": 77703,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 663.545
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 14,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 14073,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js [in D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi] (Mevcut testleri çalıştırır)"
+    },
+    {
+      "at": 651551,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node test.js [in D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi] (Test paketini çalıştırır)"
+    },
+    {
+      "at": 653554,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: node -e \"const assert = require('node:assert/strict'); const { median } = require('./stats'); assert.equal(median([3, 1, 2]), 2); assert.equal(median([4, 1, 3, 2]), 2.5); assert.equal(median([5]), 5); const src = [9, 7, 8]; median(src); assert.deepEqual(src, [9, 7, 8]); console.log('median ok');\" [in D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi] "
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "hang",
+    "after": 2
+  },
+  "seconds": 663.579
+}

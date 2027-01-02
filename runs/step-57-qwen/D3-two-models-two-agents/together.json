@@ -1,0 +1,160 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 9,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-85",
+      "on": "glm-5.3-flash",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-85",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-UbG5Ag_app.issues\\KUR-85",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 10,
+          "failed": 1
+        },
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-86",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1",
+      "branch": "kurultay/KUR-86",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\local\\D3-two-models-two-agents-mine-796b689a\\KUR-86",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 6,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 2,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "on": "glm-5.3-flash",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(t * 100) long döndürür; int 100'e bölmek integer division olur ve kuruş atılır: 37.50 TL'lik sipariş toplamı 37.0 döner. Yuvarlamayı korumak için double'a bölünmesi gerekir (mevcut testler tam lira toplamlar kullandığı için bu hatayı görmüyor)."
+        }
+      ],
+      "summary": "Değişiklik tek satır: `toplam()` içindeki kuruşa yuvarlama `/ 100.0` yerine `/ 100` yapılarak \"sadeleştirilmiş\". Ancak `Math.round` zaten `long` döndürdüğü için bu, double division yerine integer division'a dönüşüyor ve sipariş toplamı kuruşsuz, tam lira olarak dönüyor (blocker kaydı 28. satıra girildi). Dosyanın diğer tüm satırlarını eski haliyle karşılaştırdım, başka bir fark yok. Projeyi burada derleyip çalıştıramadım; ayrıca mevcut testlerin (25.00, 55.00, 0.00) toplamları zaten tam lira olduğu için bu gerilemeyi yakalamadığını belirtmek isterim — kuruşlu bir toplam içeren bir test olmadan bu satıra dokunmak güvenli değil.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "on": "glm-4.5-air",
+      "by": "OpenCode",
+      "ran": "OpenCode 2.7.0",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` integer division'dır (ikisi de int), yani 100'ün altındaki her yüzde için sonuç 0 olur ve method tam fiyatı döndürür: 12.50'lik bir ürün için `indirimliFiyat(50)` 6.25 değil 12.50 verir. Sadece `yuzde == 100` doğru sonucu verir. Böleni `double` yapın: `yuzde / 100.0`."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını söyleiyor ama method bu aralığı hiçbir şekilde kontrol etmiyor: negatif bir yüzde fiyatı artırır, 100'den büyük bir yüzde (bölme düzeltildikten sonra) negatif fiyat döndürür. Constructor'ın `birimFiyat < 0` için IllegalArgumentException attığı kalıpla uyumlu bir guard eklemek bu sınıfın mevcut stiline uyar."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Yeni davranış için test yok: `test/siparis/SiparisTest.java` içindeki mevcut `esit(...)` altyapısıyla tek satırlık bir case eklenebilirdi; örneğin `kalem` için `indirimliFiyat(50)` (beklenen 6.25) hem bug'ı yakalar hem de %50 gibi tipik bir durumu kapsar. Şu anda methodun hiçbir case'i covered değil."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzdeyle indirimli birim fiyatı hesaplayan `indirimliFiyat(int yuzde)` methodunu ekliyor; constructor ve mevcut accessor'lar aynen korunmuş, sınıfın immutable yapısı bozulmamış. Yeni method henüz hiçbir yerden çağrılmadığı için `Kalem` ve `Siparis` tarafında kırılma riski yok; testleri çalıştırma imkânım olmadığı için hesabı sadece koddan takip ederek doğruladım, ayrıca mevcut `SiparisTest`'in bu methodu kapsamadığını gördüm.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 22,
+      "failed": 2
+    },
+    "glm-5.3-flash": {
+      "answered": 18,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 121.792
+}

@@ -1,0 +1,44 @@
+{
+  "id": "RV2-mr-review-clean",
+  "group": "review",
+  "title": "A correct merge request: the review raises no serious problem (no false alarm)",
+  "agent": "qwen",
+  "expect": {
+    "mr": {
+      "maxSerious": 0,
+      "maxFindings": 3
+    }
+  },
+  "platform": "win32",
+  "started": "2027-01-02T13:28:26.288Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "7!1",
+      "review": true,
+      "text": "Ring: en küçük örnek (min)",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 72.665
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 989,
+      "what": "merge request !1: Ring: en küçük örnek (min)"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum",
+  "mr": {
+    "status": "draft",
+    "findings": [],
+    "summary": "Bulgu yok: değişiklik sağlam görünüyor.",
+    "posts": 0
+  },
+  "seconds": 73.162
+}
