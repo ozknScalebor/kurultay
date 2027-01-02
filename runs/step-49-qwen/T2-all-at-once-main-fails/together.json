@@ -1,0 +1,152 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/_tmp_k-fake-gitlab-HaDADN_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 3,
+          "failed": 3
+        },
+        "glm-5.3-flash": {
+          "answered": 1,
+          "failed": 0
+        },
+        "glm-4.5": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82",
+      "models": {
+        "glm-4.5": {
+          "answered": 5,
+          "failed": 1
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java",
+      "test/siparis/SiparisTest.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "stopped",
+      "error": "stopped",
+      "findings": [],
+      "models": {
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 45
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "Integer division: `yuzde` ve 100 ikisi de int olduğu için `yuzde / 100` 1–99 aralığındaki her değerde 0 olur; örneğin `indirimliFiyat(10)` indirim uygulanmamış tam fiyatı döndürür. İndirim yalnızca `yuzde` tam 100 iken çalışır — method'un asıl amacı bu aralık olduğundan bu yanlış sonuç merge edilmemeli. Bölmeyi ondalıklı yapın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını söz veriyor ama method bunu kontrol etmiyor: integer division düzeltildikten sonra `yuzde > 100` negatif fiyat, `yuzde < 0` birimFiyat'tan büyük fiyat döndürür. Kalem constructor'ı aynı aralık için zaten IllegalArgumentException atıyor; tutarlılık için return'den önce aynı kontrolü buraya da ekleyin."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "nit",
+          "body": "Yeni davranış için test yok: SiparisTest'te örneğin 12.50 fiyatlı ürünle %10 indirim (beklenen 11.25) gibi bir case, integer division hatasını derhal yakalardı."
+        }
+      ],
+      "summary": "Değişiklik, `Urun`'a yüzde cinsinden indirimle birim fiyatı veren yeni bir public method (`indirimliFiyat`) ekliyor; imza değişikliği yok ve projede henüz çağıranı da yok — `Kalem.tutar()` indirimini ayrı hesaplıyor, `SiparisTest` yeni method'u hiç kullanmıyor.\n\nKaydettiğim findings dışında iki not: Bu MR'ın dokunmadığı `Kalem.tutar()` (Kalem.java:26) aynı integer division ifadesini zaten içeriyor; kapsam dışı olduğundan line comment vermedim ama ayrıca düzeltilmeye değer. Projeyi burada derlemedim ve testleri çalıştırmadım (yalnızca okuma); mevcut testler yeni method'u çağırmadığı için bir test koşusu bu hatayı zaten göstermeyecekti.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-5.3-flash": {
+      "answered": 13,
+      "failed": 0
+    },
+    "glm-4.5-air": {
+      "answered": 4,
+      "failed": 48
+    },
+    "glm-4.5": {
+      "answered": 11,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 2705.322,
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "error",
+    "after": 6
+  }
+}

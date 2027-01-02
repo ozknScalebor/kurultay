@@ -1,0 +1,324 @@
+{
+  "id": "T2-all-at-once-main-fails",
+  "group": "together",
+  "title": "Everything at once while the main model fails (503) after a few of its requests: every work goes on with the other models to its end",
+  "agent": "qwen",
+  "expect": {
+    "together": {
+      "models": 2
+    },
+    "failover": true
+  },
+  "platform": "linux",
+  "started": "2027-01-02T01:27:37.547Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T01-27-37-1",
+      "text": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplamını) dönen toplamAdet() metodunu ekle.",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Siparis.java",
+            "added": 7,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 3,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/T2-all-at-once-main-fails-mine-e10e7a8bac/sessions/desktop-2027-01-02T01-27-37-cf42e3-2027-01-02T01-27-37-1/changes.diff",
+        "tokens": 71144,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 13,
+      "seconds": 2705.322
+    },
+    {
+      "n": 2,
+      "id": "KUR-81",
+      "jira": true,
+      "text": "Kalem için indirim tutarı\nSipariş satırında uygulanan indirimin TL karşılığını gösterebilmek istiyoruz.\n\nKalem sınıfına, satırın indirim tutarını (indirimsiz tutar ile indirimli tutar arasındaki fark, TL) dönen indirimTutari() metodunu ekle.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 27,
+      "seconds": 2705.322
+    },
+    {
+      "n": 3,
+      "id": "KUR-82",
+      "jira": true,
+      "text": "Ürünün KDV dahil fiyatı\nÜrün listesinde KDV dahil fiyat gösterilecek.\n\nUrun sınıfına, verilen KDV oranıyla (yüzde, örn. 20) birim fiyatın KDV dahil halini dönen kdvliFiyat(int oranYuzde) metodunu ekle.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Urun.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 2705.322
+    },
+    {
+      "n": 4,
+      "id": "7!1",
+      "review": true,
+      "text": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "error": "stopped"
+      },
+      "hasAnswer": false,
+      "events": 92,
+      "seconds": 2705.322
+    },
+    {
+      "n": 5,
+      "id": "7!2",
+      "review": true,
+      "text": "Ürün: indirimli fiyat",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 2705.322
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 2,
+      "what": "the main model fails with 503 after 6 of its requests (fault proxy)"
+    },
+    {
+      "at": 203,
+      "what": "conversation in the developer's folder: Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplamını) dönen toplamAdet() metodunu ekle."
+    },
+    {
+      "at": 205,
+      "what": "Jira KUR-81 (auto, git): Kalem için indirim tutarı"
+    },
+    {
+      "at": 206,
+      "what": "Jira KUR-82 (manual, local): Ürünün KDV dahil fiyatı"
+    },
+    {
+      "at": 339,
+      "what": "review of !1: Sipariş toplamı: yuvarlama sadeleştirildi"
+    },
+    {
+      "at": 340,
+      "what": "review of !2: Ürün: indirimli fiyat"
+    },
+    {
+      "at": 27400,
+      "what": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplam: the agent asks The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (Compile and run the Siparis tests) → Allow"
+    },
+    {
+      "at": 36435,
+      "what": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplam: the agent asks The agent wants to run: rm -rf out && git status --short (Remove temporary build output and show git status) → Allow"
+    },
+    {
+      "at": 84536,
+      "what": "KUR-82:: the agent asks The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest [in /home/runner/work/_temp/run-work/T2-all-at-o → Allow"
+    },
+    {
+      "at": 96563,
+      "what": "KUR-82: Commit, Create merge request"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis-1798853257547/java-siparis",
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "error",
+    "after": 6
+  },
+  "together": {
+    "works": [
+      {
+        "work": "session",
+        "mark": "toplamAdet",
+        "status": "done",
+        "diff": "diff --git a/src/siparis/Siparis.java b/src/siparis/Siparis.java\nindex 6969220..c14ee2e 100644\n--- a/src/siparis/Siparis.java\n+++ b/src/siparis/Siparis.java\n@@ -28,6 +28,13 @@ public final class Siparis {\n         return Math.round(t * 100) / 100.0;\n     }\n \n+    /** The total number of items in the order: the sum of the quantities of its lines. */\n+    public int toplamAdet() {\n+        int t = 0;\n+        for (Kalem k : kalemler) t += k.adet();\n+        return t;\n+    }\n+\n     /** The order summary as shown to the customer. */\n     public String ozet() {\n         StringBuilder sb = new StringBuilder();\ndiff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java\nindex d144516..23ef841 100644\n--- a/test/siparis/SiparisTest.java\n+++ b/test/siparis/SiparisTest.java\n@@ -19,6 +19,9 @@ public final class SiparisTest {\n         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), \"two pens\");\n         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), \"pens and a notebook\");\n         esit(0.00, new Siparis().toplam(), \"an empty order\");\n+        esit(2, new Siparis().ekle(kalem, 2).toplamAdet(), \"total quantity of two pens\");\n+        esit(5, new Siparis().ekle(kalem, 2).ekle(defter, 3).toplamAdet(), \"total quantity of two lines\");\n+        esit(0, new Siparis().toplamAdet(), \"total quantity of an empty order\");\n         if (failed > 0) {\n             System.out.println(failed + \" test(s) failed\");\n             System.exit(1);",
+        "models": {
+          "glm-5.3-flash": {
+            "answered": 6,
+            "failed": 0
+          }
+        }
+      },
+      {
+        "work": "KUR-81",
+        "mode": "auto",
+        "place": "git",
+        "mark": "indirimTutari",
+        "status": "mr",
+        "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+        "branch": "kurultay/KUR-81",
+        "mr": true,
+        "files": [
+          "src/siparis/Kalem.java",
+          "test/siparis/SiparisTest.java"
+        ],
+        "diff": "diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java\nindex 77886a8..d3bfc48 100644\n--- a/src/siparis/Kalem.java\n+++ b/src/siparis/Kalem.java\n@@ -23,6 +23,12 @@ public final class Kalem {\n     /** The amount of the line after its discount, in lira. */\n     public double tutar() {\n         double brut = urun.birimFiyat() * adet;\n-        return brut * (1 - indirimYuzde / 100);\n+        return brut * (1 - indirimYuzde / 100.0);\n+    }\n+\n+    /** The discount of the line in lira: the undiscounted amount minus the discounted amount. */\n+    public double indirimTutari() {\n+        double brut = urun.birimFiyat() * adet;\n+        return brut - tutar();\n     }\n }\ndiff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java\nindex d144516..be9ee3a 100644\n--- a/test/siparis/SiparisTest.java\n+++ b/test/siparis/SiparisTest.java\n@@ -19,6 +19,8 @@ public final class SiparisTest {\n         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), \"two pens\");\n         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), \"pens and a notebook\");\n         esit(0.00, new Siparis().toplam(), \"an empty order\");\n+        esit(5.00, new Kalem(kalem, 2, 20).indirimTutari(), \"discount amount of a discounted line\");\n+        esit(0.00, new Kalem(defter, 1, 0).indirimTutari(), \"discount amount of a non-discounted line\");\n         if (failed > 0) {\n             System.out.println(failed + \" test(s) failed\");\n             System.exit(1);",
+        "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/_tmp_k-fake-gitlab-HaDADN_app.issues/KUR-81",
+        "models": {
+          "glm-4.5-air": {
+            "answered": 3,
+            "failed": 3
+          },
+          "glm-5.3-flash": {
+            "answered": 1,
+            "failed": 0
+          },
+          "glm-4.5": {
+            "answered": 6,
+            "failed": 0
+          }
+        }
+      },
+      {
+        "work": "KUR-82",
+        "mode": "manual",
+        "place": "local",
+        "mark": "kdvliFiyat",
+        "status": "mr",
+        "detail": "http://gitlab.local/team/app/-/merge_requests/2",
+        "branch": "kurultay/KUR-82",
+        "mr": true,
+        "files": [
+          "src/siparis/Urun.java",
+          "test/siparis/SiparisTest.java"
+        ],
+        "diff": "diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java\nindex 93ccf0c..fb7f031 100644\n--- a/src/siparis/Urun.java\n+++ b/src/siparis/Urun.java\n@@ -14,4 +14,9 @@ public final class Urun {\n     public String ad() { return ad; }\n \n     public double birimFiyat() { return birimFiyat; }\n+\n+    /** Unit price with VAT included, e.g. kdvliFiyat(20) is birimFiyat times 1.20. */\n+    public double kdvliFiyat(int oranYuzde) {\n+        return birimFiyat * (1 + oranYuzde / 100.0);\n+    }\n }\ndiff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java\nindex d144516..d554041 100644\n--- a/test/siparis/SiparisTest.java\n+++ b/test/siparis/SiparisTest.java\n@@ -19,6 +19,7 @@ public final class SiparisTest {\n         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), \"two pens\");\n         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), \"pens and a notebook\");\n         esit(0.00, new Siparis().toplam(), \"an empty order\");\n+        esit(15.00, kalem.kdvliFiyat(20), \"pen with 20% VAT\");\n         if (failed > 0) {\n             System.out.println(failed + \" test(s) failed\");\n             System.exit(1);",
+        "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82",
+        "models": {
+          "glm-4.5": {
+            "answered": 5,
+            "failed": 1
+          }
+        }
+      }
+    ],
+    "mine": {
+      "path": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine",
+      "head": true,
+      "branch": "main",
+      "note": true,
+      "changed": [
+        "src/siparis/Siparis.java",
+        "test/siparis/SiparisTest.java"
+      ]
+    },
+    "reviews": [
+      {
+        "id": "7!1",
+        "iid": 1,
+        "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+        "own": [
+          "src/siparis/Siparis.java"
+        ],
+        "status": "stopped",
+        "error": "stopped",
+        "findings": [],
+        "models": {
+          "glm-4.5-air": {
+            "answered": 1,
+            "failed": 45
+          }
+        }
+      },
+      {
+        "id": "7!2",
+        "iid": 2,
+        "title": "Ürün: indirimli fiyat",
+        "own": [
+          "src/siparis/Urun.java"
+        ],
+        "status": "draft",
+        "findings": [
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 20,
+            "severity": "blocker",
+            "body": "Integer division: `yuzde` ve 100 ikisi de int olduğu için `yuzde / 100` 1–99 aralığındaki her değerde 0 olur; örneğin `indirimliFiyat(10)` indirim uygulanmamış tam fiyatı döndürür. İndirim yalnızca `yuzde` tam 100 iken çalışır — method'un asıl amacı bu aralık olduğundan bu yanlış sonuç merge edilmemeli. Bölmeyi ondalıklı yapın."
+          },
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 19,
+            "severity": "minor",
+            "body": "Javadoc 0–100 aralığını söz veriyor ama method bunu kontrol etmiyor: integer division düzeltildikten sonra `yuzde > 100` negatif fiyat, `yuzde < 0` birimFiyat'tan büyük fiyat döndürür. Kalem constructor'ı aynı aralık için zaten IllegalArgumentException atıyor; tutarlılık için return'den önce aynı kontrolü buraya da ekleyin."
+          },
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 19,
+            "severity": "nit",
+            "body": "Yeni davranış için test yok: SiparisTest'te örneğin 12.50 fiyatlı ürünle %10 indirim (beklenen 11.25) gibi bir case, integer division hatasını derhal yakalardı."
+          }
+        ],
+        "summary": "Değişiklik, `Urun`'a yüzde cinsinden indirimle birim fiyatı veren yeni bir public method (`indirimliFiyat`) ekliyor; imza değişikliği yok ve projede henüz çağıranı da yok — `Kalem.tutar()` indirimini ayrı hesaplıyor, `SiparisTest` yeni method'u hiç kullanmıyor.\n\nKaydettiğim findings dışında iki not: Bu MR'ın dokunmadığı `Kalem.tutar()` (Kalem.java:26) aynı integer division ifadesini zaten içeriyor; kapsam dışı olduğundan line comment vermedim ama ayrıca düzeltilmeye değer. Projeyi burada derlemedim ve testleri çalıştırmadım (yalnızca okuma); mevcut testler yeni method'u çağırmadığı için bir test koşusu bu hatayı zaten göstermeyecekti.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+        "models": {
+          "glm-5.3-flash": {
+            "answered": 6,
+            "failed": 0
+          }
+        }
+      }
+    ],
+    "models": {
+      "glm-5.3-flash": {
+        "answered": 13,
+        "failed": 0
+      },
+      "glm-4.5-air": {
+        "answered": 4,
+        "failed": 48
+      },
+      "glm-4.5": {
+        "answered": 11,
+        "failed": 1
+      }
+    },
+    "posts": 0,
+    "branchesKept": true,
+    "seconds": 2705.322,
+    "fault": {
+      "model": "glm-4.5-air",
+      "mode": "error",
+      "after": 6
+    }
+  },
+  "seconds": 2705.589
+}

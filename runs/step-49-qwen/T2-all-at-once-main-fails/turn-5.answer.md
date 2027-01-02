@@ -1,0 +1,8 @@
+Değişiklik, `Urun`'a yüzde cinsinden indirimle birim fiyatı veren yeni bir public method (`indirimliFiyat`) ekliyor; imza değişikliği yok ve projede henüz çağıranı da yok — `Kalem.tutar()` indirimini ayrı hesaplıyor, `SiparisTest` yeni method'u hiç kullanmıyor.
+
+Kaydettiğim findings dışında iki not: Bu MR'ın dokunmadığı `Kalem.tutar()` (Kalem.java:26) aynı integer division ifadesini zaten içeriyor; kapsam dışı olduğundan line comment vermedim ama ayrıca düzeltilmeye değer. Projeyi burada derlemedim ve testleri çalıştırmadım (yalnızca okuma); mevcut testler yeni method'u çağırmadığı için bir test koşusu bu hatayı zaten göstermeyecekti.
+
+Projede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)
+- src/siparis/Urun.java:20 [blocker] Integer division: `yuzde` ve 100 ikisi de int olduğu için `yuzde / 100` 1–99 aralığındaki her değerde 0 olur; örneğin `indirimliFiyat(10)` indirim uygulanmamış tam fiyatı döndürür. İndirim yalnızca `yuzde` tam 100 iken çalışır — method'un asıl amacı bu aralık olduğundan bu yanlış sonuç merge edilmemeli. Bölmeyi ondalıklı yapın.
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 aralığını söz veriyor ama method bunu kontrol etmiyor: integer division düzeltildikten sonra `yuzde > 100` negatif fiyat, `yuzde < 0` birimFiyat'tan büyük fiyat döndürür. Kalem constructor'ı aynı aralık için zaten IllegalArgumentException atıyor; tutarlılık için return'den önce aynı kontrolü buraya da ekleyin.
+- src/siparis/Urun.java:19 [nit] Yeni davranış için test yok: SiparisTest'te örneğin 12.50 fiyatlı ürünle %10 indirim (beklenen 11.25) gibi bir case, integer division hatasını derhal yakalardı.

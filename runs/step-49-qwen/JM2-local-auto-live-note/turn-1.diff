@@ -1,0 +1,66 @@
+diff --git a/README.md b/README.md
+index eb0f6dd..e20ffd9 100644
+--- a/README.md
++++ b/README.md
+@@ -4,3 +4,14 @@ Small order library (plain Java, no build tool).
+ 
+     javac -d out src/siparis/*.java test/siparis/*.java
+     java -cp out siparis.SiparisTest
++
++## Line discount
++
++A line may carry a discount of 0-100 percent. Line amounts are computed in
++kurus (1 TL = 100 kurus) and rounded half up to the whole kurus; the order
++total is the sum of the line amounts, so it is exact to the kurus:
++
++    line amount = unit price x quantity x (100 - discount) / 100
++
++Example: a 19.90 TL book, 3 copies, 15% line discount:
++19.90 x 3 x 85 / 100 = 50.745 -> rounded to 50.75 TL.
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 77886a8..15e6070 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -1,5 +1,8 @@
+ package siparis;
+ 
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++
+ /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+ public final class Kalem {
+     private final Urun urun;
+@@ -20,9 +23,13 @@ public final class Kalem {
+ 
+     public int indirimYuzde() { return indirimYuzde; }
+ 
+-    /** The amount of the line after its discount, in lira. */
++    /** The amount of the line after its discount, in lira, rounded half up to the kuruş. */
+     public double tutar() {
+-        double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        // exact kuruş arithmetic: plain double math would turn 3 x 19.90 at 15% off into 50.74
++        BigDecimal kurus = BigDecimal.valueOf(urun.birimFiyat())
++                .multiply(BigDecimal.valueOf(adet))
++                .multiply(BigDecimal.valueOf(100 - indirimYuzde))
++                .setScale(0, RoundingMode.HALF_UP);
++        return kurus.movePointLeft(2).doubleValue();
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..36d3d81 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,12 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        Urun kitap = new Urun("Kitap", 19.90);
++        esit(59.70, new Siparis().ekle(kitap, 3, 0).toplam(), "books without discount");
++        esit(50.75, new Kalem(kitap, 3, 15).tutar(), "discounted line amount");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted books total");
++        esit(75.75, new Siparis().ekle(kalem, 2).ekle(kitap, 3, 15).toplam(), "mixed order with a discounted line");
++        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "fully discounted line");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);
