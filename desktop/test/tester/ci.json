@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:28:44.413780954",
-  "runs": [{"kind":"cells","agents":["claude"],"os":["ubuntu"],"part":"1/1","what":"fix:azure","only":""}]
+  "at": "2027-01-02T12:28:50.131541356",
+  "runs": [{"kind":"cells","agents":["claude"],"os":["ubuntu"],"part":"1/1","what":"local:gitlab","only":"notes:,project is deleted,compared with is,cannot be done,push refused,too small,a picture and"}]
 }
