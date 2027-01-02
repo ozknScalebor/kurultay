@@ -1,0 +1,1 @@
+Düzeltme uygulandı. `src\humanize\bounds.py` dosyasının 6. satırı artık `return high` — üst sınırı aşan değerler (`limit(10, 0, 5)` gibi) doğru şekilde 5'i döndürecek. Dosyanın geri kalanına dokunulmadı.

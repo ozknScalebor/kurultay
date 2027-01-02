@@ -1,0 +1,18 @@
+## Work – 3 steps (0:07) [done]
+0:03 EDIT editing src/humanize/bounds.py
+    --- a/src/humanize/bounds.py
+    +++ b/src/humanize/bounds.py
+    @@ -6,1 +6,1 @@
+    -        return low
+    +        return high
+0:05 READ reading src/humanize/bounds.py
+    Read file D:\a\_temp\run-work\humanize-1798897819567\humanize\src\humanize\bounds.py, lines 1-7
+    1: def limit(value, low, high):
+    2:     """Return value limited to the range [low, high]."""
+    3:     if value < low:
+    4:         return low
+    5:     if value > high:
+    6:         return high
+    7:     return value
+0:07 CHANGE 1 file changed in your folder – Discard puts it back
+    src/humanize/bounds.py +1/-1

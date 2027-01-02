@@ -1,0 +1,160 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 3,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 2,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-85",
+      "on": "glm-5.3-flash",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-85",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\_C_Users_RUNNER_7E1_AppData_Local_Temp_k-fake-gitlab-cTXVVg_app.issues\\KUR-85",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 14,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-86",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1",
+      "branch": "kurultay/KUR-86",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-jira-work\\local\\D3-two-models-two-agents-mine-796b689a\\KUR-86",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "D:\\a\\_temp\\run-work\\D3-two-models-two-agents-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "on": "glm-5.3-flash",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) bir long döndürür; /100 int ile bölüm olduğu için long integer division yapılır ve kuruş kısmı atılır, sonuç double'a genişletilince 37.50 yerine 37.0 döner (öndeki .0'a rağmen). ozet() bu toplamı müşteriye %8.2f ile yazdırdığı için yanlış tutar gösterilir. Eski koddaki 100.0 (double division) gerekli; mevcut testler tam lira kullandığı için (25.00, 55.00, 0.00) bu hatayı yakalamıyor — kuruşlu bir toplam bekleyen test de eklenmeli."
+        }
+      ],
+      "summary": "Değişkenlikteki tek işlevsel değişiklik `toplam()` içindeki yuvarlama satırı; geri kalan (+40 −40) içerik olarak aynı. Ne yazık ki bu \"sadeleştirme\" `/100.0` yerine `/100` yaparak long integer division'a düşüyor ve kuruş kısmını kaybediyor — yorum olarak işaretledim. Değişkenliğin diğer kısımlarını (`ekle`, `kalemler`, `ozet`) ve `Kalem.tutar()` ile testlerin çağrılarını inceledim; başka bir sorun görmedim. Build dosyalarını görmediğim için projenin derlendiği Java sürümünü varsaymadım; kuruşlu toplam bekleyen bir test olmadığını da belirtmek isterim.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-4.5-air": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "on": "glm-4.5-air",
+      "by": "Qwen Code",
+      "ran": "Qwen Code 0.36.1",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` integer division olduğu için 0–99 arasındaki her yüzde için sonuç 0 çıkar; yani indirim hiç uygulanmaz ve `indirimliFiyat(20)` tam fiyatı döndürür (12.50 yerine 10.00 olmalı). Sadece `yuzde = 100` doğru sonuç verir. Bölme işleminin double olması gerekir: `100.0`."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını vaat ediyor ama kod bunu kontrol etmiyor: negatif `yuzde` fiyatı yükseltir, `yuzde > 100` ise negatif fiyat döndürür — ki sınıfın kendi invariant'ı (constructor'daki \"price cannot be negative\") ile çelişir. Constructor'daki gibi bir IllegalArgumentException kontrolü eklenmeli."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "nit",
+          "body": "`SiparisTest`'te `indirimliFiyat` için hiç test yok; oysa mevcut `esit` helper'ı buna hazır. Örneğin 12.50 fiyatlı ürün için `indirimliFiyat(20)` → 10.00 testi integer division bug'ını hemen yakalardı."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzde bazlı indirimli fiyat hesaplayan yeni bir `indirimliFiyat(int yuzde)` metodu ekliyor; constructor ve getter'lar anlamsal olarak değişmediği için `Kalem` ve `Siparis` tarafındaki mevcut kullanımlar etkilenmiyor.\n\nAncak metodun kendisi çalışmıyor: `yuzde / 100` integer division olduğu için 0–99 arasındaki tüm yüzdelerde indirim uygulanmıyor ve tam fiyat dönüyor (blocker). Ayrıca Javadoc'un vaat ettiği 0–100 aralığı hiç doğrulanmıyor ve `indirimliFiyat` için tek bir test bile yok — küçük bir `esit` testi bu bug'ı anında yakalardı.\n\nKontrol edemediklerim: projede build dosyası olmadığı için Java sürümünü ve derleme ayarlarını doğrulayamadım (değişiklik sürüme bağımlı bir özellik kullanmıyor) ve read-only olduğum için testleri çalıştıramadım.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 8,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 24,
+      "failed": 1
+    },
+    "glm-5.3-flash": {
+      "answered": 16,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 166.499
+}
