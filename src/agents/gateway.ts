@@ -828,6 +828,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     };
     const key = this.auth(req);
     if (!key) { req.resume(); return json(401, { error: { message: 'Unknown key: this endpoint only serves agents started by Kurultay', type: 'invalid_api_key' } }); }
+    // (a letter of two bytes may come in two pieces: a "ş" here and there reached the model broken, and from there a file)
+    req.setEncoding('utf8');
     if (url === '/kurultay/tools' && req.method === 'GET') {
       req.resume();
       // (read when the answer has gone out: on a computer that has much to do that is later)

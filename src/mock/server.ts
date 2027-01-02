@@ -374,7 +374,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     }
     if (req.method === 'POST' && url.endsWith('/embeddings')) {
       let raw = '';
-      for await (const chunk of req) raw += chunk;
+      for await (const chunk of req.setEncoding('utf8')) raw += chunk;
       const body = JSON.parse(raw) as { model: string; input: string | string[] };
       const model = models.find((m) => m.id === body.model && m.embedding);
       if (!model) {
@@ -392,7 +392,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       return;
     }
     let raw = '';
-    for await (const chunk of req) raw += chunk;
+    for await (const chunk of req.setEncoding('utf8')) raw += chunk;
     count++;
     res.once('close', () => { if (!res.writableFinished) aborted++; });
     const body = JSON.parse(raw) as { model: string; messages: Msg[]; stream?: boolean; tools?: unknown[]; max_tokens?: number };

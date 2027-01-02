@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer, ServerResponse } from 'node:http';
+import { createServer, request, ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ import type { Asked } from '../../src/agents/summary.js';
 import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
+import { SUB_AGENT_HOOK } from '../../src/agents/specs.js';
 import { startMockServer, type MockModel, type MockReply, type MockServerHandle } from '../../src/mock/server.js';
 import { tokensAtMost } from '../../src/util/text.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
@@ -63,6 +64,26 @@ describe('LLM gateway', () => {
     assert.deepEqual(await sent([{ role: 'system', content: head + line + tail }, { role: 'user', content: line }]), [head + tail, line]);
     assert.deepEqual(await sent([{ role: 'system', content: [{ type: 'text', text: head + line + tail }] }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
     assert.deepEqual(await sent([{ role: 'system', content: head + tail }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
+  });
+
+  it('a letter that comes in two pieces is one letter: in a request, in a call of Kurultay\'s tools, in a hook', async () => {
+    let heard = '';
+    const { g } = await setup({ a: [good('m1', { handler: (req) => { heard = JSON.stringify(req.messages); return { content: 'ok' }; } })] });
+    const called: unknown[] = [];
+    const k = g.issueKey({ purpose: 'session', label: 's', tools: [{ name: 'note', description: 'd', inputSchema: { type: 'object' }, call: (args) => { called.push(args); return { ok: true, text: String(args.text) }; } }] });
+    const send = (path: string, body: unknown): Promise<string> => new Promise((ok, no) => {
+      const bytes = Buffer.from(JSON.stringify(body));
+      const cut = bytes.indexOf('ş') + 1;
+      const req = request(new URL(path, g.baseUrl), { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'content-length': bytes.length } }, (res) => { let said = ''; res.setEncoding('utf8').on('data', (d: string) => { said += d; }).on('end', () => ok(said)); });
+      req.on('error', no);
+      req.setNoDelay(true);
+      req.write(bytes.subarray(0, cut), () => setTimeout(() => req.end(bytes.subarray(cut)), 50));
+    });
+    await send(`${new URL(g.baseUrl).pathname}/chat/completions`, { model: 'auto', messages: msg('müşteri') });
+    assert.match(heard, /müşteri/);
+    assert.match(await send('/kurultay/tools/call', { name: 'note', arguments: { text: 'müşteri' } }), /müşteri/);
+    assert.deepEqual(called, [{ text: 'müşteri' }]);
+    assert.match(await send(SUB_AGENT_HOOK, { tool_input: { prompt: 'müşteri', run_in_background: true } }), /müşteri/);
   });
 
   it('only serves its own keys; a revoked key is refused', async () => {
