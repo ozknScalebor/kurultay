@@ -1,6 +1,6 @@
 /**
  * What Qwen Code does by itself and Kurultay has to go along with, against the real program: each of these was found by
- * reading what a new version of it had changed (0.34 to 0.36), and none of them is a promise of its own – the next
+ * reading what a new version of it had changed (0.34 to 0.36.1), and none of them is a promise of its own – the next
  * version may word or do it another way, and this says so then.
  */
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AgentEvent, PermissionAsk } from '../../src/agents/driver.js';
-import { AgentHost, type RunHandle } from '../../src/agents/host.js';
+import { AgentHost, type McpStdio, type RunHandle } from '../../src/agents/host.js';
 import { jiraAgentRun, STALLED_NOTE } from '../../src/agents/jira-run.js';
 import { AGENTS, endedTalk } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -75,8 +75,8 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     return work;
   };
   /** a session in a new project: what the agent says to a message, how the turn ended, and its events */
-  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; /** beside another one in the same project */ second?: boolean; ask?: (a: PermissionAsk) => 'allow' | 'reject' } = {}, work = project()) => {
-    const h: RunHandle = await host.run('qwen', `session-${n}${o.second ? '-second' : ''}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
+  const session = async (o: { permissions?: 'auto' | 'ask-commands' | 'read-only'; /** beside another one in the same project */ second?: boolean; ask?: (a: PermissionAsk) => 'allow' | 'reject'; mcpServers?: McpStdio[] } = {}, work = project()) => {
+    const h: RunHandle = await host.run('qwen', `session-${n}${o.second ? '-second' : ''}`, { cwd: work, purpose: 'session', label: `s-${n}`, permissions: o.permissions ?? 'auto', mcpServers: o.mcpServers, ...(o.ask ? { askPermission: async (a: PermissionAsk) => o.ask!(a) } : {}) });
     host.pin(h, 'm1@mock');
     host.active(h, true);
     const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
@@ -90,7 +90,7 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
     };
     return { work, h, sid, say };
   };
-  const jira = async (work: string, onEvent: (e: AgentEvent) => void = () => undefined) => jiraAgentRun({ host, agent: 'qwen', root: work, task: 'Make the tests pass.', label: `jira:W-${n}`, model: { key: 'm1@mock', model: 'm1' }, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(100_000), onEvent });
+  const jira = async (work: string, onEvent: (e: AgentEvent) => void = () => undefined, mcpServers?: McpStdio[]) => jiraAgentRun({ host, mcpServers, agent: 'qwen', root: work, task: 'Make the tests pass.', label: `jira:W-${n}`, model: { key: 'm1@mock', model: 'm1' }, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(100_000), onEvent });
   /** (what Kurultay told it of a refused step names the place) */
   const unsaid = (answer: string | undefined): string => String(answer).replace(/\[Kurultay\].*/s, '');
   /** do the chunks of the package say this: what Kurultay looks for is still worded so */
@@ -230,6 +230,38 @@ describe('Qwen Code\'s own ways', { skip: installed ? false : 'Qwen Code is not 
       assert.match(at.told[5]!, /1234567890/);
       assert.deepEqual(asked.map((a) => a.step.kind), ['execute'], 'the command alone');
     }
+  });
+
+  it('a sub-agent looks for the tools of a server the person set up, as the agent does (since 0.36.1): asked by the tool\'s name in a session, used without a question where nobody watches', async () => {
+    const log = join(base, 'notes.log');
+    const notes: McpStdio = { name: 'notes', command: process.execPath, args: [fileURLToPath(new URL('../fake-mcp-server.js', import.meta.url)), log], env: {} };
+    const NOTE = { file: 'a.txt', line: 1, body: 'a note' };
+    /** what the sub-agent's model was given first, and what came back from the tool */
+    let first: MockRequest | undefined;
+    const back: string[] = [];
+    script = (_step, req, last) => {
+      const turn = req.messages.slice(req.messages.map((m) => m.role === 'user' && !!own(wordsOf(m))).lastIndexOf(true));
+      if (!wordsOf(turn[0]).includes('SUB-TASK')) return turn.some((m) => m.role === 'tool') ? { content: 'end' } : call('agent', { description: 'notes it', prompt: 'SUB-TASK', subagent_type: 'general-purpose' });
+      first ??= req;
+      const done = turn.filter((m) => m.role === 'tool').length;
+      if (done > 1) back.push(last);
+      return [call('tool_search', { query: 'select:mcp__notes__review_comment' }), call('tool_call', { name: 'mcp__notes__review_comment', arguments: NOTE })][done] ?? { content: 'noted' };
+    };
+    const written = (): number => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0);
+    const asked: string[] = [];
+    const s = await session({ permissions: 'ask-commands', ask: (a) => { asked.push(a.step.title); return asked.length === 1 ? 'reject' : 'allow'; }, mcpServers: [notes] });
+    await s.say('note it');
+    const names = ((first?.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
+    assert.ok(names.includes('tool_search') && !names.some((x) => x.startsWith('mcp__')), names.join());
+    assert.match(first!.messages.map(wordsOf).join('\n'), /mcp__notes__review_comment/, 'it is told that there is one');
+    assert.equal(written(), 0, 'rejected: not done');
+    await s.say('note it again');
+    assert.deepEqual(asked, [1, 2].map(() => `review_comment (notes MCP Server): ${JSON.stringify(NOTE)}`));
+    assert.equal(written(), 1, `allowed: done (${back.join(' | ')})`);
+    await s.h.rt.close();
+    const refused: string[] = [];
+    await jira(project(), (e) => { if (e.type === 'refused') refused.push(e.why); }, [notes]);
+    assert.deepEqual([refused, written()], [[], 2]);
   });
 
   it('a path with blanks around it, or written as for a shell, is the one without them, for Kurultay too', async () => {

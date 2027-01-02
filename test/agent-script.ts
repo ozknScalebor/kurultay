@@ -124,7 +124,9 @@ export function agentScript(req: MockRequest): MockReply {
   if (/MCP_CALL/.test(u)) {
     const fn = tools.find((f) => /review_comment/.test(f.name));
     const args = { file: 'README.md', line: 1, body: 'contract finding' };
-    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, 'mcp__kurultay__review_comment', args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
+    // (Kurultay's own server, or one the person set up, as the agent names it)
+    const named = /- \\*"(mcp__\w+__review_comment)/.exec(JSON.stringify(msgs))?.[1] ?? 'mcp__kurultay__review_comment';
+    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, named, args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/ASK_QUESTION/.test(u)) {
     const fn = tools.find((f) => /^(ask_user_question|question|mcp__kurultay__ask_person)$/i.test(f.name));

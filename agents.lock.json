@@ -41,19 +41,19 @@
     },
     "qwen": {
       "title": "Qwen Code",
-      "version": "0.36.0",
+      "version": "0.36.1",
       "license": "Apache-2.0",
       "homepage": "https://github.com/QwenLM/qwen-code",
       "node": true,
       "npm": {
         "linux-x64": {
           "package": "@qwen-code/qwen-code",
-          "integrity": "sha512-MVMd7upgNsRTQT3a4MduEAU/HVqjR4e4go0GYzJOF/NyB/rxEXZh3CI6b9ceDRSLeyO6m1G6eFiFvj69x7CKEg==",
+          "integrity": "sha512-UJNQunczvC+M37shhACwSBlp1lVxHk0yUYHvTKitIpc5j1c55YDTczhS3X2bUkiK+r0fsJJHbO0A/BhBy7mZ7Q==",
           "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js"
         },
         "win32-x64": {
           "package": "@qwen-code/qwen-code",
-          "integrity": "sha512-MVMd7upgNsRTQT3a4MduEAU/HVqjR4e4go0GYzJOF/NyB/rxEXZh3CI6b9ceDRSLeyO6m1G6eFiFvj69x7CKEg==",
+          "integrity": "sha512-UJNQunczvC+M37shhACwSBlp1lVxHk0yUYHvTKitIpc5j1c55YDTczhS3X2bUkiK+r0fsJJHbO0A/BhBy7mZ7Q==",
           "bin": "node_modules/@qwen-code/qwen-code/cli-entry.js"
         }
       }

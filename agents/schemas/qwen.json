@@ -1,7 +1,7 @@
 {
   "agent": "qwen",
-  "version": "0.36.0",
-  "source": "getSettingsSchema() of @qwen-code/qwen-code (chunk-Q26B4L3E.js)",
+  "version": "0.36.1",
+  "source": "getSettingsSchema() of @qwen-code/qwen-code (chunk-MIPFOYTF.js)",
   "settings": [
     {
       "key": "mcpServers",
