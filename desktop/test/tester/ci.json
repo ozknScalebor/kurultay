@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:28:27.644327913",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"fix:gitlab","only":"do it and skip,not open here,the agent asks,pushed while something,changes nothing and,review the changes,stop fixing gives,being prepared,answers in english,jira issue"}]
+  "at": "2027-01-02T12:28:34.105037493",
+  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"fix:azure","only":""}]
 }
