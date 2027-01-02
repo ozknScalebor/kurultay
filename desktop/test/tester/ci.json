@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:22:02.775455141",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"jira2:gitlab","only":"note on the row,is attached to,a picture is attached,pause while,round in circles,asks nobody,left the branch,build output,my feature branch,no remote: committed,the settings,the model goes away,the only model,the chosen model is down,a permission refused,jira manual: stop,after finish with,another agent takes over,gone on with in manual,made ready then,manual stopped while"}]
+  "at": "2027-01-02T12:22:08.587417587",
+  "runs": [{"kind":"cells","agents":["qwen"],"os":["ubuntu"],"part":"1/1","what":"jira2:azure","only":"one before the run,after the merge request the description,pause right after run,after finish with,a reviewer writes,the pipeline of,is merged on the server,settings at work,run's window: what,somebody opened by hand,merged while something,manual in project: my,finish with a commit,refuses the push,for a reason outside,no remote: committed"}]
 }
