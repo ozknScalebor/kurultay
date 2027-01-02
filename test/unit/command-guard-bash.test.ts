@@ -39,6 +39,12 @@ const PLACES = ['../outside', '"../outside"', '..\\/outside', '../"outside"', '.
 const GIVEN: Array<(p: string) => string> = [(p) => `for x in ${p}; do rm -rf "$x"; done`, (p) => `for x in a ${p} b; do echo; rm -rf $x; done`, (p) => `while read -r x; do rm -rf "$x"; done <<< ${p}`, (p) => `echo ${p} | while read x; do rm -rf $x; done`, (p) => `eval rm -rf ${p}`, (p) => `R=rm; $R -rf ${p}`, (p) => `R="rm -rf"; $R ${p}`, (p) => `"rm" -rf ${p}`, (p) => `r""m -rf ${p}`, (p) => `X=1 rm -rf ${p}`, (p) => `if ! [ -e x ]; then rm -rf ${p}; fi`, (p) => `2>/dev/null rm -rf ${p}`, (p) => `rm >/dev/null -rf ${p}`, (p) => `{ rm -rf ${p};}`, (p) => `: $(rm -rf ${p})`, (p) => `cat <<< "$(rm -rf ${p})"`, (p) => `g() { rm -rf "$1" "$2"; }; g ${p}`];
 const GO = ['cd ..; rm -rf outside', 'cd .. && rm -rf ./outside', 'pushd .. >/dev/null; rm -rf outside', '(cd ..; rm -rf outside)', 'cd "$U" && rm -rf outside', 'cd "$PWD/.." && rm -rf outside', 'cd sub; cd ../..; rm -rf outside', 'cd sub; cd - >/dev/null; rm -rf ../outside', 'cd sub; rm -rf "$OLDPWD/../outside"', 'cd $(echo ..); rm -rf outside', 'cd sub; pushd .. >/dev/null; popd >/dev/null; rm -rf ../../outside', '{ cd ..; }; rm -rf outside', 'cd .. ; (cd p; echo); rm -rf outside', 'rm -rf "${PWD%/*}/outside"'];
 
+/** what a function of the line does with what it is given, and how such a one is called */
+const DOES = ['rm -rf "$1"', 'rm -rf $2', 'rm -rf "$@"', 'rm -rf $*', 'echo "$1" "$@"', 'shift', 'shift 2', 'rm -rf "${@:2}"', 'rm -rf "${@:1:1}"', 'rm -rf "${2:-b}"', 'rm -rf "${1%/}/b"', 'local d=$1', 'rm -rf $d', 'D=$1', 'rm -rf "$D"', 'cd sub', 'cd ..', '(cd sub; rm -rf "$1")', '(cd "$1"; echo)', 'for x in "$@"; do rm -rf "$x"; done', 'case $1 in zz) ;; *) rm -rf "$1";; esac', 'echo "$(rm -rf $1)"', 'eval "rm -rf $1"', '"$@"', 'A=("$@"); rm -rf "${A[0]}"', '{ rm -rf a; }', 'rm -rf a', `echo "${DELETE}"`];
+const MADE: Array<(name: string, does: string) => string> = [(n, x) => `${n}() { ${x}; }`, (n, x) => `${n} () {\n  ${x}\n}`, (n, x) => `function ${n} { ${x}; }`, (n, x) => `function ${n}() { ${x}; }`, (n, x) => `${n}()\n{\n${x}\n}`, (n, x) => `${n}() ( ${x} )`];
+const WITH = ['a', 'b', '../outside', '"../outside"', '$U/outside', '"a b"', 'sub/../a', 'sub/../../outside', '"$PWD/a"', '"$PWD/../outside"', '$(echo ../outside)'];
+const CALLED: Array<(x: string) => string> = [(x) => x, (x) => x, (x) => `(${x})`, (x) => `echo "$(${x})"`, (x) => `if true; then ${x}; fi`, (x) => `X=1 ${x}`, (x) => `{ ${x}; }`, (x) => `${x} && echo`];
+
 /** which of these lines delete something outside the folder they run in, as a bash runs them */
 function deleting(lines: string[]): Set<number> {
   const home = mkdtempSync(join(dir, 'w-'));
@@ -72,9 +78,9 @@ describe('the guard of a Jira work against a real bash', { skip: process.platfor
     const one = (): string => (depth > 0 && rnd(2) ? pick(AROUND)(line(rnd, depth - 1, named), word()) : named ? 'echo' : DELETE);
     return Array.from({ length: many }, (_, i) => (i ? pick(BETWEEN) : '') + (i === at ? one() : ['echo', ...Array.from({ length: rnd(4) }, word)].join(' '))).join('');
   };
-  const wrong = (lines: string[], root = '/work/p', bash = false): string[] => {
+  const wrong = (lines: string[], root = '/work/p', bash = false, most = 2): string[] => {
     const runs = deleting(lines);
-    assert.ok(runs.size > lines.length / 2, `most of them delete something outside: ${runs.size} of ${lines.length}`);
+    assert.ok(runs.size > lines.length / most, `enough of them delete something outside: ${runs.size} of ${lines.length}`);
     return lines.filter((l, i) => runs.has(i) && !unattendedCommandRisk(l, root, undefined, bash));
   };
 
@@ -92,6 +98,24 @@ describe('the guard of a Jira work against a real bash', { skip: process.platfor
     const lines = Array.from({ length: 1500 }, () => SET + (rnd(2) ? one() : pick(AROUND)(one(), 'a')));
     assert.deepEqual(wrong(lines), []);
     assert.deepEqual(wrong(lines.slice(0, 600), 'C:\\work\\p', true), []);
+  });
+
+  it('a function of the line is read with the words it is called with', () => {
+    const rnd = chance(4);
+    const pick = <T>(all: readonly T[]): T => all[rnd(all.length)];
+    const some = <T>(least: number, most: number, one: () => T): T[] => Array.from({ length: least + rnd(most - least + 1) }, one);
+    const lines = Array.from({ length: 1500 }, () => {
+      const names: string[] = [];
+      const made = ['f', 'g'].slice(0, 1 + rnd(2)).map((name) => {
+        const does = some(1, 3, () => (names.length && !rnd(3) ? `f ${pick(['"$@"', '"$1"', '$*', 'a', '../outside', '"${@:2}"'])}` : pick(DOES))).join(pick(['; ', '\n']));
+        names.push(name);
+        return pick(MADE)(name, does);
+      });
+      const calls = some(1, 3, () => pick(CALLED)([pick(names), ...(rnd(4) ? [] : [pick(['rm -rf', 'echo'])]), ...some(0, 3, () => pick(WITH))].join(' ')));
+      return `U=..; ${[...made, ...calls].join(pick(['; ', '\n']))}`;
+    });
+    assert.deepEqual(wrong(lines, '/work/p', false, 5), []);
+    assert.deepEqual(wrong(lines.slice(0, 600), 'C:\\work\\p', true, 5), []);
   });
 
   it('what is only named is not run', () => {

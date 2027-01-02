@@ -69,7 +69,7 @@ const SHELL = new RegExp(`${WIN_SHELL.source}|${UNIX_SHELL.source}|^eval$`, 'i')
 const NO_FILE = /^(nul|\$null|\/dev\/(null|stdout|stderr|tty))$/i;
 
 /** one command of a line; `(` and `)` around commands come as parts of their own */
-interface Part { group?: '(' | ')'; words: string[]; /** files it is redirected into */ into: string[]; /** command lines run for it: `$(…)`, `<(…)`, backticks */ inner: string[]; /** the text given to it with << or <<< */ doc: string; /** what it reads: the command piped into it, or the one in its `<(…)` */ from?: Part; /** the commands of a `{ … }` or `( … )` that ends here */ of?: Part[]; /** PowerShell: what the block it stands in goes through, one by one (`… | ForEach-Object { … }`); `opens`: the block begins in it */ each?: Part; opens?: boolean; /** it stands behind a & */ called?: boolean }
+interface Part { group?: '(' | ')'; words: string[]; /** files it is redirected into */ into: string[]; /** command lines run for it: `$(…)`, `<(…)`, backticks */ inner: string[]; /** the text given to it with << or <<< */ doc: string; /** what it reads: the command piped into it, or the one in its `<(…)` */ from?: Part; /** the commands of a `{ … }` or `( … )` that ends here */ of?: Part[]; /** PowerShell: what the block it stands in goes through, one by one (`… | ForEach-Object { … }`); `opens`: the block begins in it */ each?: Part; opens?: boolean; /** it stands behind a & */ called?: boolean; /** the function that begins with it */ makes?: string }
 
 /** a text given with <<: the line that ends it, and whether that one may stand behind tabs (`<<-`) */
 interface Doc { end: string; tabs: boolean }
@@ -184,6 +184,8 @@ function partsOf(cmd: string, win: boolean): Part[] {
   const cases: Array<'patterns' | 'commands'> = [];
   /** the blocks of PowerShell that are open, each with what it goes through */
   const blocks: Array<Part | undefined> = [];
+  /** the name of a function of which the first command comes now */
+  let makes: string | undefined;
   const push = (): void => {
     const open = win ? openIn(part.words) : 0;
     const opens = win && part.words.some((w) => openIn([w]) > 0);
@@ -191,7 +193,8 @@ function partsOf(cmd: string, win: boolean): Part[] {
     if (each) Object.assign(part, { each, opens });
     for (let n = 0; n < open; n++) blocks.push(each);
     if (open < 0) blocks.splice(open);
-    parts.push(part);
+    parts.push(makes ? Object.assign(part, { makes }) : part);
+    makes = undefined;
     part = fresh();
   };
   const endWord = (): void => {
@@ -205,9 +208,15 @@ function partsOf(cmd: string, win: boolean): Part[] {
       part.words.push(...spread(word));
     }
     word = next = undefined;
-    const said = part.words.slice(Math.max(0, part.words.findIndex((x) => !BEFORE.test(x))));
+    // (`function f { case …`: it is the command of that function)
+    const named = part.words[0] === 'function' ? 2 : 0;
+    const said = part.words.slice(Math.max(0, part.words.findIndex((x, n) => n >= named && !BEFORE.test(x))));
     if (cases.length && said[0] === 'esac') cases.pop();
-    else if (said.length === 3 && said[0] === 'case' && said[2] === 'in') { cases.push('patterns'); part.words = []; }
+    else if (said.length === 3 && said[0] === 'case' && said[2] === 'in') {
+      cases.push('patterns');
+      if (named) makes = part.words[1];
+      part.words = [];
+    }
   };
   const endPart = (): void => {
     endWord();
@@ -328,9 +337,10 @@ function partsOf(cmd: string, win: boolean): Part[] {
     } else if (c === '(' && /^\(\s*\)\s*[{(]/.test(cmd.slice(i))) {
       // a function: NAME() { …
       endWord();
-      part.words.pop();
+      const name = part.words.pop();
       i = cmd.indexOf(')', i);
       endPart();
+      makes = name;
     } else if (win && c === '(' && closing(cmd, i + 1, win) > 0 && (word === '@' || (word === undefined && takesValue(part.words)))) {
       // PowerShell: a value for a command, `Copy-Item (Join-Path $a b) c` – the same as $( … ); or a list: @("a", "b")
       const e = closing(cmd, i + 1, win);
@@ -344,7 +354,8 @@ function partsOf(cmd: string, win: boolean): Part[] {
     } else if (c === '(' || c === ')') {
       endPart();
       const open = c === ')' ? parts.findLastIndex((p) => p.group === '(' ) : -1;
-      parts.push({ ...fresh(), group: c, ...(open < 0 ? {} : { of: parts.slice(open + 1) }) });
+      parts.push({ ...fresh(), group: c, ...(open < 0 ? {} : { of: parts.slice(open + 1) }), ...(makes ? { makes } : {}) });
+      makes = undefined;
       // (PowerShell: one thing of what it gives, `(Get-ChildItem x).FullName | …`)
       if (win && c === ')') i += /^(\.\w+)+(?=[\s|;)}]|$)/.exec(cmd.slice(i + 1))?.[0].length ?? 0;
     } else if (c === '{' && !win && !next && (word?.split('\x01').length ?? 0) < 3 && BRACES.test(cmd.slice(i, i + 200))) {
@@ -381,7 +392,12 @@ function textOf(part: Part | undefined): string {
   if (part && /^(get-childitem|gci|get-item|gi|resolve-path)$/i.test(verb)) return placesOf(part.words)[0] ?? '';
   if (part && /^(cat|tee|type|get-content)$/i.test(verb)) return part.doc || textOf(part.from);
   // (a path it says in another way: `$(realpath ../x)`, `$(dirname "$PWD")`, `$(cygpath -u "$USERPROFILE")`)
-  if (part && /^(realpath|readlink|cygpath|dirname)$/.test(verb)) { const at = part.words.slice(1).filter((a) => !a.startsWith('-')).at(-1); return at ? `${at}${verb === 'dirname' ? '/..' : ''}` : ''; }
+  if (part && /^(realpath|readlink|cygpath|dirname)$/.test(verb)) {
+    const at = part.words.slice(1).filter((a) => !a.startsWith('-')).at(-1) ?? '';
+    // (the folder of what is found below a place is that one or below it, too)
+    if (verb !== 'dirname' || !at || /(\$\(|`|\s)(find|fd|ls|[ef]?grep|rg)\s/.test(at)) return at;
+    return /^~|[$`]/.test(at) ? `${at}/..` : posix.dirname(slash(at));
+  }
   // (files, as it names them: the ones of a place that looks to be outside first)
   const files = part && !/^(echo|printf)$/.test(verb) ? filesNamed(part.words) : [];
   if (files.length) return files.sort((a, b) => +/^(~|\/|\.\.|\$|[a-zA-Z]:)/.test(b) - +/^(~|\/|\.\.|\$|[a-zA-Z]:)/.test(a)).join(' ');
@@ -408,11 +424,13 @@ function without(value: string, how: string, other: string): string {
 
 /** a command line as it is once the shell put in what it says itself: a variable it set before, the words of a `$(echo …)` */
 function spelledOut(line: string, vars: Map<string, string>, win: boolean, here = ''): string {
-  // (also `${X:?}`, `${X%/}`; and `${X:-y}` is y where nothing set it)
-  let out = line.replace(/\$(?:\{(\w+(?:\[[\w@*]+\])?|[@*])(?:(:?[-=?]|%%?|##?|\/\/?|[\^,])([^{}]*))?\}|(\w+|[@*]))/g, (all, a?: string, how?: string, other?: string, b?: string) => {
+  // (also `${X:?}`, `${X%/}`, `${X:0:5}`; and `${X:-y}` is y where nothing set it)
+  let out = line.replace(/\$(?:\{(\w+(?:\[[\w@*]+\])?|[@*])(?:(:?[-=?]|:(?=[\d ])|%%?|##?|\/\/?|[\^,])([^{}]*))?\}|(\w+|[@*]))/g, (all, a?: string, how?: string, other?: string, b?: string) => {
     const value = vars.get(a ?? b!) ?? (a === 'PWD' && how ? here : undefined);
     if (value && how && /^[%#/]/.test(how)) return without(value, how, other!);
-    return value || (how && /[-=]$/.test(how) ? other! : value ?? all);
+    if (value && how === ':' && /^\w+$/.test(a!)) { const [from, many = Infinity] = other!.split(':').map(Number); return value.slice(from).slice(0, many); }
+    // (`${1:-}` where a function is made: what it will be called with is not known)
+    return value || (how && /[-=]$/.test(how) && (other || value === '' || !GIVEN.test(a!)) ? other! : value ?? all);
   });
   for (let i = out.indexOf('$('); i >= 0; i = out.indexOf('$(', i + 1)) {
     const e = closing(out, i + 2, win);
@@ -431,6 +449,8 @@ const slash = (p: string): string => p.replace(/\\/g, '/');
 /** the path of a folder on Windows; one of another computer, too: \\server\share */
 const ON_WINDOWS = /^([a-zA-Z]:|[\\/]{2})/;
 
+/** the words a function or a script is called with: $1, $@ */
+const GIVEN = /^(\d+|[@*])$/;
 /** commands that name files also where they are given something */
 const LISTS = /^(find|ls|dir|fd|[efz]?grep|rg|cat)$/;
 /** of one command of a pipe what says which files the next one is given: it, or what its xargs runs (a filter says none) */
@@ -611,29 +631,82 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
     // installed: a line for a bash is read both ways, and either may refuse it)
     return riskOf(command, roots, cwd, 0, win) ?? (win && bash ? riskOf(command, roots, cwd, 0, false) : undefined);
   } catch (e) {
-    // (the stack ends: a pipe of 50,000 commands)
+    // (the stack ends: a pipe of 50,000 commands; or it grows too much)
     if (e instanceof RangeError) return 'is too long to be judged';
     throw e;
   }
 }
 
-/** `depth`: in how many others it stands (each is read twice, `bash -c "… $(bash -c "…")"`: twenty of them took half a minute); `win`: read as PowerShell and cmd.exe do; `known`: what is set where it stands */
-function riskOf(command: string, roots: string[], cwd: string | undefined, depth: number, win: boolean, known?: { vars: Map<string, string>; lists: Map<string, string[]> }): string | undefined {
+/** what is known where a command line stands in another one: what is set there, the functions made there (and the ones that run now), and how much came on top of the line: for the calls of such, and for what is put in */
+interface Known { vars: Map<string, string>; lists: Map<string, string[]>; functions: Map<string, Part[]>; running: Set<string>; more: { length: number } }
+/** … at most (`X=$X$X` forty times is a text no computer holds) */
+const MOST = 5_000_000;
+
+/** where the function ends of which the first command stands at i */
+function endOf(parts: Part[], i: number): number {
+  let open = 0;
+  for (let n = i; n < parts.length; n++) {
+    const { group, words } = parts[n];
+    if (parts[i].group) open += group === '(' ? 1 : group === ')' ? -1 : 0;
+    else {
+      // (of `{ case $1 in a) ls` only the command is left)
+      if (n === i && !words.includes('{')) open++;
+      for (const x of words[0] === 'function' ? words.slice(2) : words) { if (!BEFORE.test(x)) break; open += x === '{' ? 1 : x === '}' ? -1 : 0; }
+    }
+    if (open <= 0) return n + 1;
+  }
+  return parts.length;
+}
+
+/** `depth`: in how many others it stands (each is read twice, `bash -c "… $(bash -c "…")"`: twenty of them took half a minute); `win`: read as PowerShell and cmd.exe do */
+function riskOf(command: string, roots: string[], cwd: string | undefined, depth: number, win: boolean, known?: Partial<Known>): string | undefined {
   if (depth > 10) return 'has too many commands in one another';
   const parts = partsOf(command, win);
-  const left: string[] = [];
   let at = slash(cwd ?? roots[0]);
   const vars = new Map(known?.vars);
   const lists = new Map(known?.lists);
+  const functions = new Map(known?.functions);
+  const running = known?.running ?? new Set<string>();
+  const more = known?.more ?? { length: 0 };
+  const grow = (by: number): void => { if ((more.length += Math.max(0, by)) > MOST) throw new RangeError('too long'); };
   /** the variables PowerShell holds a value in: written alone, each only says it */
   const values = new Set<string>();
-  const spelled = (x: string): string => spelledOut(x, vars, win, at).replace(TOP, () => roots[0]);
+  const spelled = (x: string): string => {
+    const said = spelledOut(x, vars, win, at).replace(TOP, () => roots[0]);
+    grow(said.length - x.length);
+    return said;
+  };
   /** what stands for all of these words: the one that reaches outside, or all of them */
   const oneOf = (words: string[]): string => words.find((x) => outside(x, roots, at)) ?? words.join(' ');
-  /** the words behind `set --`, or behind the name of a function: $1, $2 … and "$@" in it (of a function called twice the one that reaches outside) */
-  const given = (words: string[]): void => {
-    words.forEach((x, i) => { if (!outside(vars.get(`${i + 1}`) ?? '', roots, at)) vars.set(`${i + 1}`, x); });
-    for (const all of ['@', '*']) if (!outside(vars.get(all) ?? '', roots, at)) vars.set(all, oneOf(words));
+  /** what is set and where it is, to come back to: what a `( … )` changes ends with it (not in PowerShell, where such one is no shell of its own) */
+  const kept = (): (() => void) => {
+    const [stood, set, held] = [at, new Map(vars), new Map(lists)];
+    return () => {
+      at = stood;
+      if (win) return;
+      vars.clear();
+      lists.clear();
+      for (const [name, value] of set) vars.set(name, value);
+      for (const [name, value] of held) lists.set(name, value);
+    };
+  };
+  const left: Array<() => void> = [];
+  /** the words behind `set --`, or behind the name of a function: $1, $2 … and "$@" (set twice, the ones that reach outside) */
+  const given = (said: string[]): void => {
+    // (the folder one is in is the one of now, not of where they are used)
+    const each = said.map((x) => x.replace(HERE, () => at));
+    each.forEach((x, i) => { if (!outside(vars.get(`${i + 1}`) ?? '', roots, at)) vars.set(`${i + 1}`, x); });
+    // (a "$@" nobody knows is none of them: it would stand for itself)
+    const words = each.filter((x) => !/^\$\{?[@*]\}?$/.test(x));
+    if (lists.get('@')?.some((x) => outside(x, roots, at))) return;
+    for (const all of ['@', '*']) { lists.set(all, words); vars.set(all, oneOf(words)); }
+  };
+  /** the words a word stands for that names a list: `"${LIST[@]}"`, "$@", `"${@:2}"` */
+  const listed = (x: string): string[] => {
+    const [, name, all, from = name ? '0' : '1', many = 'Infinity'] = /^\$(?:\{(\w+)\[[@*]\]|\{?([@*]))(?::\s*(\d+)(?::(\d+))?)?\}?$/.exec(x) ?? [];
+    const list = lists.get(name ?? all ?? '')?.slice(Math.max(0, +from - (name ? 0 : 1))).slice(0, +many) ?? [x];
+    grow(100 * (list.length - 1));
+    return list;
   };
   /** a variable or a list that is set, or goes on with more */
   const keep = (x: string): void => {
@@ -642,13 +715,26 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     // (`ROOT=$(pwd)` is the folder it is in now, not where it goes later)
     vars.set(name, (more ? vars.get(name) ?? '' : '') + spelled(value).replace(HERE, () => at));
     if (!/^\(.*\)$/s.test(value)) return;
-    const list = [...(more ? lists.get(name) ?? [] : []), ...partsOf(value.slice(1, -1), win).flatMap((p) => p.words)];
+    const list = [...(more ? lists.get(name) ?? [] : []), ...partsOf(value.slice(1, -1), win).flatMap((p) => p.words.flatMap(listed))];
     lists.set(name, list);
     list.forEach((a, i) => vars.set(`${name}[${i}]`, spelled(a)));
     for (const all of ['@', '*']) vars.set(`${name}[${all}]`, oneOf(list.map(spelled)));
   };
   /** what the variables of a function were before it: so they are again behind its end */
-  const locals: Array<[string, string | undefined]> = [];
+  let locals: Array<[string, string | undefined]> = [];
+  /** … these alone, or none that are known; what comes back gives back the ones of before */
+  const only = (words?: string[]): (() => void) => {
+    const was = [...vars].filter(([name]) => GIVEN.test(name));
+    const list = lists.get('@');
+    const forget = (): void => { for (const name of [...vars.keys()]) if (GIVEN.test(name)) vars.delete(name); lists.delete('@'); lists.delete('*'); };
+    forget();
+    if (words) given(words);
+    // (one that is not given is empty: "$1/x" is /x then. How many a $X is, or a "$@" nobody knows, is not known)
+    if (words?.every((x) => !/^[$`]/.test(x))) for (let n = words.length + 1; n < 10; n++) vars.set(`${n}`, '');
+    return () => { forget(); for (const [name, value] of was) vars.set(name, value); if (list) for (const all of ['@', '*']) lists.set(all, list); };
+  };
+  /** the commands `part` is one of */
+  let reading = parts;
   /** the folders a `popd` goes back to */
   const before: string[] = [];
   /** of what a command of PowerShell finds, or of these words, the one that is outside */
@@ -658,7 +744,7 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     // a redirection that writes a file outside: `echo x > C:\Windows\x`, `> ~/.bashrc`
     if (part.into.some((f) => outside(spelled(f), roots, at))) return 'writes a file outside the work folder';
     // (`"${LIST[@]}"`: the words of a list it made before)
-    const { words: all, dir, lines } = started(part.words.flatMap((x) => lists.get(/^\$\{(\w+)\[[@*]\]\}$/.exec(x)?.[1] ?? '') ?? [x]), win);
+    const { words: all, dir, lines } = started(part.words.flatMap(listed), win);
     // (PowerShell's $x="…" is one word here)
     const set = win ? /^(\$\w+)(\+?=)(.*)$/s.exec(all[0] ?? '') : null;
     const words = set ? [...set.slice(1, 3), ...(set[3] ? [set[3]] : []), ...all.slice(1)] : all;
@@ -667,13 +753,12 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     /** the risk of a command line that a command makes or is given */
     const made = (line: string, as = win): string | undefined => {
       const all = spelled(line);
-      return all.trim() && all !== command ? riskOf(all, roots, here, depth + 1, as) : undefined;
+      return all.trim() && all !== command ? riskOf(all, roots, here, depth + 1, as, { more, running }) : undefined;
     };
     const why = lines.map((line) => made(line)).find(Boolean);
     if (why) return why;
     if (!words.length) {
       part.words.forEach(keep);
-      if (part.words[0] === '}') for (const [name, was] of locals.splice(0).reverse()) { if (was === undefined) vars.delete(name); else vars.set(name, was); }
       return undefined;
     }
     if (/^(export|local|declare|typeset|readonly)$/.test(words[0])) {
@@ -713,12 +798,42 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     const w = words.map(spelled).filter((x, i) => x || !words[i]);
     if (!w.length) return undefined;
     // (of what a loop goes through, the one that reaches outside)
-    if (w[0] === 'for' && w[2] === 'in' && w.length > 3) vars.set(w[1], w.slice(3).find((x) => outside(x, roots, at)) ?? w[3]);
+    if (w[0] === 'for' && w[2] === 'in' && w.length > 3) vars.set(w[1], (w.slice(3).find((x) => outside(x, roots, at)) ?? w[3]).replace(HERE, () => at));
     const verb = programOf(w[0]);
+    // a function made before: what it does, with the words it is called with (one that calls itself is read once)
+    const body = running.has(w[0]) ? undefined : functions.get(w[0]);
+    if (body) {
+      grow(body.reduce((n, p) => n + 200 + 10 * [...p.words, ...p.inner].join(' ').length, 0));
+      const ended = kept();
+      const back = only(w.slice(1));
+      const outer = locals;
+      locals = [];
+      running.add(w[0]);
+      const why = inTurn(body, true);
+      running.delete(w[0]);
+      for (const [name, was] of locals.reverse()) { if (was === undefined) vars.delete(name); else vars.set(name, was); }
+      locals = outer;
+      back();
+      // (behind an `exit` nothing comes: what it did before counts for no other command)
+      if (body.findLast((p) => p.words.length && p.words[0] !== '}')?.words[0] === 'exit') ended();
+      if (why) return why;
+    }
+    if (verb === 'shift' && lists.has('@')) {
+      const words = lists.get('@')!;
+      // (by more than there are it does nothing)
+      if (+(w[1] ?? 1) <= words.length) only(words.slice(+(w[1] ?? 1)));
+      return undefined;
+    }
+    // (runs where it stands: a cd in it counts for what comes behind it)
+    if (verb === 'eval' && !win) {
+      const line = spelled(w.slice(1).join(' '));
+      grow(5000 + 10 * line.length);
+      return inTurn(partsOf(line, win));
+    }
     if (verb === 'set' && !win && w.length > 1) { given(w.slice(w.includes('--') ? w.indexOf('--') + 1 : 1).filter((a) => w.includes('--') || !/^[-+]/.test(a))); return undefined; }
     // (`find … | while read f`, and `while read f; do …; done < <(find …)`)
     if (verb === 'read') {
-      const end = parts.slice(parts.indexOf(part) + 1).find((p) => p.words[0] === 'done');
+      const end = reading.slice(reading.indexOf(part) + 1).find((p) => p.words[0] === 'done');
       const given = [...headsOf(part.from ?? end?.from).flatMap((p) => filesNamed(p.words.map(spelled))), ...spelled(part.doc || end?.doc || '').split(/\s+/)].find((a) => outside(a, roots, here));
       if (given) for (const x of w.slice(1)) if (/^\w+$/.test(x)) vars.set(x, given);
       return undefined;
@@ -795,15 +910,32 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     }
     return undefined;
   };
-  // (what the functions of this line are called with)
-  const functions = win ? [] : [...command.matchAll(/(?:^|[\s;&|({])(?:function\s+([\w-]+)|([\w-]+)\s*\(\s*\))\s*(?=[{(]|\(\s*\))/g)].map((m) => m[1] ?? m[2]);
-  for (const p of functions.length ? parts : []) { const call = started(p.words, win).words; if (functions.includes(call[0]) && call.length > 1) given(call.slice(1).map(spelled)); }
-  // each command of a chain on its own: `make && rm -rf ~/x`
-  for (const part of parts) {
-    if (part.group === '(') left.push(at);
-    if (part.group === ')') at = left.pop() ?? at;
-    const why = part.inner.map((c) => riskOf(c, roots, at, depth + 1, win, { vars, lists })).find(Boolean) ?? judge(part);
-    if (why) return why;
-  }
-  return undefined;
+  /** each command of a chain on its own: `make && rm -rf ~/x`; `body`: they are those of a function */
+  const inTurn = (list: Part[], body = false): string | undefined => {
+    const was = reading;
+    reading = list;
+    for (let i = 0; i < list.length; i++) {
+      const part = list[i];
+      const name = win || (body && !i) ? undefined : part.makes ?? (part.words[0] === 'function' && part.words.length > 2 ? part.words[1] : undefined);
+      if (name) {
+        // (what it does where it is made changes nothing yet)
+        const made = list.slice(i, endOf(list, i));
+        const back = kept();
+        only();
+        const why = inTurn(made, true);
+        if (why) return why;
+        back();
+        functions.set(name, made);
+        i += made.length - 1;
+        continue;
+      }
+      if (part.group === '(') left.push(kept());
+      if (part.group === ')') left.pop()?.();
+      const why = part.inner.map((c) => riskOf(c, roots, at, depth + 1, win, { vars, lists, functions, running, more })).find(Boolean) ?? judge(part);
+      if (why) return why;
+    }
+    reading = was;
+    return undefined;
+  };
+  return inTurn(parts);
 }

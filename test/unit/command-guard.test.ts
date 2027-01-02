@@ -618,6 +618,17 @@ describe('commands nobody watches', () => {
     assert.ok(unattendedCommandRisk(nested(300), posix));
   });
 
+  it('a line that makes more and more of itself is refused at once (a list doubled forty times took half a minute and all memory)', () => {
+    const from = Date.now();
+    const calls = Array.from({ length: 30 }, (_, n) => `f${n + 1}() { f${n} a; f${n} b; }`).join('; ');
+    for (const c of [`X=a; ${'X=$X$X; '.repeat(40)}ls $X`, `set -- a; ${'set -- "$@" "$@"; '.repeat(40)}ls`, `A=(a); ${'A=("${A[@]}" "${A[@]}"); '.repeat(40)}ls`, `X=a; f() { X=$X$X; }; ${'f; '.repeat(40)}`, `f0() { ls; }; ${calls}; f30 a`, "X='eval $X'; eval $X"])
+      assert.equal(unattendedCommandRisk(c, posix), 'is too long to be judged', c.slice(0, 80));
+    assert.ok(Date.now() - from < 20_000);
+    // (a text that is used several times is none)
+    assert.equal(unattendedCommandRisk(`X="${'some text '.repeat(10_000)}"; ${'echo "$X" >> a.txt; '.repeat(5)}`, posix), undefined);
+    assert.equal(unattendedCommandRisk(`run() { echo "+ $*"; "$@"; }; ${'run npm test; '.repeat(50)}`, posix), undefined);
+  });
+
   it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
     const step = (input: unknown, title = 'run') => commandOf({ input, title });
     assert.equal(step({ command: 'mvn test' }), 'mvn test');
