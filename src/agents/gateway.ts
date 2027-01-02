@@ -696,7 +696,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const ctl = new AbortController();
       const ms = this.opts.retryMs ?? RETRY_MS;
       const now = Date.now();
-      const others = this.router.rankForAgents().filter((x) => x.caps.key !== h.caps.key && this.agentModels().includes(x)).map((x) => x.caps.key);
+      const able = this.agentModels().filter((x) => x.caps.key !== h.caps.key);
+      const ranked = this.router.rankForAgents().filter((x) => able.includes(x));
+      // (only a helper is left, which takes the work where nobody is asked: without it there would be nothing to choose)
+      const others = (ranked.length ? ranked : able.filter((x) => x.health.circuitOpenUntil <= now)).map((x) => x.caps.key);
       const answer = new Promise<StuckAnswer>((resolve) => {
         const t = setTimeout(() => resolve('retry'), ms);
         ctl.signal.addEventListener('abort', () => clearTimeout(t), { once: true });

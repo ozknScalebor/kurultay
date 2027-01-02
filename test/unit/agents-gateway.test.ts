@@ -693,6 +693,28 @@ describe('LLM gateway', () => {
     return { asked, onStuck };
   };
 
+  it('only a helper is left beside the model that does not answer: it is offered – and never beside another model', async () => {
+    for (const more of [[], [good('two')]]) {
+      const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) }), ...more], b: [good('helper')] }, { 'mine@a': best }, { firstByteMs: 300 });
+      router.get('helper@b')!.override = { roles: ['fast'], rolesOnly: true };
+      const { asked, onStuck } = asker((m) => ({ model: m.others[0]! }));
+      const k = g.issueKey({ purpose: 'session', onStuck });
+      const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true, tools: [{ type: 'function', function: { name: 'x' } }] });
+      assert.deepEqual([asked[0]?.others, r.model], more.length ? [['two@a'], 'two@a'] : [['helper@b'], 'helper@b']);
+    }
+    // (one that is paused is no choice)
+    const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) })], b: [good('helper')] }, { 'mine@a': best }, { firstByteMs: 300, retryMs: 60_000 });
+    Object.assign(router.get('helper@b')!, { override: { roles: ['fast'], rolesOnly: true } });
+    router.get('helper@b')!.health.circuitOpenUntil = Date.now() + 60_000;
+    const { asked, onStuck } = asker(() => undefined);
+    const c = new AbortController();
+    const waits = assert.rejects(chat(g, g.issueKey({ purpose: 'session', onStuck }), { model: 'auto', messages: msg(), stream: true }, c.signal));
+    while (!asked.length) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(asked[0]!.others, []);
+    c.abort();
+    await waits;
+  });
+
   it('a chosen model that does not answer: the person is asked, and the run goes on with the model they pick until its turn ends', async () => {
     const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'mine@a': best }, { firstByteMs: 300 });
     const { asked, onStuck } = asker(() => ({ model: 'ok@b' }));
