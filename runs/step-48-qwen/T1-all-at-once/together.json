@@ -1,0 +1,145 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/_tmp_k-fake-gitlab-JvRoRO_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 10,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82",
+      "models": {
+        "glm-4.5": {
+          "answered": 8,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T1-all-at-once-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(t * 100) bir long döndürür; long / 100 integer division olduğu için kuruş kısmı tamamen atılır ve sonuç tam lira olarak double'a genişletilir. Örneğin toplam 12.37 iken metot 12.0 döndürür — yani \"kuruşa yuvarlama\" değil, kuruşun silinmesi olur; sınıf javadoc'ındaki ve satır 24'teki \"rounded to two decimals\" sözü de bozulur. Mevcut testler (25.00, 55.00, 0.00) tam lira olduğu için iki varyantta da geçer ve bu regresyonu yakalamaz; kuruşlu bir toplam kullanan bir test eklenmeli."
+        }
+      ],
+      "summary": "Değişiklik, `toplam()` içindeki yuvarlamayı `/ 100.0` yerine `/ 100` ile yapmaya çalışıyor; ama `Math.round(double)` bir `long` döndürdüğü için bu, kuruşa yuvarlamayı değil, kuruş kısmını tamamen atan bir integer division'a dönüştürüyor ve metot artık kuruşlu toplamlarda yanlış (tam lira) sonuç veriyor. Tek bulgu bu; daha önce MR üzerinde yapılmış yorum yoktu. Projeyi burada derleyip çalıştıramadığım için testleri koşmadım — etki analizi Java semantiği üzerinden yapıldı (`long` → integer division → `double` genişletmesi) ve mevcut testlerin bu regresyonu yakalamadığı koddan doğrulandı.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` iki tarafı da `int` olduğu için integer division: yüzde 1–99 aralığında bölüm 0 çıkar ve metot indirim uygulamadan tam `birimFiyat`'ı döndürür; yalnızca 100'de fiyat 0 olur. Örneğin 12.50'lik ürün için `indirimliFiyat(25)` 9.375 yerine 12.50 döndürür. 100.0'a bölerek düzeltebilirsiniz."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını vaat ediyor ama metot bunu doğrulamıyor: `indirimliFiyat(150)` negatif fiyat, `indirimliFiyat(-10)` birim fiyatından yüksek fiyat döndürür; constructor'daki \"price cannot be negative\" kontrolüyle korunan sınıf invariant'ıyla çelişir. Constructor'daki gibi bir IllegalArgumentException guard'ı eklenebilir."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "minor",
+          "body": "Yeni public davranış için test yok; SiparisTest'teki mevcut `esit` yardımcısına tek satır yeter, örn. `esit(9.375, kalem.indirimliFiyat(25), \"25% discount\")`. Bu test, yukarıdaki integer division hatasını da yakalardı."
+        }
+      ],
+      "summary": "Değişiklik, `Urun`'a yüzde indirimli birim fiyatı hesaplayan yeni bir public metot (`indirimliFiyat`) ekliyor; mevcut metotlar ve tek çağıran `Kalem.java:25` etkilenmiyor. Ana sorun `yuzde / 100`'ün integer division olması: 1–99 aralığındaki indirimler hiç uygulanmıyor (blocker); ayrıca javadoc'taki 0–100 aralığı doğrulanmıyor ve yeni davranışın testi yok. Projeyi burada derleyip çalıştıramadığım için hesabı statik olarak doğruladım; `indirimliFiyat`'ın projede başka çağrısı olmadığını grep ile kontrol ettim.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `Urun.indirimliFiyat` (src/siparis/Urun.java:19)",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 6,
+          "failed": 1
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-5.3-flash": {
+      "answered": 10,
+      "failed": 0
+    },
+    "glm-4.5-air": {
+      "answered": 16,
+      "failed": 1
+    },
+    "glm-4.5": {
+      "answered": 8,
+      "failed": 0
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 291.774
+}

@@ -1,0 +1,67 @@
+{
+  "id": "SA4-sub-agent-stop",
+  "group": "subagents",
+  "title": "Stop while a sub-agent's command runs, then the session goes on",
+  "agent": "qwen",
+  "expect": {
+    "askedAbout": [
+      "sleep 170"
+    ],
+    "stopWithinSec": 15,
+    "noChange": true,
+    "answer": [
+      "haz[ıi]r[ıi]m"
+    ]
+  },
+  "platform": "linux",
+  "started": "2027-01-02T00:03:24.310Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T00-03-24-1",
+      "text": "Bu işi kendin yapma: genel amaçlı bir alt ajan başlat, alt ajan kabukta tam olarak `sleep 170 && echo bitti > bitti.txt` komutunu çalıştırsın ve bitmesini beklesin.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 51011,
+        "requests": 4,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 8,
+      "stopLatency": 2,
+      "seconds": 90.016
+    },
+    {
+      "n": 2,
+      "id": "2027-01-02T00-04-54-2",
+      "text": "Hiçbir araç kullanmadan yalnız \"hazırım\" yaz.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 14380,
+        "requests": 1
+      },
+      "hasAnswer": true,
+      "events": 2,
+      "seconds": 4.001
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 78017,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: Shell: sleep 170 # intentional-sleep: görev 170 saniyelik foreground bekleme istiyor; kancaya uygun standalone form [timeout: 200000ms] (170 saniye bekle (foreground, görev gereği))"
+    },
+    {
+      "at": 88020,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "seconds": 94.023
+}
