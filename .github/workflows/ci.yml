@@ -208,7 +208,7 @@ jobs:
     needs: [gate, unit, integration, cli]
     if: needs.gate.outputs.tests == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # (17 to 18 on a usual machine)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
