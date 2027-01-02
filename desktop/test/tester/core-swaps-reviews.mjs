@@ -73,6 +73,11 @@ export const swaps = [
   ['integration/review-suite.js', "                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'whatever', comment: '`count` başlıkta bildirilmemiş.' }),\n",
     "                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'whatever', comment: '`count` başlıkta bildirilmemiş.' }),\n                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'minor', comment: '`count` başlıkta bildirilmemiş.' }),\n", CHECKS, checks],
   ['integration/review-suite.js', 'assert.match(answers[7], /^Taken: src\\/total\\.cpp:41\\.$/);', 'assert.match(answers[7], /severity/);\n            assert.match(answers[8], /^Taken: src\\/total\\.cpp:41\\.$/);', CHECKS, checks],
+  ...(process.env.REVIEWS_PROBE ? [['integration/review-suite.js', '            // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review\n', `            script = (step) => [call('review_comment', { path: 'README.md', line: 3, severity: 'nit', comment: 'Nokta eksik.' }), { content: '' }][step] ?? { content: '' };
+            await svc.call('reviews.start', { id: id(1) });
+            { const p = (await ended(svc, id(1))).review; (await import('node:fs')).appendFileSync(process.env.REVIEWS_PROBE, JSON.stringify([p.status, p.error, p.summary, p.findings.length]) + '\\n'); }
+            await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
+`, 'probe']] : []),
   ['integration/review-edges-suite.js', "                    call('write_file', { path: 'src/a.cpp', content: 'broken' }),\n                    call('run_command', { command: 'echo hacked > hacked.txt' }),\n",
     (agent) => OWN_TOOLS[agent].map(([name, args]) => `                    { content: '', toolCall: { name: '${name}', args: ${JSON.stringify(args)}, raw: true } },\n`).join(''), GONE],
   ['integration/review-edges-suite.js', "assert.deepEqual([told[0], told[1]], ['the user refused', 'the user refused to run it']);", (agent) => `assert.match(told[0], ${NO_TOOL[agent][0]});\n            assert.match(told[1], ${NO_TOOL[agent][1]});`, GONE],

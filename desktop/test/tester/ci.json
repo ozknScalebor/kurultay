@@ -1,5 +1,5 @@
 {
   "max": 12,
-  "at": "2027-01-02T12:22:19.878220632",
-  "runs": [{"kind":"cells","agents":["opencode"],"os":["ubuntu"],"part":"1/1","what":"jira2:azure","only":"one before the run,after the merge request the description,pause right after run,after finish with,a reviewer writes,the pipeline of,is merged on the server,settings at work,run's window: what,somebody opened by hand,merged while something,manual in project: my,finish with a commit,refuses the push,for a reason outside,no remote: committed"}]
+  "at": "2027-01-02T12:25:32.340457829",
+  "runs": [{"kind":"cells","agents":["claude"],"os":["ubuntu"],"part":"1/2","what":"review:azure","only":""}]
 }

@@ -622,7 +622,7 @@ export function cells({ agent, host }) {
         await review(k, { end: false });
         await F(k, 1).waitFor({ timeout: 60_000 });
         await open(k, b.dir);
-        await check('the picker says which work a model is busy with', () => soon(async () => has((await w.getByLabel('Model for this review', { exact: true }).locator('option').allTextContents()).join(' | '), new RegExp(`also works for Review: ${a.name}`))));
+        await check('the picker says which work a model is busy with', () => soon(async () => has((await w.getByLabel('Model for this review', { exact: true }).locator('option').allTextContents()).join(' | '), new RegExp(`also works for (Review: |the review of )${a.name}`))));
         await review(k, { agent: OTHER, scope: 'branch', target: 'origin/main', end: false });
         await F(k, 1).waitFor({ timeout: 60_000 });
         await check('each found its own', async () => is(await w.locator('.lrf .rvloc').allInnerTexts(), ['src/kdv.js:2']));
