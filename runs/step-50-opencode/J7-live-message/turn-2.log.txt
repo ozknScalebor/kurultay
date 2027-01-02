@@ -1,0 +1,28 @@
+## Work – 4 steps (0:12) [done]
+0:03 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,2 +46,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    -                LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+0:06 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:09 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Read file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java, lines 40-49
+    40:         implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    41: 
+    42:     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    43: 
+    44:     public ExtractSelectionPane(String ownerModule) {
+    45:         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+    46:     }
+    47: 
+    48:     @Override
+    49:     public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+    [Output truncated. Continue reading with offset: 50]
+0:12 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

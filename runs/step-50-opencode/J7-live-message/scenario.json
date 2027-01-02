@@ -1,0 +1,76 @@
+{
+  "id": "J7-live-message",
+  "group": "java",
+  "title": "A message while the agent works",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "ExtractSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java"
+      ]
+    },
+    "messageNext": "Last modified"
+  },
+  "platform": "linux",
+  "started": "2027-01-02T02:20:09.518Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T02-20-09-1",
+      "text": "Extract aracının dosya tablosundan Size sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/sessions/desktop-2027-01-02T02-20-09-2ffef5-2027-01-02T02-20-09-1/changes.diff",
+        "tokens": 38859,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 22,
+      "seconds": 46.015
+    },
+    {
+      "n": 2,
+      "id": "2027-01-02T02-20-42-2",
+      "text": "Last modified sütununu da kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/sessions/desktop-2027-01-02T02-20-09-2ffef5-2027-01-02T02-20-42-2/changes.diff",
+        "tokens": 30348,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 46.015
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8024,
+      "what": "message: Last modified sütununu da kaldır"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "seconds": 46.036
+}

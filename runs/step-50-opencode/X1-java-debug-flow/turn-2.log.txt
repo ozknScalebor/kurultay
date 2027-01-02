@@ -1,0 +1,127 @@
+## Work – 13 steps (1:07) [done]
+0:05 WAIT still working
+0:22 RUN running `mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol2.java <<'EOF'
+import siparis.*;
+
+public class Kontrol2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        Kalem k = new Kalem(kitap, 3, 15);
+        System.out.println("brüt           = " + (19.90 …
+    brüt           = 59.699999999999996
+    tutar()        = 59.699999999999996
+    doğru tutar    = 50.745
+    ozet():
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TL
+0:22 WAIT the agent asks: The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol2.java <<'EOF'
+import siparis.*;
+
+public class Kontrol2 {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        Kalem k = new Kalem(kitap, 3, 15);
+        System.out.printl…
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol2.java <<'EOF'
+    import siparis.*;
+    
+    public class Kontrol2 {
+        public static void main(String[] args) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            Kalem k = new Kalem(kitap, 3, 15);
+            System.out.println("brüt           = " + (19.90 * 3));
+            System.out.println("tutar()        = " + k.tutar());
+            System.out.println("doğru tutar    = " + (19.90 * 3 * (1 - 15 / 100.0)));
+            System.out.println("ozet():");
+            Siparis s = new Siparis().ekle(kitap, 3, 15);
+            System.out.print(s.ozet());
+        }
+    }
+    EOF
+    javac -cp /tmp/opencode/siparis-demo/out -d /tmp/opencode/siparis-demo/out /tmp/opencode/siparis-demo/Kontrol2.java && java -cp /tmp/opencode/siparis-demo/out Kontrol2
+0:29 RUN running `rm -rf /tmp/opencode/siparis-demo`
+    (no output, exit code 0)
+0:29 WAIT the agent asks: The agent wants to run: rm -rf /tmp/opencode/siparis-demo
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:30 CHANGE you answered: Allow
+    The agent wants to run: rm -rf /tmp/opencode/siparis-demo
+0:42 RUN running `mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+import siparis.*;
+
+public class Kontrol3 {
+    public static void main(String[] args) {
+        double t = 19.90 * 3 * (1 - 15 / 100.0);
+        System.out.println("ham çift        = " + t);
+        System.out.println("Math.round yolu…
+    /tmp/opencode/siparis-demo/Kontrol3.java:1: error: package siparis does not exist
+    import siparis.*;
+    ^
+    1 error
+    Exit code: 1
+0:42 WAIT the agent asks: The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+import siparis.*;
+
+public class Kontrol3 {
+    public static void main(String[] args) {
+        double t = 19.90 * 3 * (1 - 15 / 100.0);
+        System.out.println("ham çift        = " + t);
+        Syst…
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:44 CHANGE you answered: Allow
+    The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+    import siparis.*;
+    
+    public class Kontrol3 {
+        public static void main(String[] args) {
+            double t = 19.90 * 3 * (1 - 15 / 100.0);
+            System.out.println("ham çift        = " + t);
+            System.out.println("Math.round yolu = " + Math.round(t * 100) / 100.0);
+        }
+    }
+    EOF
+    javac -d /tmp/opencode/siparis-demo/out /tmp/opencode/siparis-demo/Kontrol3.java && java -cp /tmp/opencode/siparis-demo/out Kontrol3 && rm -rf /tmp/opencode/siparis-demo
+0:49 RUN running `mkdir -p /tmp/opencode/siparis-demo && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+public class Kontrol3 {
+    public static void main(String[] args) {
+        double t = 19.90 * 3 * (1 - 15 / 100.0);
+        System.out.println("ham çift        = " + t);
+        System.out.println("Math.round yolu = " + Math.round(t * 100) / 100.0);
+    }
+}
+EOF
+javac -d /tmp/opencode/siparis-d…
+    ham çift        = 50.745
+    Math.round yolu = 50.75
+    
+0:49 WAIT the agent asks: The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+public class Kontrol3 {
+    public static void main(String[] args) {
+        double t = 19.90 * 3 * (1 - 15 / 100.0);
+        System.out.println("ham çift        = " + t);
+        System.out.println("Math.round yolu = " + Math.round(t * 100) / 100.0);
+    }
+}
+EOF
+j…
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'
+    public class Kontrol3 {
+        public static void main(String[] args) {
+            double t = 19.90 * 3 * (1 - 15 / 100.0);
+            System.out.println("ham çift        = " + t);
+            System.out.println("Math.round yolu = " + Math.round(t * 100) / 100.0);
+        }
+    }
+    EOF
+    javac -d /tmp/opencode/siparis-demo /tmp/opencode/siparis-demo/Kontrol3.java && java -cp /tmp/opencode/siparis-demo Kontrol3 && rm -rf /tmp/opencode/siparis-demo

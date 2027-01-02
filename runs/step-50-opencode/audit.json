@@ -1,0 +1,207 @@
+{
+  "summary": "5 scenarios: 4 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 2706.017,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "warn",
+          "check": "model errors",
+          "detail": "4 error(s); models asked: glm-4.5-air@zai-1"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "changed where expected",
+          "detail": "stats.js NOT changed (changed: nothing)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "failover",
+          "detail": "no failover seen"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 2705.92
+        }
+      ]
+    },
+    {
+      "id": "J6-many-tools",
+      "title": "A wide change across every tool: the agent finishes it",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 353.02,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "SelectionPane\\.java changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java",
+            "pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 352.118
+        }
+      ]
+    },
+    {
+      "id": "J7-live-message",
+      "title": "A message while the agent works",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 46.036,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "ExtractSelectionPane.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "message while working",
+          "detail": "the message was the next turn"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 46.015
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 46.015
+        }
+      ]
+    },
+    {
+      "id": "J8-stop-agent",
+      "title": "Pause while the agent works",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 34.029,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 15 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 34.008
+        }
+      ]
+    },
+    {
+      "id": "X1-java-debug-flow",
+      "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 179.125,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "test/siparis/ changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (1 s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changes per turn",
+          "detail": "1: nothing changed → 2: nothing changed → 3: 2 files changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 62.011
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 68.018
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 48.008
+        }
+      ]
+    }
+  ]
+}

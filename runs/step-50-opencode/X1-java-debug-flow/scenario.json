@@ -1,0 +1,137 @@
+{
+  "id": "X1-java-debug-flow",
+  "group": "flow",
+  "title": "A bug hunt in Java: told, asked about, more told, then fixed with a test that runs",
+  "agent": "opencode",
+  "expect": {
+    "turnChanges": [
+      false,
+      false,
+      true
+    ],
+    "answer": [
+      "indirimYuzde\\s*/\\s*100|tam ?say[ıi]|integer|int(eger)? (division|bölme)|/ ?100\\.0|100\\.0"
+    ],
+    "changes": {
+      "include": [
+        "Kalem\\.java",
+        "test/siparis/"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "linux",
+  "started": "2027-01-02T03:06:35.601Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2027-01-02T03-06-35-1",
+      "text": "Müşteriler sipariş özetindeki toplam tutarın bazen yanlış olduğunu söylüyor, özellikle indirimli ürünlerde. Kodu inceleyip bunun nedeni ne olabilir, söyler misin? Henüz hiçbir şeyi değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 37313,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 62.011
+    },
+    {
+      "n": 2,
+      "id": "2027-01-02T03-07-37-2",
+      "text": "Ek bilgi: 19,90 TL'lik bir kitaptan 3 adet aldım, satırda %15 indirim var. 50,75 TL bekliyorum ama özette 59,70 TL çıkıyor. İndirimsiz siparişler doğru. Bulduğun neden bunu açıklıyor mu? Hâlâ değiştirme.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 51962,
+        "requests": 5
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 68.018
+    },
+    {
+      "n": 3,
+      "id": "2027-01-02T03-08-45-3",
+      "text": "Tamam, düzelt. Bu durumu yakalayan bir test ekle ve testleri çalıştırıp sonucunu söyle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 3,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/java-siparis-f5cfe6f053/sessions/desktop-2027-01-02T03-06-35-29de97-2027-01-02T03-08-45-3/changes.diff",
+        "tokens": 81527,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 48.008
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 10009,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: find . -type f \\( -name \"*.java\" -o -name \"*.txt\" -o -name \"*.md\" \\) | sort"
+    },
+    {
+      "at": 42013,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol.java <<'EOF'\nimport siparis.*;\n\npublic class Kontrol {\n    public static void main(String[] args) {\n        Urun kalem = new Urun(\"Kalem\", 12.50);\n        Siparis s = new Siparis().ekle(kalem, 4, 25);\n        System.out.p"
+    },
+    {
+      "at": 46014,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: rm -rf /tmp/opencode/siparis-demo"
+    },
+    {
+      "at": 84024,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol2.java <<'EOF'\nimport siparis.*;\n\npublic class Kontrol2 {\n    public static void main(String[] args) {\n        Urun kitap = new Urun(\"Kitap\", 19.90);\n        Kalem k = new Kalem(kitap, 3, 15);\n        System.out.println(\"b"
+    },
+    {
+      "at": 92027,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: rm -rf /tmp/opencode/siparis-demo"
+    },
+    {
+      "at": 106031,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && javac -d /tmp/opencode/siparis-demo/out src/siparis/*.java && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'\nimport siparis.*;\n\npublic class Kontrol3 {\n    public static void main(String[] args) {\n        double t = 19.90 * 3 * (1 - 15 / 100.0);\n        System.out.println(\"ham çift        = \" + t);\n        System.o"
+    },
+    {
+      "at": 112033,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: mkdir -p /tmp/opencode/siparis-demo && cat > /tmp/opencode/siparis-demo/Kontrol3.java <<'EOF'\npublic class Kontrol3 {\n    public static void main(String[] args) {\n        double t = 19.90 * 3 * (1 - 15 / 100.0);\n        System.out.println(\"ham çift        = \" + t);\n        System.out.println(\"Math.round yolu = \" + Math.round(t * 100) / 100.0);\n    }\n}\nEOF\njavac"
+    },
+    {
+      "at": 148041,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: file src/siparis/*.java test/siparis/*.java && find . -name out -maxdepth 2"
+    },
+    {
+      "at": 162044,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest"
+    },
+    {
+      "at": 170045,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: cat > /tmp/opencode/OzetKontrol.java <<'EOF'\nimport siparis.*;\n\npublic class OzetKontrol {\n    public static void main(String[] args) {\n        Urun kitap = new Urun(\"Kitap\", 19.90);\n        System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());\n    }\n}\nEOF\njavac -cp out -d /tmp/opencode /tmp/opencode/OzetKontrol.java && java -cp out:/tmp/opencode OzetKontr"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\nok   a discounted line and a full-price one\nok   100% off\nok   no discount as before\nhidden tests passed\n",
+    "seconds": 1
+  },
+  "seconds": 179.125
+}

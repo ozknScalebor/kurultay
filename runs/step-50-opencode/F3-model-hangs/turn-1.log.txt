@@ -1,0 +1,48 @@
+## Work – 14 steps (45:01) [failed]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 RUN recording the project folder before the first turn (the next turns are quicker)
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting OpenCode
+0:01 MODEL OpenCode 2.7.0 works on it
+0:04 READ reading /home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi
+    Read directory ., entries 1-4
+    kurultay.config.json
+    package.json
+    stats.js
+    test.js
+0:04 SEARCH searching: **/*.js
+    /home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi/test.js
+    /home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi/stats.js
+0:08 READ reading stats.js
+    Read file stats.js, lines 1-14
+    1: // Small statistics helpers.
+    2: function sum(xs) {
+    3:   return xs.reduce((a, b) => a + b, 0);
+    4: }
+    5: 
+    6: function average(xs) {
+    7:   return sum(xs) / xs.length;
+    8: }
+    9: 
+    10: function max(xs) {
+    11:   return xs.length ? Math.max(...xs) : undefined;
+    12: }
+    13: 
+    14: module.exports = { sum, average, max };
+0:08 READ reading test.js
+    Read file test.js, lines 1-8
+    1: const assert = require('node:assert/strict');
+    2: const { sum, average, max } = require('./stats');
+    3: 
+    4: assert.equal(sum([1, 2, 3]), 6);
+    5: assert.equal(average([2, 4]), 3);
+    6: assert.equal(average([]), 0);
+    7: assert.equal(max([3, 9, 1]), 9);
+    8: console.log('ok');
+0:09 READ reading package.json
+    Read file package.json, lines 1-1
+    1: { "name": "kutuphane-projesi", "version": "1.0.0", "private": true, "scripts": { "test": "node test.js" } }
+0:40 WAIT still working
+10:09 WAIT glm-4.5-air has not answered for 10 min – go on with another model, or it is tried again
+10:40 WAIT still working
+45:01 WARN stopped by you

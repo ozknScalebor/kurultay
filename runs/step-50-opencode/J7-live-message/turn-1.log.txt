@@ -1,0 +1,169 @@
+## Work – 12 steps (0:33) [done]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting OpenCode
+0:01 MODEL OpenCode 2.7.0 works on it
+0:07 SEARCH searching: Size
+    No matches found
+0:07 SEARCH searching: **/*xtract*/**/*.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractOptionsPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractParametersBuilder.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractTool.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractToolPanel.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/module-info.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractParametersBuilderTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractOptionsPaneTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/TestCycles.java
+0:12 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Read file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java, lines 1-62
+    1: /*
+    2:  * This file is part of the PDF Split And Merge source code
+    3:  * Created on 28 ago 2016
+    4:  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+    5:  *
+    6:  * This program is free software: you can redistribute it and/or modify
+    7:  * it under the terms of the GNU Affero General Public License as
+    8:  * published by the Free Software Foundation, either version 3 of the
+    9:  * License, or (at your option) any later version.
+    10:  *
+    11:  * This program is distributed in the hope that it will be useful,
+    12:  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13:  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14:  * GNU General Public License for more details.
+    15:  *
+    16:  * You should have received a copy of the GNU Affero General Public License
+    17:  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18:  */
+    19: package org.pdfsam.tools.extract;
+    20: 
+    21: import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    22: import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    23: import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    24: import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    26: import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    27: import org.sejda.conversion.exception.ConversionException;
+    28: import org.slf4j.Logger;
+    29: import org.slf4j.LoggerFactory;
+    30: 
+    31: import java.util.function.Consumer;
+    32: 
+    33: import static org.pdfsam.i18n.I18nContext.i18n;
+    34: 
+    35: /**
+    36:  * Selection pane for the extract module
+    37:  *
+    38:  * @author Andrea Vacondio
+    39:  */
+    40: public class ExtractSelectionPane extends MultipleSelectionPane
+    41:         implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    42: 
+    43:     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    44: 
+    45:     public ExtractSelectionPane(String ownerModule) {
+    46:         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    47:                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    48:     }
+    49: 
+    50:     @Override
+    51:     public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+    52:         try {
+    53:             table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+    54:             if (!builder.hasInput()) {
+    55:                 onError.accept(i18n().tr("No PDF document has been selected"));
+    56:             }
+    57:         } catch (ConversionException e) {
+    58:             LOG.error(e.getMessage());
+    59:             onError.accept(e.getMessage());
+0:16 SEARCH searching: LongColumn|SIZE
+    Found 3 matches
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java:
+      Line 25: import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    
+      Line 46:         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    
+      Line 47:                 IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    
+0:21 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,2 +46,2 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    +                LongColumn.LAST_MODIFIED);
+0:24 READ reading pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java
+    Read file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/test/java/org/pdfsam/tools/extract/ExtractSelectionPaneTest.java, lines 1-100
+    1: /*
+    2:  * This file is part of the PDF Split And Merge source code
+    3:  * Created on 28 ago 2016
+    4:  * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+    5:  *
+    6:  * This program is free software: you can redistribute it and/or modify
+    7:  * it under the terms of the GNU Affero General Public License as
+    8:  * published by the Free Software Foundation, either version 3 of the
+    9:  * License, or (at your option) any later version.
+    10:  *
+    11:  * This program is distributed in the hope that it will be useful,
+    12:  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+    13:  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    14:  * GNU General Public License for more details.
+    15:  *
+    16:  * You should have received a copy of the GNU Affero General Public License
+    17:  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    18:  */
+    19: package org.pdfsam.tools.extract;
+    20: 
+    21: import org.junit.jupiter.api.BeforeEach;
+    22: import org.junit.jupiter.api.Test;
+    23: import org.junit.jupiter.api.extension.ExtendWith;
+    24: import org.junit.jupiter.api.extension.RegisterExtension;
+    25: import org.junit.jupiter.api.io.TempDir;
+    26: import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    27: import org.pdfsam.model.pdf.PdfLoadRequest;
+    28: import org.pdfsam.test.ClearEventStudioExtension;
+    29: import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    30: import org.sejda.conversion.exception.ConversionException;
+    31: 
+    32: import java.io.File;
+    33: import java.nio.file.Files;
+    34: import java.nio.file.Path;
+    35: import java.util.function.Consumer;
+    36: 
+    37: import static org.mockito.ArgumentMatchers.any;
+    38: import static org.mockito.ArgumentMatchers.anyString;
+    39: import static org.mockito.ArgumentMatchers.eq;
+    40: import static org.mockito.Mockito.doThrow;
+    41: import static org.mockito.Mockito.mock;
+    42: import static org.mockito.Mockito.never;
+    43: import static org.mockito.Mockito.verify;
+    44: import static org.mockito.Mockito.when;
+    45: import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    46: 
+    47: /**
+    48:  * @author Andrea Vacondio
+    49:  */
+    50: @ExtendWith(JavaFxThreadInitializeExtension.class)
+    51: public class ExtractSelectionPaneTest {
+    52: 
+    53:     private static final String TOOL = "TOOLD";
+    54: 
+    55:     @RegisterExtension
+    56:     static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(TOOL);
+    57:     @TempDir
+    58:     private Path folder;
+    59:     private ExtractParametersBuilder builder;
+0:29 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Read file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java, lines 43-49
+    43:     private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    44: 
+    45:     public ExtractSelectionPane(String ownerModule) {
+    46:         super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    47:                 LongColumn.LAST_MODIFIED);
+    48:     }
+    49: 
+    [Output truncated. Continue reading with offset: 50]
+0:33 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +2/-2
+0:33 INFO you wrote while this turn ended – it is the next turn: Last modified sütununu da kaldır

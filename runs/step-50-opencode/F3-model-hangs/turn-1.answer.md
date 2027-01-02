@@ -1,0 +1,1 @@
+Önce proje yapısına bakayım.

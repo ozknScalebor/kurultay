@@ -1,0 +1,83 @@
+## Work – 13 steps (0:48) [done]
+0:05 WAIT still working
+0:17 RUN running `file src/siparis/*.java test/siparis/*.java && find . -name out -maxdepth 2`
+    src/siparis/Kalem.java:        Perl5 module source, Unicode text, UTF-8 text
+    src/siparis/Siparis.java:      Perl5 module source, Unicode text, UTF-8 text
+    src/siparis/Urun.java:         Perl5 module source, ASCII text
+    test/siparis/SiparisTest.java: Perl5 module source, ASCII text
+    
+0:17 WAIT the agent asks: The agent wants to run: file src/siparis/*.java test/siparis/*.java && find . -name out -maxdepth 2
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: file src/siparis/*.java test/siparis/*.java && find . -name out -maxdepth 2
+0:23 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+0:27 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,3 @@
+    +        esit(37.50, new Kalem(kalem, 4, 25).tutar(), "line total with 25% discount");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "book x3 with 15% discount");
+0:31 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   line total with 25% discount
+    ok   book x3 with 15% discount
+    all tests passed
+    
+0:31 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest
+0:39 RUN running `cat > /tmp/opencode/OzetKontrol.java <<'EOF'
+import siparis.*;
+
+public class OzetKontrol {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());
+    }
+}
+EOF
+javac -cp out -d /tmp/opencode /tmp/opencode/OzetKontrol.java && java -cp out:/tmp/opencode OzetKontrol && rm -rf /tmp/opencode/…
+    Kitap        x3      50.75 TL
+    Toplam               50.75 TL
+0:39 WAIT the agent asks: The agent wants to run: cat > /tmp/opencode/OzetKontrol.java <<'EOF'
+import siparis.*;
+
+public class OzetKontrol {
+    public static void main(String[] args) {
+        Urun kitap = new Urun("Kitap", 19.90);
+        System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());
+    }
+}
+EOF
+javac -cp out -d /tmp/opencode /tmp/opencode/OzetKontrol.java && java -cp out:/tmp/opencode OzetK…
+    Allow – this time
+    Allow all commands for this session – any command, not only this one – none is asked again in this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: cat > /tmp/opencode/OzetKontrol.java <<'EOF'
+    import siparis.*;
+    
+    public class OzetKontrol {
+        public static void main(String[] args) {
+            Urun kitap = new Urun("Kitap", 19.90);
+            System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());
+        }
+    }
+    EOF
+    javac -cp out -d /tmp/opencode /tmp/opencode/OzetKontrol.java && java -cp out:/tmp/opencode OzetKontrol && rm -rf /tmp/opencode/OzetKontrol* out
+0:48 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +3/-0
