@@ -13,6 +13,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { _electron } from 'playwright-core';
+import { agentsInPlace } from './agents-in-place.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
@@ -151,6 +152,7 @@ before(async () => {
     mkdirSync(join(home, 'skills', name), { recursive: true });
     writeFileSync(join(home, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\ntag: ${tag}\n---\n# ${name}\n`);
   }
+  agentsInPlace(home);
   const packaged = process.env.KURULTAY_APP_EXE;
   app = await _electron.launch({
     executablePath: packaged ?? (await import('electron')).default,

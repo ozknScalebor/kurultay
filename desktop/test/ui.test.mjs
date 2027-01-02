@@ -13,6 +13,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { _electron } from 'playwright-core';
+import { agentsInPlace } from './agents-in-place.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..');
@@ -629,6 +630,8 @@ async function leftBehind(tree) {
 /** how the app is started (the same home: a second start sees what the first left) */
 function launchOptions(at = home) {
   const packaged = process.env.KURULTAY_APP_EXE;
+  // (the first folder gets them from the app itself)
+  if (at !== home) agentsInPlace(at);
   return {
     executablePath: packaged ?? electronExe,
     // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
@@ -7647,7 +7650,8 @@ test('what the screens say of a work that is done: its merge request and where t
 
     // Home: an issue worked on in the project's folder is one work – its conversation is not a second one
     const done = w.locator('.side .wgroup[data-group="done"] .wk .wt');
-    await done.filter({ hasText: 'ABC-70' }).first().waitFor({ timeout: 20_000 });
+    // (until the issues are read the conversation stands there by its own title, "ABC-70: …")
+    await done.filter({ hasText: 'ABC-70 Say' }).first().waitFor({ timeout: 20_000 });
     assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
     await snap('60-one-work');
     // …which is its row only while it goes on (a fix of a local review, the issue is done): in work, not under Done as well
