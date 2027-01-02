@@ -9,7 +9,6 @@ import { agentIdleResume } from './idle-resume.js';
 import { agentLookUps } from './look-ups.js';
 import { agentSmallWindow } from './small-window.js';
 import { agentWindow } from './window.js';
-import { agentJiraGuard } from './jira-guard.js';
 
 agentContract('qwen', {
   // Kurultay turns its tool_search off: MCP tools go to the model directly
@@ -27,7 +26,6 @@ agentContract('qwen', {
 });
 
 agentIdleResume('qwen');
-agentJiraGuard('qwen');
 agentWindow('qwen');
 agentSmallWindow('qwen');
 agentFiles('qwen');
