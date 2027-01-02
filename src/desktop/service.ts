@@ -4864,7 +4864,7 @@ export class DesktopService extends EventEmitter {
     } catch {
       cfg = this.userConfig();
     }
-    return { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}), ...(agent && AGENTS[agent].unixShell ? { unixShell: true } : {}) };
+    return { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify, ...(this.opts.agentPlatform ? { platform: this.opts.agentPlatform } : {}), ...(agent && AGENTS[agent].unixShell?.(this.agentSettings(agent)) ? { unixShell: true } : {}) };
   }
 
   /** an agent's own settings (Settings › Agents › Agent Core): the setting keys with their values */

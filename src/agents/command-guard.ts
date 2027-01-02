@@ -15,8 +15,8 @@ const ANY_ARG = /^(rm|rmdir|del|erase|rd|unlink|shred|rimraf|remove-item|ri|mv|m
 const LAST_ARG = /^(cp|copy|copy-item|cpi|xcopy|ln|install)$/i;
 /** Windows commands whose options start with "/" */
 const WIN_VERB = /^(del|erase|rd|rmdir|copy|xcopy|robocopy|move|attrib|icacls|takeown|mklink)$/i;
-/** … also a few of them written together, and the long ones */
-const WIN_OPTION = /^((\/[a-z])+|\/(grant|deny|remove|reset|setowner|inheritance|exclude|findsid|verify|restore|save)(:\S*)?)$/i;
+/** … also a few of them written together, and the long ones (a bash on Windows writes "//s": it takes "/s" for a folder) */
+const WIN_OPTION = /^\/?((\/[a-z])+|\/(grant|deny|remove|reset|setowner|inheritance|exclude|findsid|verify|restore|save)(:\S*)?)$/i;
 /** PowerShell's commands that write a text into a file: it stands in the line beside the file */
 const WRITES_TEXT = /^((set|add)-content|new-item|ni|out-file)$/i;
 /** … those that give another one files and folders, and those that change or delete what they are given so */
@@ -37,7 +37,7 @@ const NEVER: Array<[RegExp, string]> = [
 /** another coding agent: started by a command it has nobody's rules, and can be told to do everything without asking */
 const AGENT = /^(claude|claude-code|codex|gemini|gemini-cli|opencode|opencode-ai|qwen|qwen-code)(@\S+)?(?!\s+(-v|--version|-h|--help)$)(\s|$)/i;
 /** words of the shell before a command, and what is set for it */
-const BEFORE = /^([{}!]|then|do|else|elif|if|while|until|\w+\+?=.*)$/is;
+const BEFORE = /^([{}!]|then|do|else|elif|if|while|until|\w+(\[\w+\])?\+?=.*)$/is;
 /** … and PowerShell's own, where a `}` ends no command by itself (`try { … } catch { … }`) */
 const BEFORE_WIN = /^(try|catch|finally|begin|process|end)$/i;
 /**
@@ -61,8 +61,10 @@ const STARTERS: Starter[] = [
   // (PowerShell's, and cmd.exe's: a title in quotes, options with a "/")
   { name: /^(start-process|saps|start)$/, long: /^-(argumentlist|workingdirectory|verb|windowstyle|credential|redirectstandard\w+)$/i },
 ];
-/** commands that run the command line they are given */
-const SHELL = /^(powershell|pwsh|cmd|bash|sh|zsh|dash|eval|invoke-expression|iex)$/i;
+/** commands that run the command line they are given, as the shells of Windows read one, as a Unix shell does, and as the line they stand in */
+const WIN_SHELL = /^(powershell|pwsh|cmd|invoke-expression|iex)$/i;
+const UNIX_SHELL = /^(ba|z|da)?sh$/i;
+const SHELL = new RegExp(`${WIN_SHELL.source}|${UNIX_SHELL.source}|^eval$`, 'i');
 /** the bit bucket and the command's own output */
 const NO_FILE = /^(nul|\$null|\/dev\/(null|stdout|stderr|tty))$/i;
 
@@ -83,17 +85,52 @@ function docAt(s: string, i: number, d: Doc): { text: string; length: number } {
   return { text, length: n < 0 ? text.length : lines.slice(0, n + 1).join('\n').length + 1 };
 }
 
-/** where the `$(` whose text starts at i ends (the place of its `)`), or -1; the same of a `@{` */
-function closing(s: string, i: number, [open, close] = '()'): number {
+/** where a text in backticks that starts at i ends, for a bash: a \` in it is a part of it (or -1) */
+function tick(s: string, i: number): number {
+  for (; i < s.length; i++) if (s[i] === '\\') i++; else if (s[i] === '`') return i;
+  return -1;
+}
+/** … the commands that stand in it; `inText`: it stands in a "…" itself */
+const ticked = (s: string, inText = false): string => s.replace(inText ? /\\([`$\\"])/g : /\\([`$\\])/g, '$1');
+
+/** where the text in quotes that begins at i ends, as a bash reads it: '…', $'…' (with \' in it) and "…" (with $( … ) in it); or -1 */
+function quoted(s: string, i: number): number {
+  if (s[i] === "'" && s[i - 1] !== '$') return s.indexOf("'", i + 1);
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === '\\') j++;
+    else if (s[j] === s[i]) return j;
+    else if (s[i] === '"' && s.startsWith('$(', j)) {
+      // (what does not end in it does not end at all: looked for again behind it, thirty of them took minutes)
+      j = closing(s, j + 2, false);
+      if (j < 0) return -1;
+    } else if (s[i] === '"' && s[j] === '`') j = Math.max(j, tick(s, j + 1));
+  }
+  return -1;
+}
+
+/** where the `$(` whose text starts at i ends (the place of its `)`), or -1; the same of a `@{`. `win`: for PowerShell, in which \ is a sign as any other */
+function closing(s: string, i: number, win: boolean, [open, close] = '()'): number {
   const docs: Doc[] = [];
-  for (let depth = 1; i < s.length; i++) {
+  /** the `case … esac` that are open, each with the depth it stands in: a `)` there ends a pattern */
+  const cases: number[] = [];
+  for (let depth = 1, start = i; i < s.length; i++) {
+    const begins = !win && (i === start || /[\s;&|(]/.test(s[i - 1]));
     const doc = s[i] === '<' ? /^<<(-?)[ \t]*(['"]?)([\w.-]+)\2/.exec(s.slice(i, i + 200)) : null;
     // (`<<EOF`: what comes behind this line is a text, and an apostrophe in it no quote)
     if (doc) { docs.push({ end: doc[3], tabs: !!doc[1] }); i += doc[0].length - 1; }
     else if (s[i] === '\n' && docs.length) for (const d of docs.splice(0)) i += docAt(s, i + 1, d).length;
-    else if (s[i] === "'" || s[i] === '"') { const e = s.indexOf(s[i], i + 1); if (e > 0) i = e; }
+    else if (!win && s[i] === '\\') i++;
+    else if (begins && s[i] === '#') { const e = s.indexOf('\n', i); i = (e < 0 ? s.length : e) - 1; }
+    else if (!win && s[i] === '`') { const e = tick(s, i + 1); if (e > 0) i = e; }
+    else if (s[i] === "'" || s[i] === '"') {
+      const e = win ? s.indexOf(s[i], i + 1) : quoted(s, i);
+      if (e < 0 && !win) return -1;
+      if (e > 0) i = e;
+    }
+    else if (begins && s[i] === 'c' && /^case\s[^;|&\n]*\sin\s/.test(s.slice(i, i + 200))) cases.push(depth);
+    else if (begins && s[i] === 'e' && /^esac(?!\w)/.test(s.slice(i, i + 5))) cases.pop();
     else if (s[i] === open) depth++;
-    else if (s[i] === close && !--depth) return i;
+    else if (s[i] === close && cases.at(-1) !== depth && !--depth) return i;
   }
   return -1;
 }
@@ -102,9 +139,9 @@ function closing(s: string, i: number, [open, close] = '()'): number {
 function ranIn(text: string): string[] {
   const ran: string[] = [];
   for (let i = 0; i < text.length; i++) {
-    const e = text.startsWith('$(', i) ? closing(text, i + 2) : text[i] === '`' ? text.indexOf('`', i + 1) : -1;
+    const e = text.startsWith('$(', i) ? closing(text, i + 2, false) : text[i] === '`' ? tick(text, i + 1) : -1;
     if (text[i] === '\\') i++;
-    else if (e > 0) { ran.push(text.slice(i + (text[i] === '`' ? 1 : 2), e)); i = e; }
+    else if (e > 0) { ran.push(text[i] === '`' ? ticked(text.slice(i + 1, e)) : text.slice(i + 2, e)); i = e; }
   }
   return ran;
 }
@@ -119,6 +156,15 @@ const takesValue = (words: string[]): boolean => {
   const own = words.slice(words.findLastIndex((x) => x.endsWith('{')) + 1);
   if (own.length === 2 && /^(\+?=|in)$/i.test(own[1])) return /^\$\w+$/.test(own[0]);
   return own.some((x) => /^[a-z][\w.-]*$/i.test(x)) && !own.some((x) => CONTROL.test(x));
+};
+
+/** `{a,../b}` of a bash, not in quotes: a word for each of them */
+const BRACES = /^\{[^\s{}'"`$\\;|&()<>]*,[^\s{}'"`$\\;|&()<>]*\}/;
+/** … in a word of which these signs say where they stand */
+const spread = (word: string): string[] => {
+  let all = [''];
+  for (const [i, x] of word.split(/[\x01\x02]/).entries()) all = i % 2 ? x.split(',').flatMap((y) => all.map((a) => a + y)) : all.map((a) => a + x);
+  return all;
 };
 
 /**
@@ -156,7 +202,7 @@ function partsOf(cmd: string, win: boolean): Part[] {
     else if (next !== 'from') {
       // (PowerShell: behind the `}` of a block comes the next command, without a sign between them: `try { a } catch { b }`)
       if (win && part.words.length > 1 && part.words.at(-1) === '}' && !word.startsWith('-')) push();
-      part.words.push(word);
+      part.words.push(...spread(word));
     }
     word = next = undefined;
     const said = part.words.slice(Math.max(0, part.words.findIndex((x) => !BEFORE.test(x))));
@@ -170,12 +216,12 @@ function partsOf(cmd: string, win: boolean): Part[] {
     else part = fresh();
   };
   /** a command run in place at i (`$(…)`, backticks): taken as it stands; returns where it ends, or -1 */
-  const inPlace = (i: number): number => {
+  const inPlace = (i: number, inText = false): number => {
     const from = cmd.startsWith('$(', i) ? i + 2 : !win && cmd[i] === '`' ? i + 1 : -1;
     if (from < 0) return -1;
-    const e = cmd[i] === '`' ? cmd.indexOf('`', from) : closing(cmd, from);
+    const e = cmd[i] === '`' ? tick(cmd, from) : closing(cmd, from, win);
     if (e < 0) return -1;
-    part.inner.push(cmd.slice(from, e));
+    part.inner.push(cmd[i] === '`' ? ticked(cmd.slice(from, e), inText) : cmd.slice(from, e));
     word = (word ?? '') + cmd.slice(i, e + 1);
     return e;
   };
@@ -187,7 +233,7 @@ function partsOf(cmd: string, win: boolean): Part[] {
     const text = win && c === '@' && word === undefined ? /^@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/.exec(cmd.slice(i)) : null;
     if (text) {
       const [whole, quote, said] = text;
-      for (let n = quote === '"' ? said.indexOf('$(') : -1; n >= 0; n = said.indexOf('$(', n + 2)) if (closing(said, n + 2) > 0) part.inner.push(said.slice(n + 2, closing(said, n + 2)));
+      for (let n = quote === '"' ? said.indexOf('$(') : -1; n >= 0; n = said.indexOf('$(', n + 2)) if (closing(said, n + 2, win) > 0) part.inner.push(said.slice(n + 2, closing(said, n + 2, win)));
       // (at the start of a command it is what that one gives, and no name of a program)
       if (part.words.length || next) word = said; else [word, part.doc] = ['@', said];
       i += whole.length - 1;
@@ -197,10 +243,16 @@ function partsOf(cmd: string, win: boolean): Part[] {
     const named = win && c === '$' ? /^\$\{env:[^}]*\}/i.exec(cmd.slice(i))?.[0] : undefined;
     if (named) { word = (word ?? '') + named; i += named.length - 1; continue; }
     // a table of PowerShell's, @{ Path = "out"; Force = $true }: one value, and no commands
-    if (win && c === '@' && cmd[i + 1] === '{' && word === undefined && closing(cmd, i + 2, '{}') > 0) {
-      const e = closing(cmd, i + 2, '{}');
+    if (win && c === '@' && cmd[i + 1] === '{' && word === undefined && closing(cmd, i + 2, win, '{}') > 0) {
+      const e = closing(cmd, i + 2, win, '{}');
       part.inner.push(...partsOf(cmd.slice(i + 2, e), win).flatMap((p) => p.inner));
       word = cmd.slice(i, e + 1);
+      i = e;
+    } else if (!win && c === '$' && /['"]/.test(cmd[i + 1] ?? '') && quoted(cmd, i + 1) > 0) {
+      // ($'…' and $"…" are texts in quotes, too: in the first one \' is no end of it)
+      if (cmd[i + 1] === '"') continue;
+      const e = quoted(cmd, i + 1);
+      word = (word ?? '') + cmd.slice(i + 2, e).replace(/\\(.)/gs, (_, x: string) => ({ n: '\n', t: '\t' })[x] ?? x);
       i = e;
     } else if (c === "'" && cmd.indexOf("'", i + 1) > 0) {
       const e = cmd.indexOf("'", i + 1);
@@ -210,7 +262,7 @@ function partsOf(cmd: string, win: boolean): Part[] {
       word ??= '';
       let quoted = false;
       for (i++; i < cmd.length && cmd[i] !== '"'; i++) {
-        const sub = inPlace(i);
+        const sub = inPlace(i, true);
         if (sub >= 0) { i = sub; continue; }
         // \" is a quote in the text – but the end of a Windows folder ("C:\dir\"), as long as no other one stood in it
         if (cmd[i] === '\\' && /["\\$`]/.test(cmd[i + 1] ?? '') && !(win && (cmd[i + 1] !== '"' || (!quoted && /^([\s;,)}\]|&>]|$)/.test(cmd.slice(i + 2)))))) { i++; quoted = true; }
@@ -247,9 +299,9 @@ function partsOf(cmd: string, win: boolean): Part[] {
         if (cmd[i + 1] === '&') i++;
         next = 'into';
       }
-    } else if (c === '<' && cmd[i + 1] === '(' && closing(cmd, i + 2) > 0) {
+    } else if (c === '<' && cmd[i + 1] === '(' && closing(cmd, i + 2, win) > 0) {
       endWord();
-      const e = closing(cmd, i + 2);
+      const e = closing(cmd, i + 2, win);
       part.inner.push(cmd.slice(i + 2, e));
       part.from = partsOf(cmd.slice(i + 2, e), win).at(-1);
       i = e;
@@ -267,9 +319,9 @@ function partsOf(cmd: string, win: boolean): Part[] {
       endPart();
       if (cases.length) cases[cases.length - 1] = 'patterns';
       i += /^;;?&?/.exec(cmd.slice(i))![0].length - 1;
-    } else if (c === '(' && word !== undefined && /^\w+\+?=$/.test(word) && closing(cmd, i + 1) > 0) {
+    } else if (c === '(' && word !== undefined && /^\w+\+?=$/.test(word) && closing(cmd, i + 1, win) > 0) {
       // a list: NAME=(a b)
-      const e = closing(cmd, i + 1);
+      const e = closing(cmd, i + 1, win);
       part.inner.push(...partsOf(cmd.slice(i + 1, e), win).flatMap((p) => p.inner));
       word += cmd.slice(i, e + 1);
       i = e;
@@ -279,9 +331,9 @@ function partsOf(cmd: string, win: boolean): Part[] {
       part.words.pop();
       i = cmd.indexOf(')', i);
       endPart();
-    } else if (win && c === '(' && closing(cmd, i + 1) > 0 && (word === '@' || (word === undefined && takesValue(part.words)))) {
+    } else if (win && c === '(' && closing(cmd, i + 1, win) > 0 && (word === '@' || (word === undefined && takesValue(part.words)))) {
       // PowerShell: a value for a command, `Copy-Item (Join-Path $a b) c` – the same as $( … ); or a list: @("a", "b")
-      const e = closing(cmd, i + 1);
+      const e = closing(cmd, i + 1, win);
       const list = /^\s*['"\d]/.test(cmd.slice(i + 1, e)) ? partsOf(cmd.slice(i + 1, e), win) : [];
       const alone = word === '@' && !part.words.length;
       word = list.length === 1 ? undefined : `$${cmd.slice(i, e + 1)}`;
@@ -295,6 +347,10 @@ function partsOf(cmd: string, win: boolean): Part[] {
       parts.push({ ...fresh(), group: c, ...(open < 0 ? {} : { of: parts.slice(open + 1) }) });
       // (PowerShell: one thing of what it gives, `(Get-ChildItem x).FullName | …`)
       if (win && c === ')') i += /^(\.\w+)+(?=[\s|;)}]|$)/.exec(cmd.slice(i + 1))?.[0].length ?? 0;
+    } else if (c === '{' && !win && !next && (word?.split('\x01').length ?? 0) < 3 && BRACES.test(cmd.slice(i, i + 200))) {
+      const [all] = BRACES.exec(cmd.slice(i, i + 200))!;
+      word = `${word ?? ''}\x01${all.slice(1, -1)}\x02`;
+      i += all.length - 1;
     } else if (c === ';' || c === '|' || c === '&') {
       endPart();
       if (c === '|' && cmd[i + 1] !== '|' && cmd[i - 1] !== '|') {
@@ -324,22 +380,42 @@ function textOf(part: Part | undefined): string {
   if (part && /^join-path$/i.test(verb)) return plainWords(part.words).join('/');
   if (part && /^(get-childitem|gci|get-item|gi|resolve-path)$/i.test(verb)) return placesOf(part.words)[0] ?? '';
   if (part && /^(cat|tee|type|get-content)$/i.test(verb)) return part.doc || textOf(part.from);
+  // (a path it says in another way: `$(realpath ../x)`, `$(dirname "$PWD")`, `$(cygpath -u "$USERPROFILE")`)
+  if (part && /^(realpath|readlink|cygpath|dirname)$/.test(verb)) { const at = part.words.slice(1).filter((a) => !a.startsWith('-')).at(-1); return at ? `${at}${verb === 'dirname' ? '/..' : ''}` : ''; }
   // (files, as it names them: the ones of a place that looks to be outside first)
   const files = part && !/^(echo|printf)$/.test(verb) ? filesNamed(part.words) : [];
   if (files.length) return files.sort((a, b) => +/^(~|\/|\.\.|\$|[a-zA-Z]:)/.test(b) - +/^(~|\/|\.\.|\$|[a-zA-Z]:)/.test(a)).join(' ');
   if (part?.from && /^(head|tail|sort|uniq|tr|[ef]?grep)$/.test(verb)) return textOf(part.from);
   if (!part || !/^(echo|printf|write-output|write-host)$/i.test(verb)) return '';
   const words = part.words.slice(1).filter((w, i) => i || !/^-[neE]+$/.test(w));
-  // (a printf writes its words by the first: in one line, or each in its own)
-  return [words.join(' '), ...(verb === 'printf' ? words.slice(1) : [])].join('\n').replace(/\\n/g, '\n');
+  let said = verb === 'printf' ? '' : words.join(' ');
+  // (a printf writes its words by the first, as often as it takes them: "%s\n")
+  if (verb === 'printf') for (const rest = words.slice(1), form = words[0] ?? ''; said.length < 10_000;) { const n = rest.length; said += form.replace(/%(%|[-+ 0#]*[\d.]*[a-zA-Z])/g, (_, x: string) => (x === '%' ? x : rest.shift() ?? '')); if (!rest.length || rest.length === n) break; }
+  return said.replace(/\\n/g, '\n');
+}
+
+/** the value of a variable without what `${X%/*}`, `${X##*.}` or `${X/a/b}` take from it */
+function without(value: string, how: string, other: string): string {
+  if (value.length > 300 || other.split('*').length > 3) return value;
+  const glob = (x: string, long: boolean): string => x.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '.').replace(/\*/g, long ? '.*' : '.*?');
+  if (how[0] === '/') { const [, from, to] = /^((?:\\.|[^/\\])*)\/?(.*)$/s.exec(other)!; return value.replace(new RegExp(glob(from.replace(/\\(.)/g, '$1'), true), how === '//' ? 'gs' : 's'), () => to); }
+  if (how[0] === '#') return value.replace(new RegExp(`^${glob(other, how === '##')}`, 's'), '');
+  // (from the end: the shortest one begins at the last place where one can begin)
+  const ends = new RegExp(`^${glob(other, true)}$`, 's');
+  const at = [...Array(value.length + 1).keys()].filter((i) => ends.test(value.slice(i)));
+  return at.length ? value.slice(0, how === '%%' ? at[0] : at.at(-1)) : value;
 }
 
 /** a command line as it is once the shell put in what it says itself: a variable it set before, the words of a `$(echo …)` */
-function spelledOut(line: string, vars: Map<string, string>, win: boolean): string {
+function spelledOut(line: string, vars: Map<string, string>, win: boolean, here = ''): string {
   // (also `${X:?}`, `${X%/}`; and `${X:-y}` is y where nothing set it)
-  let out = line.replace(/\$(?:\{(\w+)(?:(:?[-=?]|[%#/^,])([^{}]*))?\}|(\w+))/g, (all, a?: string, how?: string, other?: string, b?: string) => vars.get(a ?? b ?? '') || (how && /[-=]$/.test(how) && a && !vars.get(a) ? other! : vars.get(a ?? b ?? '') ?? all));
+  let out = line.replace(/\$(?:\{(\w+(?:\[[\w@*]+\])?|[@*])(?:(:?[-=?]|%%?|##?|\/\/?|[\^,])([^{}]*))?\}|(\w+|[@*]))/g, (all, a?: string, how?: string, other?: string, b?: string) => {
+    const value = vars.get(a ?? b!) ?? (a === 'PWD' && how ? here : undefined);
+    if (value && how && /^[%#/]/.test(how)) return without(value, how, other!);
+    return value || (how && /[-=]$/.test(how) ? other! : value ?? all);
+  });
   for (let i = out.indexOf('$('); i >= 0; i = out.indexOf('$(', i + 1)) {
-    const e = closing(out, i + 2);
+    const e = closing(out, i + 2, win);
     const said = e < 0 ? '' : textOf(partsOf(out.slice(i + 2, e), win).at(-1));
     if (said) out = out.slice(0, i) + said + out.slice(e + 1);
   }
@@ -349,7 +425,11 @@ function spelledOut(line: string, vars: Map<string, string>, win: boolean): stri
 /** what Windows calls the folders of a person and its own */
 const SYSTEM = '(USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|PUBLIC|PROGRAMFILES(\\(x86\\))?|PROGRAMW6432|SYSTEMDRIVE|SYSTEMROOT|WINDIR)';
 const HOME = new RegExp(`^(~|\\$\\{?(HOME|USERPROFILE|(LOCAL)?APPDATA|PROGRAMFILES|PROGRAMDATA|SYSTEMROOT|WINDIR)\\b|\\$PROFILE\\b|\\$env:${SYSTEM}(?!\\w)|\\$\\{env:${SYSTEM}\\}|%${SYSTEM}%)`, 'i');
+/** … more of them as a bash on Windows writes them (elsewhere these are names of any program's) */
+const BASH_SYSTEM = /^\$\{?(HOMEPATH|HOMEDRIVE|PUBLIC|ALLUSERSPROFILE|SYSTEMDRIVE|ProgramW6432)\b/;
 const slash = (p: string): string => p.replace(/\\/g, '/');
+/** the path of a folder on Windows; one of another computer, too: \\server\share */
+const ON_WINDOWS = /^([a-zA-Z]:|[\\/]{2})/;
 
 /** commands that name files also where they are given something */
 const LISTS = /^(find|ls|dir|fd|[efz]?grep|rg|cat)$/;
@@ -431,6 +511,8 @@ function started(all: string[], win: boolean): { words: string[]; dir?: string; 
   }
 }
 
+/** the work folder, as git says it */
+const TOP = /\$\(git rev-parse --show-toplevel\)|`git rev-parse --show-toplevel`/g;
 /** the folder one is in, as a bash says it */
 const HERE = /^(\$PWD\b|\$\{PWD\}|\$\(pwd\)|`pwd`)/;
 
@@ -443,7 +525,7 @@ function inFull(word: string, cwd: string): string {
   if (/--git-common-dir/.test(word)) return '~';
   const win = /^([a-zA-Z]:|\/\/)/.test(cwd);
   const w = slash(word).replace(win ? /^(\$\{?PWD\b\}?(\.Path\b)?|\$\((pwd|Get-Location|gl|\((pwd|Get-Location|gl)\)\.Path)\)(\.Path\b)?|%CD%|`pwd`)/i : HERE, '.');
-  if (HOME.test(w)) return `~/${w}`;
+  if (HOME.test(w) || (win && BASH_SYSTEM.test(w))) return `~/${w}`;
   // (D:x is on that drive, from the folder one is in there)
   const drive = win ? /^([a-zA-Z]:)(?!\/)(.*)$/s.exec(w) : null;
   if (drive) return `${drive[1].toLowerCase() === cwd.slice(0, 2).toLowerCase() ? cwd : drive[1]}/${drive[2]}`;
@@ -518,11 +600,16 @@ function gitRisk(words: string[], roots: string[], cwd: string): string | undefi
 
 /**
  * Why the command may not run unattended, or undefined when it may. `root`: the work folder (and other folders that belong
- * to it: what a link in it leads to); `cwd`: the folder it runs in (default: the work folder) – a `cd` in it is followed.
+ * to it: what a link in it leads to); `cwd`: the folder it runs in (default: the work folder) – a `cd` in it is followed;
+ * `bash`: it runs in a bash, on Windows too (AgentSpec.unixShell).
  */
-export function unattendedCommandRisk(command: string, root: string | string[], cwd?: string): string | undefined {
+export function unattendedCommandRisk(command: string, root: string | string[], cwd?: string, bash = false): string | undefined {
+  const roots = [root].flat();
+  const win = ON_WINDOWS.test(roots[0]);
   try {
-    return riskOf(command, [root].flat(), cwd, 0);
+    // (\" and ` are other signs for a bash than for the shells of Windows. Which shell an agent takes there hangs on what is
+    // installed: a line for a bash is read both ways, and either may refuse it)
+    return riskOf(command, roots, cwd, 0, win) ?? (win && bash ? riskOf(command, roots, cwd, 0, false) : undefined);
   } catch (e) {
     // (the stack ends: a pipe of 50,000 commands)
     if (e instanceof RangeError) return 'is too long to be judged';
@@ -530,26 +617,35 @@ export function unattendedCommandRisk(command: string, root: string | string[], 
   }
 }
 
-/** `depth`: in how many others it stands (each is read twice, `bash -c "… $(bash -c "…")"`: twenty of them took half a minute) */
-function riskOf(command: string, roots: string[], cwd: string | undefined, depth: number): string | undefined {
+/** `depth`: in how many others it stands (each is read twice, `bash -c "… $(bash -c "…")"`: twenty of them took half a minute); `win`: read as PowerShell and cmd.exe do; `known`: what is set where it stands */
+function riskOf(command: string, roots: string[], cwd: string | undefined, depth: number, win: boolean, known?: { vars: Map<string, string>; lists: Map<string, string[]> }): string | undefined {
   if (depth > 10) return 'has too many commands in one another';
-  // (a folder of another computer, too: \\server\share)
-  const win = /^([a-zA-Z]:|[\\/]{2})/.test(roots[0]);
   const parts = partsOf(command, win);
   const left: string[] = [];
   let at = slash(cwd ?? roots[0]);
-  const vars = new Map<string, string>();
-  const lists = new Map<string, string[]>();
+  const vars = new Map(known?.vars);
+  const lists = new Map(known?.lists);
   /** the variables PowerShell holds a value in: written alone, each only says it */
   const values = new Set<string>();
-  const spelled = (x: string): string => spelledOut(x, vars, win);
+  const spelled = (x: string): string => spelledOut(x, vars, win, at).replace(TOP, () => roots[0]);
+  /** what stands for all of these words: the one that reaches outside, or all of them */
+  const oneOf = (words: string[]): string => words.find((x) => outside(x, roots, at)) ?? words.join(' ');
+  /** the words behind `set --`, or behind the name of a function: $1, $2 … and "$@" in it (of a function called twice the one that reaches outside) */
+  const given = (words: string[]): void => {
+    words.forEach((x, i) => { if (!outside(vars.get(`${i + 1}`) ?? '', roots, at)) vars.set(`${i + 1}`, x); });
+    for (const all of ['@', '*']) if (!outside(vars.get(all) ?? '', roots, at)) vars.set(all, oneOf(words));
+  };
   /** a variable or a list that is set, or goes on with more */
   const keep = (x: string): void => {
-    const [, name, more, value] = /^(\w+)(\+?)=(.*)$/s.exec(x) ?? [];
+    const [, name, more, value] = /^(\w+(?:\[\w+\])?)(\+?)=(.*)$/s.exec(x) ?? [];
     if (!name) return;
     // (`ROOT=$(pwd)` is the folder it is in now, not where it goes later)
     vars.set(name, (more ? vars.get(name) ?? '' : '') + spelled(value).replace(HERE, () => at));
-    if (/^\(.*\)$/s.test(value)) lists.set(name, [...(more ? lists.get(name) ?? [] : []), ...partsOf(value.slice(1, -1), win).flatMap((p) => p.words)]);
+    if (!/^\(.*\)$/s.test(value)) return;
+    const list = [...(more ? lists.get(name) ?? [] : []), ...partsOf(value.slice(1, -1), win).flatMap((p) => p.words)];
+    lists.set(name, list);
+    list.forEach((a, i) => vars.set(`${name}[${i}]`, spelled(a)));
+    for (const all of ['@', '*']) vars.set(`${name}[${all}]`, oneOf(list.map(spelled)));
   };
   /** what the variables of a function were before it: so they are again behind its end */
   const locals: Array<[string, string | undefined]> = [];
@@ -569,12 +665,12 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     // the folder this one runs in
     const here = dir === undefined ? from : asSystem(inFull(spelled(dir), from));
     /** the risk of a command line that a command makes or is given */
-    const made = (line: string): string | undefined => {
+    const made = (line: string, as = win): string | undefined => {
       const all = spelled(line);
-      return all.trim() && all !== command ? riskOf(all, roots, here, depth + 1) : undefined;
+      return all.trim() && all !== command ? riskOf(all, roots, here, depth + 1, as) : undefined;
     };
-    const given = lines.map(made).find(Boolean);
-    if (given) return given;
+    const why = lines.map((line) => made(line)).find(Boolean);
+    if (why) return why;
     if (!words.length) {
       part.words.forEach(keep);
       if (part.words[0] === '}') for (const [name, was] of locals.splice(0).reverse()) { if (was === undefined) vars.delete(name); else vars.set(name, was); }
@@ -619,9 +715,11 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     // (of what a loop goes through, the one that reaches outside)
     if (w[0] === 'for' && w[2] === 'in' && w.length > 3) vars.set(w[1], w.slice(3).find((x) => outside(x, roots, at)) ?? w[3]);
     const verb = programOf(w[0]);
+    if (verb === 'set' && !win && w.length > 1) { given(w.slice(w.includes('--') ? w.indexOf('--') + 1 : 1).filter((a) => w.includes('--') || !/^[-+]/.test(a))); return undefined; }
     // (`find … | while read f`, and `while read f; do …; done < <(find …)`)
     if (verb === 'read') {
-      const given = headsOf(part.from ?? parts.slice(parts.indexOf(part) + 1).find((p) => p.words[0] === 'done')?.from).flatMap((p) => filesNamed(p.words.map(spelled))).find((a) => outside(a, roots, here));
+      const end = parts.slice(parts.indexOf(part) + 1).find((p) => p.words[0] === 'done');
+      const given = [...headsOf(part.from ?? end?.from).flatMap((p) => filesNamed(p.words.map(spelled))), ...spelled(part.doc || end?.doc || '').split(/\s+/)].find((a) => outside(a, roots, here));
       if (given) for (const x of w.slice(1)) if (/^\w+$/.test(x)) vars.set(x, given);
       return undefined;
     }
@@ -636,15 +734,17 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
     }
     // the places it names: no options ("-r", and "/s" of a Windows command), nor the text for a file
     const args = WRITES_TEXT.test(verb) ? filesWritten(w)
-      : (win ? plainWords(w) : w.slice(1)).filter((a) => !a.startsWith('-') && !(WIN_VERB.test(verb) && (/^\/[A-Za-z?]{1,4}(:\S*)?$/.test(a) || (win && WIN_OPTION.test(a)))));
+      : (win ? plainWords(w) : w.slice(1)).filter((a) => !a.startsWith('-') && !(WIN_VERB.test(verb) && (/^\/{1,2}[A-Za-z?]{1,4}(:\S*)?$/.test(a) || (win && WIN_OPTION.test(a)))));
     if (/^(popd|pop-location)$/i.test(verb)) { at = before.pop() ?? at; return undefined; }
     if (/^(pushd|push-location)$/i.test(verb)) before.push(at);
     if (/^(cd|chdir|pushd|push-location|set-location|sl)$/i.test(verb)) {
       const to = args.find((a) => !/^\/d$/i.test(a));
+      const was = at;
       if (to) at = placeOf(to, at);
       // alone: home (Windows only says where it is); `cd -` goes back
-      else if (w[1] === '-') at = slash(cwd ?? roots[0]);
+      else if (w[1] === '-') at = vars.get('OLDPWD') ?? slash(cwd ?? roots[0]);
       else if (!win && verb === 'cd') at = '~';
+      vars.set('OLDPWD', was);
       return undefined;
     }
     // (PowerShell's list: a,b)
@@ -689,15 +789,20 @@ function riskOf(command: string, roots: string[], cwd: string | undefined, depth
       const flag = w.findIndex((a, i) => i > 0 && /^(-\w*c|-command|\/\/?[ck])$/i.test(a));
       // … or one it reads: a text, what another command writes into it (one that runs a file reads none)
       const reads = part.doc || (args.length && !w.includes('-s') ? '' : textOf(part.from));
-      return made(flag > 0 && w[flag + 1] !== '-' ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval|invoke-expression|iex)$/i.test(verb) && args.length && flag < 0 ? args.join(' ') : reads);
+      const line = flag > 0 && w[flag + 1] !== '-' ? w.slice(flag + 1).join(' ') : /^(powershell|pwsh|eval|invoke-expression|iex)$/i.test(verb) && args.length && flag < 0 ? args.join(' ') : reads;
+      // (one of Windows from a bash, and the other way round: read as that one reads it)
+      return made(line, win || (ON_WINDOWS.test(roots[0]) && WIN_SHELL.test(verb))) ?? (win && UNIX_SHELL.test(verb) ? made(line, false) : undefined);
     }
     return undefined;
   };
+  // (what the functions of this line are called with)
+  const functions = win ? [] : [...command.matchAll(/(?:^|[\s;&|({])(?:function\s+([\w-]+)|([\w-]+)\s*\(\s*\))\s*(?=[{(]|\(\s*\))/g)].map((m) => m[1] ?? m[2]);
+  for (const p of functions.length ? parts : []) { const call = started(p.words, win).words; if (functions.includes(call[0]) && call.length > 1) given(call.slice(1).map(spelled)); }
   // each command of a chain on its own: `make && rm -rf ~/x`
   for (const part of parts) {
     if (part.group === '(') left.push(at);
     if (part.group === ')') at = left.pop() ?? at;
-    const why = part.inner.map((c) => riskOf(c, roots, at, depth + 1)).find(Boolean) ?? judge(part);
+    const why = part.inner.map((c) => riskOf(c, roots, at, depth + 1, win, { vars, lists })).find(Boolean) ?? judge(part);
     if (why) return why;
   }
   return undefined;

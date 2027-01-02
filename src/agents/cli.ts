@@ -99,7 +99,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     let told = '';
     if (!sid) {
       sid = (await h.rt.newSession(app.root, h.mcp)).sessionId;
-      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell ? { unixShell: true } : {}) });
+      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell?.(settings.agentCore?.[agent]) ? { unixShell: true } : {}) });
       h.rt.opts.readRoots = g.readRoots;
       told = g.text;
     }

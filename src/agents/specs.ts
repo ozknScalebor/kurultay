@@ -86,8 +86,8 @@ export interface AgentSpec {
   capabilities?: Record<string, unknown>;
   /** it takes the question tool away from its sub-agents: they ask with Kurultay's (AgentRuntime.askPersonTool) */
   askPersonTool?: boolean;
-  /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
-  unixShell?: boolean;
+  /** do its commands run in a bash on Windows, too (with the Unix tools beside it)? As it chooses its shell itself, from its settings and from what Kurultay was started in */
+  unixShell?(settings?: Record<string, unknown>): boolean;
   /** its records have no picture of a message in them: started again, it knows only that there was one */
   losesPictures?: boolean;
   /** a part of Kurultay runs in it: it says in the file `LaunchContext.mark` that it is there */
@@ -260,6 +260,8 @@ export const opencode: AgentSpec = {
   // (asked about all the same where the folder of a person is a repository: agents/opencode/server.js)
   reads: ({ home }) => outputs(home),
   folder: ['workdir', 'cwd'],
+  // (the shell of its settings, or the one of $SHELL; with neither it takes PowerShell)
+  unixShell: (settings) => /(^|[\\/])(ba|da|k|z)?sh(\.exe)?$/i.test(String(settings?.shell || process.env.SHELL || '').trim()),
   locked: [
     ...lockedIn(WHY.gateway, ['providers', 'provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model', 'default_agent']),
     ...lockedIn(WHY.update, ['update', 'autoupdate']),
@@ -369,6 +371,8 @@ export const qwen: AgentSpec = {
   // (only the shell in its terminal: what runs in the background, or for `monitor`, stands in the folder itself)
   tellsFolder: (tool, input) => tool === 'run_shell_command' && /^false$/i.test(String(input.is_background ?? false)),
   path: asQwenReads,
+  // (started from a Git Bash it runs its commands in that, else in cmd.exe or PowerShell)
+  unixShell: () => /^(MINGW|MSYS)/.test(process.env.MSYSTEM ?? '') || /msys|cygwin/.test(process.env.TERM ?? ''),
   // (its questions with their options, not as text)
   capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [

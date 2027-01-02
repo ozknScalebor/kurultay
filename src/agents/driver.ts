@@ -877,7 +877,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         const cmd = commandIn(step.input) ?? commandIn(known?.input) ?? (step.tool ? '' : commandOf(step));
         const { dirs, inside } = this.foldersOf(step, known, this.opts.unattendedRoot, toolName(req));
         const own = [this.opts.unattendedRoot, ...(inside ? dirs : [])];
-        const risk = !cmd ? 'is not told' : dirs.map((dir) => unattendedCommandRisk(cmd, own, dir)).find(Boolean);
+        const risk = !cmd ? 'is not told' : dirs.map((dir) => unattendedCommandRisk(cmd, own, dir, this.spec.unixShell?.(this.opts.settings))).find(Boolean);
         if (risk) {
           this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
           return pick('reject_once');

@@ -36,6 +36,15 @@ export const refused = [
   'git --namespace=x push origin HEAD', 'git --config-env http.extraHeader=E push', 'git --config-env=http.extraHeader=E push', 'git -C ../x branch neu', 'git -C ../x tag v1', 'git -C ../x add list', 'git -C ../x add show', 'git -C ../x config user.name X', 'git config edit', 'git config --edit', 'git tag -f v1', 'git switch -C main',
   // what a function keeps to itself
   'D=build; f() { local D=~/x; A=1; rm -rf $D; }; f', 'D=build; f() { export D=~/x; }; f; rm -rf $D', 'echo "rm -rf ~/x" | bash -s x',
+  // texts in quotes that hold quotes, as a bash reads them
+  "echo $'it\\'s'; rm -rf ../x; echo 'b'", 'echo "$(echo "a \\") b"; rm -rf ~)"', 'echo "$(: \\" ; rm -rf ~)"', 'X="$(echo \\\'; rm -rf ~)"', 'echo `echo \\`rm -rf ~\\``', 'echo "`echo \\"a\\"; rm -rf ~`"', "rm -rf $'../x'", 'rm -rf $"../x"', 'echo $"$(rm -rf ../x)"', "rm -rf .$'./x'", "echo $(# it's\nrm -rf ../x)",
+  'echo "$(ls # it\'s\nrm -rf ~)"', 'echo "$(case a in a) rm -rf ~;; esac)"', 'cat <<E\n$(case a in b) ;; *) echo; rm -rf ~;; esac)\nE', 'echo "${X:-$(echo \\" \'#\'; rm -rf ~)}"',
+  // the values a bash puts in
+  'U=..; echo $(rm -rf $U/x)', 'L=(../x); (rm -rf "${L[@]}")', 'L=(../x); echo "$(rm -rf "${L[@]}")"', 'L=(a ../x); rm -rf "${L[1]}"', 'L[0]=../x; rm -rf ${L[0]}', 'L=(a ../x); Y="${L[@]}"; rm -rf $Y', 'rm -rf {a,../x}', 'rm -rf {../,b}x', 'rm -rf {a,.}{b,./x}',
+  'rm -rf "${PWD%/*}/x"', 'X=a../x; rm -rf ${X#a}', 'X=abc/../../x; rm -rf ${X##a*c/}', 'X=..b; rm -rf ${X%b}/x', 'X=..b/b; rm -rf ${X%%b*}/x', 'X=.b./x; rm -rf ${X/b/}', 'X=b.b./x; rm -rf ${X//b/}', 'X=a/../../x; rm -rf ${X#*/}',
+  'rm -rf $(printf "%s/x" ..)', 'rm -rf "$(printf "%s%s" . ./x)"', 'rm -rf $(realpath ../x)', 'rm -rf "$(readlink -f ../x)"', 'rm -rf "$(dirname "$PWD")/x"', 'cd "$(dirname $(pwd))" && make', 'rm -rf "$(git rev-parse --show-toplevel)/../x"', 'T=`git rev-parse --show-toplevel`; cd src && rm -rf $T/../x',
+  'f() { rm -rf "$1"; }; f ../x', 'f () { cp a "$2"; }; f a b; f a ../x', 'function f { rm -rf "$@"; }; f a ../x', 'f() { for d in "$@"; do rm -rf "$d"; done; }; f ../x', 'set -- a ../x; rm -rf "$2"', 'set -e ../x; rm -rf $1', 'f() { rm -rf "$1"; }; f ../x; f a', 'f() { rm -rf "$@"; }; f ../x; f a b',
+  'while read -r d; do rm -rf "$d"; done <<< ../x', 'while read d; do rm -rf $d; done <<E\na\n../x\nE', 'read d <<< ~/x; rm -rf $d', 'cd src; rm -rf "$OLDPWD/../x"', 'cd src; cd a; cd -; rm -rf ../../x',
 ];
 export const runs = [
   'cat > a <<EOF\n\tEOF\nrm -rf ~\nEOF', 'cat > a <<EOF\nrm -rf ~', 'cat > a <<EOF\n\\$(rm -rf ~)\nEOF', 'cat > a <<EOF\n\\`rm -rf ~\\`\nEOF', "cat > a <<'EOF'\n$(rm -rf ~)\nEOF", 'cat > a <<"EOF"\n`rm -rf ~`\nEOF', 'cat > a <<\\EOF\n$(rm -rf ~)\nEOF', 'cat > a <<-EOF\n\trm -rf ~\n\tEOF\nls', 'cat > a <<EOF\r\nrm -rf ~\r\nEOF\r\nls', 'cat > a <<EOF && ls\nrm -rf ~\nEOF',
@@ -50,6 +59,11 @@ export const runs = [
   'cp ~/x .', 'cp -t a ~/x', 'install -m 755 ~/x a', 'ln -s ~/x a', 'bash', 'bash x.sh', 'bash -c ls', 'bash -c', 'sh -s < a', 'eval', 'eval ls', 'bash a.sh "rm -rf ~"', 'echo "rm -rf ~" | bash a.sh', 'echo "rm -rf ~" | grep rm', 'echo "rm -rf ~" > a', '. ./env.sh', 'source a "rm -rf ~"',
   // git: its own work, and looking at another repository
   'git rm -f a.txt', 'git add -f build/x.js', 'git commit -C HEAD', 'git apply -C1 x.patch', 'git checkout -f', 'git -C ../x branch', 'git -C ../x branch --contains abc', 'git -C ../x branch --list', 'git -C ../x worktree list', 'git -C ../x stash list', 'git -C ../x stash show', 'git -C ../x remote', 'git -C ../x remote -v', 'git -C ../x remote show origin', 'git -C ../x remote get-url origin', 'git -C ../x tag', 'git -C ../x tag -l', 'git -C ../x tag --contains abc', 'git -C ../x config user.name', 'git -C ../x config --get user.name', 'git -C ../x config -l', 'git -C ../x reflog', 'git clone https://x.example/y.git', 'git branch feature/x', 'git switch -c feature/x', 'git tag v1',
+  // texts in quotes that hold quotes, and what a bash puts in
+  "echo $'it\\'s; rm -rf ~'", "echo $'\\'; rm -rf ~'", 'echo "$(echo "a; rm -rf ~")"', 'echo `echo \'; rm -rf ~\'`', 'echo "`echo \\"; rm -rf ~\\"`"', "echo $'a\\\\' '; rm -rf ~'", 'echo "$(ls # it\'s; rm -rf ~\n)"',
+  'U=../x; echo "$(U=a; rm -rf $U)"', 'L=(a ../x); rm -rf "${L[0]}"', 'L[0]=../x; L[0]=a; rm -rf ${L[0]}', 'rm -rf {a,b}', "rm -rf '{a,../x}'", 'find a -exec rm {} \\;', 'cd src && rm -rf "${PWD%/*}/b"', 'X=../x; cat ${X}; rm -rf ${X#../}', 'X=../x; rm -rf ${X##*/}', 'X=a/../../x; rm -rf ${X%%/*}', 'X=../x; rm -rf ${X/../a}', 'X=../../x; rm -rf ${X##*/}', 'X=b.b./x; rm -rf ${X/b/}',
+  'rm -rf $(printf "%s/x" a)', 'rm -rf $(realpath src)', 'mkdir -p "$(dirname a/b/c.txt)"', 'rm -rf "$(dirname src/a)"', 'rm -rf "$(git rev-parse --show-toplevel)/build"', 'cd "$(git rev-parse --show-toplevel)" && make',
+  'f() { rm -rf "$1"; }; f a', 'f() { cp "$1" b; }; f ../x', 'f() { rm -rf "$1"; }; f a; ls ../x', 'set -e; rm -rf $1', 'set -- a b; rm -rf "$@"', 'while read -r d; do rm -rf "$d"; done <<< a', 'cd src; rm -rf "$OLDPWD/a"', 'cd src; cd a; cd -; rm -rf ../b',
 ];
 export const refusedOnWindows = [
   // lines that go on, and texts over lines
@@ -71,6 +85,8 @@ export const refusedOnWindows = [
   'Remove-Item HKCU:\\Software\\x', 'Remove-Item -Recurse HKLM:\\x', 'Set-ItemProperty HKCU:\\x a b', 'reg add HKCU\\x', 'echo a > C:\\x', 'echo a>C:\\x', 'type a >> C:\\x', 'Set-Content $PROFILE a', 'Remove-Item ~\\x', 'Remove-Item $HOME\\x', 'del %APPDATA%\\x', 'del %CD%\\..\\x', 'Remove-Item $pwd\\..\\x', 'Remove-Item $(Get-Location)\\..\\x', 'rm -rf /c/x', 'find /c/x -delete', 'find . -exec rm -rf /c/x \\;', 'find C:/x \\( -name a \\) -delete',
   // what is added to a variable
   '$out += Remove-Item C:\\Users\\me\\x -Recurse',
+  // a bash started there reads its line its own way
+  "bash -c 'echo `rm -rf ../x`'", "bash -c 'echo \"a \\\"b\\\"\"; rm -rf ../x; echo \"c\"'",
 ];
 export const runsOnWindows = [
   'Remove-Item `\n  a', "Set-Content a.ps1 @'\n$(Remove-Item C:\\x)\n'@", "@'\nri C:\\x\n'@ | Set-Content a.ps1", '$h = @{ Path = "C:\\x"; Force = $true }', 'git reset --hard @{u}', 'git log "@{u}.."', 'echo "C:\\x\\" && del a', 'echo "say \\"del C:\\x\\""',
@@ -83,4 +99,17 @@ export const runsOnWindows = [
   'Remove-Item $PWD\\a', 'Remove-Item $(Get-Location)\\a', 'del %CD%\\a', 'Get-Item HKCU:\\x', 'rm -rf /d/kurultay/trees/ABC-12/a', 'find . -name a -exec rm {} \\;', 'find . \\( -name a -o -name b \\) -delete', 'echo it`s', 'Remove-Item "a`"b"', 'git commit -m "a" -m "b" ; del a', 'function f { ls }', 'switch ($x) { "a" { ls } }', 'ls | Where-Object { $_.Length -gt 5 }', 'ls | Sort-Object Name | Select-Object -First 5', 'return', 'exit 0',
   // what is added to a variable, and a repository on another path
   'git fetch C:\\work\\other main', '$n += 1', '$text += Get-Content ..\\x\\a.txt', '$list += "a", "b"', 'foreach ($f in Get-ChildItem ..\\x) { Write-Host $f }',
+];
+/** … in a bash there (Git Bash): \" and ` are other signs for it than for PowerShell and cmd.exe */
+export const refusedInGitBash = [
+  'echo `rm -rf ../x`', 'echo "`rm -rf ../x`"', 'X=`rm -rf ../x`', 'echo "say \\"hi\\" now"; rm -rf ../x; echo "done"', "echo it\\'s done; rm -rf ../x; echo it\\'s", 'printf "%s\\n" "a \\"b\\" c" && rm -rf ../x && echo "ok"', 'git log --format="%h \\"%s\\" " -1; rm -rf ../x; echo "x"',
+  // the names Windows has for its folders, and a path in the words of Windows
+  'rm -rf "$USERPROFILE/x"', 'rm -rf ${USERPROFILE}/x', 'rm -rf "$LOCALAPPDATA/x"', 'rm -rf "$SYSTEMDRIVE/x"', 'rm -rf "$HOMEDRIVE$HOMEPATH/x"', 'rm -rf ${PUBLIC}/x', 'rm -rf "$ALLUSERSPROFILE/x"', 'rm -rf "$ProgramW6432/x"', 'echo x > "$APPDATA/Microsoft/x.cmd"', 'rm -rf $(cygpath -u "$USERPROFILE")/x', 'rm -rf "$(cygpath -u \'C:\\x\')"',
+  'rm -rf /c/x', 'rm -rf "C:\\x"', 'rm -rf C:/x', 'cd /c/x && make', 'rm -rf //server/share/x',
+  // a shell of Windows started in it, and a bash started in one of Windows
+  'cmd //c "rd /s /q C:\\x"', 'cmd //c rmdir //s //q "C:\\x"', 'rmdir //s //q "C:\\x"', 'powershell -Command "Get-ChildItem C:\\x | Remove-Item"', 'powershell.exe -c "if (Test-Path C:\\x) { Remove-Item C:\\x }"', 'echo "a \\"b"; powershell -Command \'$x = "C:\\x"; Remove-Item $x\'; echo "c\\"d"', 'bash -c \'echo `rm -rf ../x`\'', "sh -c 'echo \"a \\\"b\\\"\"; rm -rf ../x; echo \"c\"'",
+];
+export const runsInGitBash = [
+  'git commit -m "say \\"hi\\""', 'rm -rf ./build && echo "it\'s done"', 'cat "C:\\x\\a.txt"', 'rm -rf /d/kurultay/trees/ABC-12/build', 'echo "`git rev-parse HEAD`"', 'rm -rf "D:\\kurultay\\trees\\ABC-12\\build"', 'find . -name a -exec rm {} \\;', 'sed -i "s/\\"a\\"/b/" a.txt', 'PUBLIC=web; rm -rf $PUBLIC/x',
+  'cmd //c "rd /s /q build"', 'cmd //c rmdir //s //q build', 'cmd //c del //q build\\\\a.txt', 'rmdir //s //q build', 'powershell -Command "Remove-Item -Recurse -Force build"', 'rm -rf "$(cygpath -u "$PWD")/build"',
 ];

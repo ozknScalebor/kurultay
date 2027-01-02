@@ -140,6 +140,7 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
     anew: AGENTS[id].anew,
     folder: AGENTS[id].folder,
     tellsFolder: AGENTS[id].tellsFolder,
+    unixShell: AGENTS[id].unixShell,
     path: AGENTS[id].path,
     askPersonTool: AGENTS[id].askPersonTool,
     // what it says before it can start, and of earlier conversations it could not take over

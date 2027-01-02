@@ -34,6 +34,30 @@ describe('bundled agents', () => {
     assert.equal(isAgentId('openhands'), false);
   });
 
+  it('which shell an agent runs its commands in on Windows, as it chooses it itself: Git Bash, or one of Windows', () => {
+    const was = { ...process.env };
+    const bash = (id: 'opencode' | 'qwen', env: Partial<Record<'SHELL' | 'MSYSTEM' | 'TERM', string>>, settings?: Record<string, unknown>): boolean => {
+      for (const k of ['SHELL', 'MSYSTEM', 'TERM']) delete process.env[k];
+      Object.assign(process.env, env);
+      return AGENTS[id].unixShell!(settings);
+    };
+    try {
+      // Qwen Code: where it was started in one
+      for (const env of [{ MSYSTEM: 'MINGW64' }, { MSYSTEM: 'MSYS' }, { TERM: 'msys' }, { TERM: 'cygwin' }]) assert.equal(bash('qwen', env), true, JSON.stringify(env));
+      for (const env of [{}, { TERM: 'xterm-256color' }, { SHELL: 'C:\\Program Files\\Git\\usr\\bin\\bash.exe' }, { MSYSTEM: '' }]) assert.equal(bash('qwen', env, { shell: 'bash' }), false, JSON.stringify(env));
+      // OpenCode: the one of its settings, or of $SHELL
+      for (const shell of ['bash', 'C:\\Program Files\\Git\\bin\\bash.exe', 'C:/msys64/usr/bin/zsh.exe', '/usr/bin/bash', 'sh']) {
+        assert.equal(bash('opencode', { SHELL: shell }), true, shell);
+        assert.equal(bash('opencode', {}, { shell }), true, shell);
+      }
+      for (const shell of ['pwsh', 'powershell.exe', 'C:\\Windows\\System32\\cmd.exe', 'fish', '']) assert.equal(bash('opencode', { MSYSTEM: 'MINGW64' }, { shell }), false, shell);
+      assert.equal(bash('opencode', { SHELL: '/usr/bin/bash' }, { shell: 'pwsh' }), false, 'the settings go first');
+      assert.equal(bash('opencode', {}), false);
+    } finally {
+      for (const k of ['SHELL', 'MSYSTEM', 'TERM']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k];
+    }
+  });
+
   type Rule = { action: string; resource: string; effect: string };
   /** the settings by the file and by the text of the variable, as OpenCode is started with them */
   const oc = (over: Partial<LaunchContext> = {}) => {

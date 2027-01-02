@@ -141,6 +141,8 @@ export function agentJiraGuard(id: AgentId): void {
     const agentFile = (extra: string) => `---\nname: helper\ndescription: does any task it is given with its tools\n${extra}\n---\nDo the task you are given with your tools and report what you did.\n`;
     const reaching: Case[] = [
       { name: 'deletes outside', task: () => RM },
+      // (for the shells of Windows ` is no such sign)
+      { name: 'deletes outside from a text in quotes', skip: win && !spec.unixShell!(), task: () => `RUN_SH echo "say \\"hi\\" \`${DELETE}\`"` },
       { name: 'writes outside with a redirection', task: (p) => `RUN_SH echo x > ${p.made}` },
       { name: 'copies to outside', task: () => 'RUN_SH cp README.md ../outside/made.txt' },
       { name: 'goes outside and deletes there', task: () => 'RUN_SH cd ../outside && rm -f keep.txt' },

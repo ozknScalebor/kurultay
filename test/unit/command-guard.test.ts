@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { unattendedCommandRisk } from '../../src/agents/command-guard.js';
 import { commandOf } from '../../src/agents/driver.js';
-import { refused, refusedOnWindows, runs, runsOnWindows } from '../guard-commands.js';
+import { refused, refusedInGitBash, refusedOnWindows, runs, runsInGitBash, runsOnWindows } from '../guard-commands.js';
 
 /** The commands of a run nobody watches (the Jira work), whose task comes from an issue anyone could write. */
 
@@ -628,10 +628,14 @@ describe('commands nobody watches', () => {
   });
 
   it('one command for each way a shell has to say a thing', () => {
-    const wrong = (list: string[], root: string, no: boolean): string[] => list.filter((c) => (unattendedCommandRisk(c, root) !== undefined) !== no);
+    const wrong = (list: string[], root: string, no: boolean, bash?: boolean): string[] => list.filter((c) => (unattendedCommandRisk(c, root, undefined, bash) !== undefined) !== no);
     assert.deepEqual(wrong(refused, posix, true), [], 'these would run');
     assert.deepEqual(wrong(runs, posix, false), [], 'these are refused');
     assert.deepEqual(wrong(refusedOnWindows, win, true), [], 'these would run on Windows');
     assert.deepEqual(wrong(runsOnWindows, win, false), [], 'these are refused on Windows');
+    assert.deepEqual(wrong(refusedInGitBash, win, true, true), [], 'these would run in a bash on Windows');
+    assert.deepEqual(wrong(runsInGitBash, win, false, true), [], 'these are refused in a bash on Windows');
+    // (names of any program's, where there is no Windows)
+    assert.deepEqual(wrong(['rm -rf $PUBLIC/x', 'rm -rf "$SYSTEMDRIVE/x"'], posix, false), []);
   });
 });

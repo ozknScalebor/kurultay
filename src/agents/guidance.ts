@@ -169,7 +169,7 @@ export function skillsNote(own: string, global: string): string {
 }
 
 export function platformNote(platform: NodeJS.Platform = process.platform, unixShell = false): string {
-  if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual; paths use backslashes.';
+  if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual. Paths use backslashes: in a command write them in quotes ("C:\\dir\\file") or with "/".';
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
   if (platform === 'darwin') return '## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones (sed -i needs an argument, no GNU-only options).';
   return `## This computer runs ${platform === 'linux' ? 'Linux' : platform}\nCommands run in a Unix shell.`;

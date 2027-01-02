@@ -459,6 +459,19 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('… and a command is read as the shell of the agent reads it: in a bash on Windows ` runs one, in PowerShell it is a sign as any other', async () => {
+    for (const [shell, want] of [['bash', 'chose:no'], ['pwsh', 'chose:yes']]) {
+      const rt = runtime({ unattendedRoot: 'C:\\work\\p', settings: { shell }, spec: { ...fakeSpec, unixShell: (s) => s?.shell === 'bash' }, askPermission: async () => { throw new Error('must not ask'); } });
+      await rt.start();
+      const s = await rt.newSession('C:\\work\\p');
+      let said = '';
+      rt.on('event', (_sid, e) => { if (e.type === 'text') said = e.text; });
+      await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: 'c', title: 'x', kind: 'execute', locations: [], rawInput: { command: 'echo "`rm -rf ../x`"' } } })}`);
+      assert.equal(said, want, shell);
+      await rt.close();
+    }
+  });
+
   it('read only (a review): reading in the folder and Kurultay\'s own tools are allowed; edits, commands and reads elsewhere are refused – nobody is asked', async () => {
     const rt = runtime({ permissions: 'read-only', askPermission: async () => { throw new Error('must not ask'); } });
     await rt.start();
