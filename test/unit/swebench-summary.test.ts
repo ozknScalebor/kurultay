@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
 
@@ -34,6 +39,34 @@ describe('SWE-bench summary for CI and release notes', () => {
 });
 
 describe('bench scripts', () => {
+  it('the models of a run with one key: a second main model all the same – what happens when one fails or hangs needs another to go on with', async () => {
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'GET') return void res.end(JSON.stringify({ data: ['glm-4.5-air', 'glm-4.7', 'glm-5.3-flash'].map((id) => ({ id })) }));
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString())).on('end', () => {
+        asked.push((JSON.parse(body) as { model: string }).model);
+        res.end('{"choices":[{"message":{"content":"OK"}}]}');
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const home = tmpProject({});
+    const { PATH, SystemRoot } = process.env;
+    const run = async (more: Record<string, string> = {}): Promise<string[][]> => {
+      await promisify(execFile)(process.execPath, [join(process.cwd(), 'scripts', 'bench-config.mjs')], { env: { PATH, ...(SystemRoot ? { SystemRoot } : {}), ZAI_API_KEY: 'k', ZAI_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v4`, KURULTAY_HOME: home, ...more } });
+      return (JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as { endpoints: Array<{ models: string[] }> }).endpoints.map((e) => e.models);
+    };
+    try {
+      assert.deepEqual(await run(), [['glm-4.5-air'], ['glm-5.3-flash']]);
+      assert.deepEqual(await run({ BENCH_SECOND_PROVIDER: 'zai' }), [['glm-4.5-air'], ['glm-5.3-flash']]);
+      // (asked for by name: these, and no more)
+      assert.deepEqual(await run({ BENCH_ZAI_MODELS: 'glm-4.7, glm-4.5-air' }), [['glm-4.7'], ['glm-4.5-air']]);
+    } finally {
+      server.close();
+    }
+  });
+
   it('reads Qwen Code stats, renders the head-to-head table and picks a Gemini model', async () => {
     const bench = (await import(pathToFileURL(join(process.cwd(), 'scripts', 'bench.mjs')).href)) as { qwenStats: (s: string) => { requests: number; tokens: number; toolCalls: number }; renderBench: (b: unknown) => string };
     const cfg = (await import(pathToFileURL(join(process.cwd(), 'scripts', 'bench-config.mjs')).href)) as { pick: (ids: string[], prefer: RegExp[]) => string | undefined; family: (id: string) => string; PROVIDERS: Record<string, { prefer: RegExp[] }> };
