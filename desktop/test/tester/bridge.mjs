@@ -151,13 +151,26 @@ function pieces(m) {
   return out;
 }
 
+/** … and Qwen Code writes them as one text with nothing between: it is cut where a request that got no answer had ended */
+const unanswered = [];
+const before = (r, i) => (i > 1 ? JSON.stringify(r.messages[i - 1]) : '');
+const noAnswer = (r) => { const i = r.messages.length - 1; if (agentOf(r) === 'qwen' && r.messages[i]?.role === 'user' && typeof r.messages[i].content === 'string') unanswered.push({ before: before(r, i), text: r.messages[i].content }); };
+function saidApart(r) {
+  return r.messages.flatMap((m, i) => {
+    if (m.role !== 'user' || typeof m.content !== 'string') return pieces(m);
+    const was = before(r, i);
+    const ends = [...new Set(unanswered.filter((u) => u.before === was && m.content.length > u.text.length && m.content.startsWith(u.text)).map((u) => u.text.length))].sort((a, b) => a - b);
+    return [0, ...ends].map((from, k) => ({ ...m, content: m.content.slice(from, ends[k]) }));
+  });
+}
+
 /** the conversation as the stand-in would have told it, and what the bridge has to do by itself before the script is asked */
 export function asStandIn(r) {
   const out = [{ role: 'system', content: 'You are the test agent.' }];
   /** a write that was refused because the file was not read: read it, then the same call again */
   let again;
   const pend = [];
-  const msgs = agentOf(r) === 'opencode' ? r.messages : r.messages.flatMap(pieces);
+  const msgs = agentOf(r) === 'opencode' ? r.messages : saidApart(r);
   for (let i = 1; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role === 'system') continue;
@@ -387,6 +400,7 @@ export function bridged(model) {
       if (/"pattern":\s*"build in"/.test(was)) { deafen(cwd); return { content: '' }; }
       if (process.platform === 'linux' && cwd && deafAtModel(cwd)) signal(cwd, 'SIGSTOP');
       const reply = script?.({ ...r, messages: messages.map(({ next, file, ...m }) => (void next, void file, m)), tools: standInTools(fns) });
+      if (reply?.after || reply?.hangMs || reply?.status >= 400) noAnswer(r);
       // (… when the script lets it go)
       if (reply?.toolCall?.name === 'crash' && reply.after) {
         void Promise.resolve(reply.after).then(() => globalThis.__bridge?.log?.push({ t: Date.now(), crash: signal(cwd, 'SIGKILL') }));

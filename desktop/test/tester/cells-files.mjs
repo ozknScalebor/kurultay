@@ -898,7 +898,11 @@ function talk(agent) {
         await check('a command of the project runs: the model gets its text', () => own.asked.some((a) => /SELAMLA-KOMUTU Deniz/.test(a.user)) || `${own.asked.at(-1)?.user.slice(-200)} / ${own.turn.answer}`);
         for (const t of ['/model', '/help', '/exit', '/init', '/compact']) {
           const r = await send(t);
-          await check(`"${t}" ends with a word, and no error`, () => (!!r.turn.answer?.trim() && ['answered', 'done'].includes(r.turn.result?.status)) || `answer ${JSON.stringify(r.turn.answer)}, ${r.turn.result?.status} ${r.turn.result?.error ?? ''}; the log: ${r.turn.log.stages.flatMap((x) => x.lines).map((l) => l.what).join(' | ').slice(-500)}`);
+          const log = r.turn.log.stages.flatMap((x) => x.lines).map((l) => l.what).join(' | ');
+          // (what the agent does not know when it is asked through Kurultay fails with its reason: that is a word, too)
+          const word = [r.turn.answer, r.turn.result?.error].filter((x) => x?.trim()).join(' / ');
+          await check(`"${t}" ends with a word`, () => !!word || `nothing is said; ${r.turn.result?.status}; the log: ${log.slice(-500)}`);
+          if (/is not supported/.test(word)) await check(`"${t}": its words are for a person, not for a programmer`, () => !/ACP integration/.test(word) || word);
           if (t === '/init') b.reset();
         }
         const last = await send('KOMUT-9 hâlâ burada mısın?');
@@ -948,7 +952,7 @@ function choices(agent) {
         await b.chips(b.box.area, 2);
         const id = await b.begin('GECIS-1 bunları aklında tut');
         await b.first(/GECIS-1/);
-        await check('while it works the agent cannot be changed, and it says when', async () => (await sel.isDisabled()) && /when the turn ends/.test(await sel.getAttribute('title')));
+        await check('while it works the agent cannot be changed, and it says when', async () => { await k.until(() => sel.isDisabled(), 'the choice off', 8000); return /when the turn ends/.test(await sel.getAttribute('title')); });
         g.open();
         await k.ended(id);
         await k.until(async () => !(await sel.isDisabled()), 'the picker open again', 10_000);

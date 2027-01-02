@@ -81,6 +81,24 @@ async function drive(k, id, pick = () => 'Allow', ms = T(90_000)) {
 }
 const ALL = /^Allow all /;
 /** Settings › Agents › Ask before, chosen as the person does */
+/** what an agent keeps of "Allow all … for this session" in settings that later sessions read: its own files in the project and its rules in Kurultay's folder */
+function keptRules(k) {
+  const found = [];
+  const look = (dir, depth = 0) => {
+    for (const e of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 6 && !['node_modules', '.git', 'bundled-agents', 'said', 'chats', 'skills'].includes(e.name)) look(p, depth + 1); continue; }
+      if (!/^settings(\.local)?\.json$/.test(e.name)) continue;
+      let rules = [];
+      try { rules = JSON.parse(readFileSync(p, 'utf8')).permissions?.allow ?? []; } catch { /* not a settings file of an agent */ }
+      if (rules.length) found.push(`${p.startsWith(k.project) ? p.slice(k.project.length + 1) : p.slice(k.home.length + 1)}: ${rules.join(', ')}`);
+    }
+  };
+  look(k.project);
+  look(join(k.home, 'projects'));
+  return found;
+}
+
 async function askBefore(k, value) {
   await k.go('#/settings/agents');
   const sel = k.w.getByLabel('Ask before', { exact: true });
@@ -213,6 +231,7 @@ cell('Allow all …: each kind for the rest of this session – also after the a
   await k.until(async () => (await k.session(id)).turns.length === 4, 'the turn begins', 20_000);
   const q = await drive(k, id, () => 'Mavi');
   await check('the agent\'s own question still comes', () => q.seen.length === 1 || q.seen.length);
+  await check('"for this session": no rule is left for later sessions, and no settings file of the agent in the project', () => (!keptRules(k).length && !/\.(qwen|claude|opencode)/.test(git(k.project, 'status', '--short'))) || `${keptRules(k).join(' | ')} ${git(k.project, 'status', '--short').replace(/\n/g, ' ')}`);
   const two = await k.start('ADIM(command) yine');
   const other = await drive(k, two, () => 'Allow');
   await check('another session asks again, each time', () => other.seen.length === 2 || `${other.seen.length}: ${other.seen.join(' || ')}`);
@@ -376,11 +395,16 @@ cell('A tool of the person\'s MCP server (its name has a space and Turkish lette
   await check('both notes are at the server', () => lines() === 2 || `${lines()} notes`);
   await check('the agent got what it said', () => /recorded/.test(s.turns[0].answer ?? '') || s.turns[0].answer);
   await check('the steps name the tool', () => /review.comment/i.test(steps(s.turns[0]).join(' ')) || steps(s.turns[0]).join(' | '));
-  await askBefore(k, 'ask-all');
+  await check('"for this session": no rule is left for later sessions, and no settings file of the agent in the project', () => (!keptRules(k).length && !/\.(qwen|claude|opencode)/.test(git(k.project, 'status', '--short'))) || `${keptRules(k).join(' | ')} ${git(k.project, 'status', '--short').replace(/\n/g, ' ')}`);
   const two = await k.start('NOT YAZ');
   const b = await drive(k, two, () => 'Reject');
+  await check('another session: asked again, rejected, not written', () => (b.seen.length === 1 && lines() === 2) || `${b.seen.length} asked, ${lines()} notes`);
+  const had = lines();
+  await askBefore(k, 'ask-all');
+  const three = await k.start('NOT YAZ');
+  const c = await drive(k, three, () => 'Reject');
   await askBefore(k, 'ask-commands');
-  await check('another session, Ask before Everything: asked again, rejected, not written', () => (b.seen.length === 1 && lines() === 2) || `${b.seen.length} asked, ${lines()} notes`);
+  await check('Ask before Everything, a third session: asked, rejected, not written', () => (c.seen.length === 1 && lines() === had) || `${c.seen.length} asked, ${lines() - had} written`);
   await k.call('settings.save', { values: { 'mcp.servers': '{}' } });
 });
 

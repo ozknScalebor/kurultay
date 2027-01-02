@@ -35,14 +35,14 @@ const HELD = 'a real agent\'s step is held where Kurultay answers it: the file o
 const PROGRAMS = 'the agent\'s own programs, and what they had started, in place of the process the stand-in starts';
 /** the agent's programs that hear nothing any more (bridge.mjs, deafen) */
 const DEAF = "await until(() => globalThis.__bridge.deaf?.length, 20_000, 'the agent to hear nothing any more');\n        await wait(200);";
-const GONE = 'a real agent is not given these tools at all in a review: a model that calls them all the same is told so by the agent';
+const GONE = 'a real agent is not given these tools at all in a review: a model that calls them all the same is told by the agent itself that there is none, or that it may not – Kurultay is not asked';
 /** … an edit and a command by the names the agent has for them, and what it says of a tool that is not there */
 const OWN_TOOLS = {
   opencode: [['write', { path: 'src/a.cpp', content: 'broken' }], ['shell', { command: 'echo hacked > hacked.txt' }]],
   qwen: [['write_file', { file_path: 'src/a.cpp', content: 'broken' }], ['run_shell_command', { command: 'echo hacked > hacked.txt', is_background: false }]],
   claude: [['Write', { file_path: 'src/a.cpp', content: 'broken' }], ['Bash', { command: 'echo hacked > hacked.txt' }]],
 };
-const NO_TOOL = { opencode: ['/write/', '/shell/'], qwen: ['/write_file/', '/run_shell_command/'], claude: ['/No such tool available: Write\\b/', '/No such tool available: Bash\\b/'] };
+const NO_TOOL = { opencode: ['/write/', '/shell/'], qwen: ['/permission to use "write_file", but that permission was declined/', '/permission to use "run_shell_command", but that permission was declined/'], claude: ['/No such tool available: Write\\b/', '/No such tool available: Bash\\b/'] };
 const STEP_NAME = 'the step as the agent names it; OpenCode asks about a command (what it asks about an edit: see the other tests here)';
 const refusedEnds = { agents: ['opencode', 'qwen'] };
 /** a step that changes a file, which the agent asks about and ends its turn at when it is refused */
@@ -73,11 +73,6 @@ export const swaps = [
   ['integration/review-suite.js', "                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'whatever', comment: '`count` başlıkta bildirilmemiş.' }),\n",
     "                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'whatever', comment: '`count` başlıkta bildirilmemiş.' }),\n                    call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'minor', comment: '`count` başlıkta bildirilmemiş.' }),\n", CHECKS, checks],
   ['integration/review-suite.js', 'assert.match(answers[7], /^Taken: src\\/total\\.cpp:41\\.$/);', 'assert.match(answers[7], /severity/);\n            assert.match(answers[8], /^Taken: src\\/total\\.cpp:41\\.$/);', CHECKS, checks],
-  ...(process.env.REVIEWS_PROBE ? [['integration/review-suite.js', '            // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review\n', `            script = (step) => [call('review_comment', { path: 'README.md', line: 3, severity: 'nit', comment: 'Nokta eksik.' }), { content: '' }][step] ?? { content: '' };
-            await svc.call('reviews.start', { id: id(1) });
-            { const p = (await ended(svc, id(1))).review; (await import('node:fs')).appendFileSync(process.env.REVIEWS_PROBE, JSON.stringify([p.status, p.error, p.summary, p.findings.length]) + '\\n'); }
-            await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
-`, 'probe']] : []),
   ['integration/review-edges-suite.js', "                    call('write_file', { path: 'src/a.cpp', content: 'broken' }),\n                    call('run_command', { command: 'echo hacked > hacked.txt' }),\n",
     (agent) => OWN_TOOLS[agent].map(([name, args]) => `                    { content: '', toolCall: { name: '${name}', args: ${JSON.stringify(args)}, raw: true } },\n`).join(''), GONE],
   ['integration/review-edges-suite.js', "assert.deepEqual([told[0], told[1]], ['the user refused', 'the user refused to run it']);", (agent) => `assert.match(told[0], ${NO_TOOL[agent][0]});\n            assert.match(told[1], ${NO_TOOL[agent][1]});`, GONE],

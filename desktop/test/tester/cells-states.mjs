@@ -889,7 +889,7 @@ export function cells({ agent, host }) {
     g.open();
     const s = await k.ended(id);
     await check('the session in the app comes to its end', () => (s.status === 'done' && !!k.fileOf('src/uygulama.js')) || json(last(s).result));
-    const q = await cli(['ask', 'terminalden soru?']);
+    const q = await cli(['ask', 'komut satırından soru?']);
     await check('kurultay ask answers', () => (q.code === 0 && /Tamam\./.test(q.o)) || `${q.code} ${q.o.slice(-400)}`);
     await k.send('uygulama devam ediyor mu?');
     await k.ended(id);
@@ -971,7 +971,9 @@ export function cells({ agent, host }) {
     k.script = ({ user, step }) => (/RU-1/.test(user) ? [write('src/ru.js', 'export const r = 1;\n')][step] ?? say('ok') : say('Tamam.'));
     const times = (from, re) => { const l = rawOf({ mock: { log: k.mock.log.slice(from) } })[0]; const t = json(l?.body.messages ?? []); return (t.match(re) ?? []).length; };
     const look = async (where, from) => {
-      await check(`${where}: AGENTS.md once, CLAUDE.md once`, () => { const n = [times(from, /KURAL-AGENTS-1/g), times(from, /KURAL-CLAUDE-2/g)]; return json(n) === '[1,1]' || json(n); });
+      // (CLAUDE.md is Claude Code's; OpenCode and Qwen Code read AGENTS.md where there is one)
+      const want = agent === 'claude' ? '[1,1]' : '[1,0]';
+      await check(`${where}: each file of rules this agent reads, once`, () => { const n = [times(from, /KURAL-AGENTS-1/g), times(from, /KURAL-CLAUDE-2/g)]; return json(n) === want || `AGENTS.md, CLAUDE.md: ${json(n)}, not ${want}`; });
     };
     let m = k.mock.log.length;
     const id = await k.start('kurallara göre selam ver');
@@ -982,7 +984,7 @@ export function cells({ agent, host }) {
     k.jira.add('RU-1', 'Kurallı iş', 'yaz');
     await u.runIssue('RU-1', { where: 'local', place: 'tree', mode: 'auto' });
     await k.issueIn('RU-1', ['mr', 'done', 'failed', 'yours', 'paused']);
-    await look('Jira Auto (its work tree begins from the server: the rules not pushed are not there)', m).catch(() => undefined);
+    await look('Jira Auto', m).catch(() => undefined);
     m = k.mock.log.length;
     writeFileSync(join(k.project, 'src', 'math.js'), FIXED);
     await k.call('local.start', { root: k.project, scope: 'uncommitted' });
