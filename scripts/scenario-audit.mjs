@@ -161,6 +161,22 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   return f;
 }
 
+/** How often a conversation became much shorter from one request to the next (for a small window the agent sums it up), whichever agent it is. */
+export function timesShortened(ev) {
+  const talks = new Map();
+  let n = 0;
+  for (const e of ev) {
+    const d = e.data ?? {};
+    if (e.type !== 'llm.request' || !/^agent\./.test(d.purpose ?? '') || !d.talk || d.asked === 'fast') continue;
+    const was = talks.get(d.talk) ?? { prompt: 0, fell: false };
+    const fell = was.prompt > 12_000 && d.prompt < was.prompt * 0.7;
+    // (the request for the summary may be a short one already, and what follows it is shorter still: that is once)
+    if (fell && !was.fell) n++;
+    talks.set(d.talk, { prompt: d.prompt, fell });
+  }
+  return n;
+}
+
 /** The expectations of a scenario. */
 export function auditExpect(sc) {
   const x = sc.expect ?? {};
@@ -376,6 +392,10 @@ export function auditExpect(sc) {
     const fo = turns.some((t) => (t.models ?? []).length > 1);
     add(fo ? 'ok' : 'fail', 'failover', fo ? 'the work went on with another model' : 'no failover seen');
   }
+  if (x.shortened) {
+    const n = turns.reduce((a, t) => a + (t.shortened ?? 0), 0);
+    add(n ? 'ok' : 'warn', 'shortened', n ? `the conversation was shortened ${n} time(s), and the work went on` : 'the conversation stayed shorter than the windows: nothing was shortened');
+  }
   for (const m of sc.models ?? []) {
     const rows = m.rows ?? [];
     if (x.modelsReachable && m.kind !== 'full-stopped') add(rows.length && rows.every((r) => r.reachable) ? 'ok' : 'fail', `models (${m.kind})`, `${rows.map((r) => `${r.name}: ${r.reachable ? `${r.tokensPerSec ?? '?'} tok/s` : `unreachable – ${r.error ?? ''}`}`).join(' · ') || m.error || 'no rows'}`);
@@ -412,6 +432,7 @@ export function auditAll(out, title = 'Scenarios') {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
       t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
+      t.shortened = timesShortened(ev);
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });

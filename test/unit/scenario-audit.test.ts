@@ -7,6 +7,7 @@ type Audit = {
   diffFiles: (diff: string) => string[];
   auditTurn: (turn: unknown, ev: unknown[], logText: string, diff: string, answer: string, platform: string) => Finding[];
   auditExpect: (sc: unknown) => Finding[];
+  timesShortened: (ev: unknown[]) => number;
   auditAll: (out: string, title?: string) => { summary: string; results: Array<{ id: string; verdict: string }> };
 };
 const load = async () => (await import(new URL('../../../scripts/scenario-audit.mjs', import.meta.url).href)) as Audit;
@@ -113,6 +114,20 @@ describe('scenario audit: how the agent worked', () => {
     const run = { turns: [{ logText: '0:08 RUN running `echo x`' }], events: [{ at: 1, what: 'the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: echo x' }] };
     const f = a.auditExpect({ ...run, expect: { askedAbout: ['echo x', 'which colour'], log: ['echo x', 'rm -rf'] } });
     assert.deepEqual([levels(f, 'asked'), levels(f, 'steps')], [['ok', 'fail'], ['ok', 'fail']]);
+  });
+
+  it('a conversation that was shortened: seen from the length of its requests, whichever agent it is', async () => {
+    const a = await load();
+    const ask = (prompt: number, more: object = {}) => ev('llm.request', 'm1@a', { purpose: 'agent.session', talk: 'one', prompt, ...more });
+    assert.equal(a.timesShortened([ask(11_000), ask(30_000), ask(58_000), ask(9000), ask(14_000)]), 1);
+    // (the request for the summary is a short one already: still once)
+    assert.equal(a.timesShortened([ask(58_000), ask(28_000), ask(9000), ask(31_000), ask(12_000)]), 2);
+    // other conversations, and what goes to the helper beside it, say nothing of it; nor does a short one
+    assert.equal(a.timesShortened([ask(58_000), ask(9000, { talk: 'sub' }), ask(900, { asked: 'fast' }), ask(2000, { purpose: 'probe' }), ev('llm.response', 'm1@a', { in: 5 }), ask(59_000)]), 0);
+    assert.equal(a.timesShortened([ask(11_000), ask(5000)]), 0);
+    const expect = { shortened: true };
+    assert.deepEqual(levels(a.auditExpect({ expect, turns: [{ shortened: 0 }, { shortened: 1 }] }), 'shortened'), ['ok']);
+    assert.deepEqual(levels(a.auditExpect({ expect, turns: [{ shortened: 0 }] }), 'shortened'), ['warn']);
   });
 
   it('skills asked for: enough of them in Kurultay\'s skills, one with its files, none left in the project', async () => {
