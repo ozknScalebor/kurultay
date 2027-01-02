@@ -2,7 +2,7 @@
 // from a git server (GitLab, Azure DevOps, or one Kurultay has no token for), a Jira – and models that do what the cell says.
 import { Buffer } from 'node:buffer';
 import { execFile, execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -100,9 +100,9 @@ export async function openKit(opts) {
   kit.world = world;
   kit.jira = world.jira;
   kit.plain = opts.host === 'plain';
-  const host = (kit.host = opts.host === 'azure' || opts.reviews
+  const host = (kit.host = opts.real ?? (opts.host === 'azure' || opts.reviews
     ? await fakeHost(opts.host === 'azure' ? 'azure' : 'gitlab', { files, me: 'deniz' })
-    : { kind: opts.host, name: 'GitLab', repoUrl: world.repoUrl, bare: world.bare, token, access: () => ({ gitlab: kit.plain ? { url: '', token: '' } : { url: world.url, token }, azure: { url: '', token: '' } }), close: async () => undefined });
+    : { kind: opts.host, name: 'GitLab', repoUrl: world.repoUrl, bare: world.bare, token, access: () => ({ gitlab: kit.plain ? { url: '', token: '' } : { url: world.url, token }, azure: { url: '', token: '' } }), close: async () => undefined }));
   const home = (kit.home = opts.home ?? tmp('kit-home-'));
   const project = (kit.project = join(tmp('kit-proj-'), 'app'));
   /** git with the server's token, as the person's own git would have it */
@@ -112,7 +112,8 @@ export async function openKit(opts) {
   git(project, 'config', 'user.name', 'Deniz Test');
   git(project, 'config', 'user.email', 'deniz@corp.local');
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ update: { url: `${world.url}/download/attachments/1/Kurultay.json` }, ...opts.settings, agents: { session: agent, jira: agent, review: agent, ...opts.settings?.agents } }));
-  kit.access = () => ({ baseUrl: mock.url, apiKey: '', models: models.map((m) => m.id), helper: { baseUrl: '', models: [] }, jira: { url: world.url, token: 'pat', username: '', mention: '' }, ...host.access(host.token) });
+  // (opts.llm: real models instead of the scripted ones – {baseUrl, apiKey, models, helper})
+  kit.access = () => ({ ...(opts.llm ?? { baseUrl: mock.url, apiKey: '', models: models.map((m) => m.id), helper: { baseUrl: '', models: [] } }), jira: opts.real?.jira ?? { url: world.url, token: 'pat', username: '', mention: '' }, ...host.access(host.token) });
   // (KURULTAY_APP_EXE: the packaged app, as in the window tests)
   const packaged = process.env.KURULTAY_APP_EXE;
   const electronExe = packaged ?? (await import('electron')).default;
@@ -130,6 +131,8 @@ export async function openKit(opts) {
   };
   /** closed and started again on the same home */
   kit.again = async () => { await kit.app.close(); await start(); };
+  /** started on the same home after the cell ended the app itself (killed, or its window closed) */
+  kit.open = start;
   await start();
   kit.call = async (method, params = {}) => {
     const r = await kit.w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
@@ -205,6 +208,8 @@ export async function openKit(opts) {
     await mock.close().catch(() => undefined);
     await host.close().catch(() => undefined);
     await world.close?.();
+    // (the unpacked agents of this computer are more than 500 MB: the disk was full of them)
+    if (!opts.home) rmSync(join(home, 'bundled-agents'), { recursive: true, force: true });
   };
   if (!opts.bare) {
     await kit.call('settings.save', { access: kit.access() });

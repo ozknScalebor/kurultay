@@ -8,7 +8,7 @@ import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 export const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
@@ -81,6 +81,8 @@ function serveGit(req, res, projectRoot, token) {
 
 /** `token`: git over HTTP with this access token, and the API takes no other one (without: a file address and any token) */
 export async function startWorld({ log, now = Date.now, appVersion = '0.0.0', files, token }) {
+  // files attached to an issue: jira.files.attach(issue, name, data, { type, how })
+  const { jiraFiles } = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'dist', 'test', 'jira-attachments.js')).href);
   const rec = (svc, req, status, t0, extra = {}) => log({ t: t0, end: now(), src: svc, method: req.method, path: (req.url ?? '').slice(0, 200), status, ...extra });
   const gl = shopRepo(files);
   /** a merge request of a colleague, open for the review: total() fixed the wrong way */
@@ -106,6 +108,7 @@ export async function startWorld({ log, now = Date.now, appVersion = '0.0.0', fi
   let repoUrl = pathToFileURL(gl.bare).href;
   /** Jira: the issues assigned to the developer; their comments; their status, moved by transitions */
   const jira = {
+    files: jiraFiles(),
     issues: [],
     comments: [],
     transitions: [],
@@ -124,12 +127,18 @@ export async function startWorld({ log, now = Date.now, appVersion = '0.0.0', fi
   const confl = { pages: new Map([['1', { id: '1', title: 'Kurultay downloads', version: 1, body: '<p>Download</p>' }]]), refuse: false };
   const gitlab = { mrs: MRS, created: [], posts: [], replies: [], resolved: [], pipelines: new Map(), down: false };
 
+  /** what a cell makes of a request before the stand-in answers it: answer({method, url, raw}), git(req) – both may wait */
+  const hooks = { answer: undefined, git: undefined };
   const server = createServer(async (req, res) => {
     const t0 = now();
-    if (token && req.url.startsWith('/team/')) return serveGit(req, res, gl.root, token);
+    if (token && req.url.startsWith('/team/')) { await hooks.git?.(req); return serveGit(req, res, gl.root, token); }
+    if (jira.files.answer(req, res)) return;
     let raw = '';
     for await (const c of req) raw += c;
     const url = req.url ?? '';
+    // (a cell's own answer: {status, json} or {status, type, bytes} – undefined: as always)
+    const own = await hooks.answer?.({ method: req.method, url, raw });
+    if (own) return own.bytes ? void res.writeHead(own.status ?? 200, { 'content-type': own.type ?? 'application/octet-stream' }).end(own.bytes) : void res.writeHead(own.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(own.json ?? {}));
     const u = new URL(url, 'http://x');
     const svc = url.startsWith('/rest/api/2') ? 'jira' : url.startsWith('/rest/api/content') || url.startsWith('/rest/api/user') || url.startsWith('/download') ? 'confluence' : url.startsWith('/api/v4') ? 'gitlab' : 'other';
     const json = (code, v) => {
@@ -138,7 +147,7 @@ export async function startWorld({ log, now = Date.now, appVersion = '0.0.0', fi
     };
     const body = () => (raw ? JSON.parse(raw) : {});
     // ---- Jira
-    if (u.pathname.startsWith('/rest/api/2/search')) return json(200, { issues: jira.issues, total: jira.issues.length });
+    if (u.pathname.startsWith('/rest/api/2/search')) { /* (unlisted: the query no longer returns it – its page still does) */ const l = jira.issues.filter((i) => !i.unlisted); return json(200, { issues: l, total: l.length }); }
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '9.12.2', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'deniz', displayName: 'Deniz Test' });
     if (u.pathname === '/rest/api/2/mypermissions') return json(200, { permissions: { ADD_COMMENTS: { havePermission: true }, TRANSITION_ISSUES: { havePermission: true } } });
@@ -301,6 +310,7 @@ export async function startWorld({ log, now = Date.now, appVersion = '0.0.0', fi
     confl,
     gitlab,
     azure,
+    hooks,
     openMr,
     reviewerSays,
     branchFiles(branch, target = 'main') {

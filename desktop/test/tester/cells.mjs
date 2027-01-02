@@ -45,7 +45,9 @@ for (const [i, c] of list.entries()) {
   if (c.own) await kit?.close().catch(() => undefined);
   const ok = !error && checks.every((x) => x.ok);
   if (!ok) bad++;
-  record(join(out, 'cells.jsonl'), { agent, host: args.host, area, cell: c.name, features: c.features ?? [], ok, ms: Date.now() - t0, checks, ...(error ? { error } : {}) });
+  // (of a failure: what the agent's last steps gave – the window does not say it always)
+  const told = ok ? undefined : (kit?.asked ?? []).filter((a) => a.t >= t0 && a.last).slice(-8).map((a) => a.last.replace(/\s+/g, ' ').slice(0, 260));
+  record(join(out, 'cells.jsonl'), { agent, host: args.host, area, cell: c.name, features: c.features ?? [], ok, ms: Date.now() - t0, checks, ...(error ? { error } : {}), ...(told ? { told } : {}) });
   console.log(`${ok ? '✔' : '✖'} ${agent} ${args.host ?? ''} ${c.name} (${((Date.now() - t0) / 1000).toFixed(1)} s, ${checks.length} checks)`);
   for (const x of checks) if (!x.ok) console.log(`    ✖ ${x.name}: ${x.saw}`);
   if (error) console.log(`    ! ${error.slice(0, 1600)}`);

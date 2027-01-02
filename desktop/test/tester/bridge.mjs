@@ -2,6 +2,7 @@
 // tool message per step, the person's words as the whole last message. This is the bridge that lets a REAL agent
 // (OpenCode, Qwen Code, Claude Code) be driven by the same scripts: what the agent asks the model is told to the script in
 // the stand-in's words, and what the script answers is told to the agent with the agent's own tools.
+import { ChildProcess } from 'node:child_process';
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 
 export const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : p?.text ?? '')).join('') : c == null ? '' : JSON.stringify(c));
@@ -29,9 +30,12 @@ function planned(reply, r, fns, all) {
 
 /** what an agent puts beside the person's words in a user message: not theirs */
 const withoutNotices = (s) => s
+  .replace(/^\s*\[Request interrupted by user[^\]\n]*\]\s*/, '')
   .replace(/<system-reminder>[^]*?<\/system-reminder>\s*/g, '')
   .replace(/<system-update>[^]*?<\/system-update>\s*/g, '')
   .replace(/<qwen:user-prompt-submit-context>[^]*?<\/qwen:user-prompt-submit-context>\s*/g, '')
+  // (the line above a picture a tool gave: the picture comes in a message of its own)
+  .replace(/^(\[The picture \w+ gave\]|\[?Attached (media|image\(s\)) from tool result:?\]?|\(attached media from previous tool call\))[^\n]*$/gm, '')
   .trim();
 const UNREAD = /has not been read( in this session)?|must (be )?read (it|the file)|read it first|Read the file|changed since it was (last )?read|modified since (it was |you )?(last )?read|must use (the )?read/i;
 const OWN_NUDGE = /^(Your previous response had no visible output|Your last response hit the output token limit|Output token limit hit\. |Your response above was cut off mid-stream|\[Your previous )/;
@@ -59,6 +63,9 @@ function plainRead(text) {
 function plainAnswers(text, call) {
   let qs = [];
   try { qs = JSON.parse(call.arguments).questions ?? []; } catch { /* (none) */ }
+  // (an answer may have quotes in it – an attached file: each goes from its question to the next one, or to the agent's own last words)
+  const at = qs.map((q) => ({ q, i: text.indexOf(`"${q.question}"="`) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i);
+  if (at.length) return `User has provided the following answers:\n\n${at.map(({ q, i }, n) => `**${q.header ?? q.question}**: ${text.slice(i + q.question.length + 4, at[n + 1]?.i).replace(/"(?:, *|\. (?:You can now continue|Read the answers)[^"]*)?$/, '')}`).join('\n')}`;
   const said = [...text.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)];
   if (!said.length || !qs.length) return text;
   return `User has provided the following answers:\n\n${said.map(([, q, a]) => `**${qs.find((x) => x.question === q)?.header ?? q}**: ${a}`).join('\n')}`;
@@ -81,7 +88,34 @@ export function programsIn(cwd) {
   const real = (p) => { try { return realpathSync(p); } catch { return p; } };
   return [...all].filter(([pid, x]) => pid !== process.pid && /opencode|qwen|claude/i.test(x.cmd) && real(x.cwd) === real(cwd) && mine(pid)).map(([pid]) => pid);
 }
+/** TEST_AGENT_DEAF=<method> given to an agent's program (as to the stand-in): it hears nothing any more from that request of Kurultay's on – it, and what it started, is stopped before the request is written to it */
+const spawnAsIs = ChildProcess.prototype.spawn;
+ChildProcess.prototype.spawn = function spawn(o) {
+  const r = spawnAsIs.call(this, o);
+  const deaf = o.envPairs?.find((x) => x.startsWith('TEST_AGENT_DEAF='))?.slice('TEST_AGENT_DEAF='.length);
+  if (deaf && this.stdin) {
+    const write = this.stdin.write;
+    this.stdin.write = (data, ...a) => {
+      if (String(data).includes(`"method":"${deaf}"`)) for (const pid of [this.pid, ...programsIn(o.cwd).filter((x) => x !== this.pid)]) try { process.kill(pid, 'SIGSTOP'); } catch { /* (ended meanwhile) */ }
+      return write.call(this.stdin, data, ...a);
+    };
+  }
+  return r;
+};
+/** … =model: it asked the model, and says nothing of the answer */
+const deafAtModel = (cwd) => programsIn(cwd).some((pid) => { try { return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes('TEST_AGENT_DEAF=model'); } catch { return false; } });
 const signal = (cwd, sig) => programsIn(cwd).map((pid) => { try { process.kill(pid, sig); } catch { /* (ended meanwhile) */ } return pid; });
+
+/** the name the stand-in has for a tool of the agent (the scripts look which tools came, and which were called) */
+const standInName = (name) => name.replace(/^mcp__(.+?)__/, '$1_').replace(/^(bash|shell|run_shell_command)$/i, 'run_command').replace(/^(write|write_file)$/i, 'write_file').replace(/^(read|read_file)$/i, 'read_file').replace(/^todo_?write$/i, 'todo').replace(/^(exit_plan_mode|ExitPlanMode)$/, 'exit_plan_mode').replace(/^(AskUserQuestion|question)$/, 'ask_user_question');
+const standInTools = (fns) => (fns.length ? fns.map((f) => ({ type: 'function', function: { ...f, name: standInName(f.name) } })) : undefined);
+/** Kurultay's word at the end of a step's result (it has looked things up so often that it is to answer now): no line of a file */
+const KURULTAY_WORD = /\n\n\[Kurultay\] You have looked things up[^]*$/;
+/** a message of a tool of Kurultay's that says no: each agent wraps it in a way of its own, the stand-in gives its words */
+function plainNo(text) {
+  if (/^\{"error":/.test(text)) { try { return String(JSON.parse(text).error.message ?? text); } catch { return text; } }
+  return text.replace(/^Error: /, '');
+}
 
 /** is this request from a real agent (its work, not a helper's)? */
 export function realAgentRequest(r) {
@@ -123,7 +157,7 @@ export function asStandIn(r) {
       const own = calls.length && calls.every((c) => /^(tool_search|enter_plan_mode|EnterPlanMode)$/.test(c.function.name) || c.function.arguments.includes(LOOK) || (/^write$/i.test(c.function.name) && PLAN_FILE.test(c.function.arguments)) || new RegExp(`"limit":\\s*(${OWN_LIMIT}|${MORE_LIMIT})\\b`).test(c.function.arguments));
       // its results follow: known by the ids
       for (const c of calls) pend.push({ id: c.id, own, call: c.function });
-      if (!own) out.push({ role: 'assistant', content: m.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
+      if (!own) out.push({ role: 'assistant', content: m.content ?? null, ...(calls.length ? { tool_calls: calls.map((c) => ({ ...c, function: { ...c.function, name: standInName(c.function.name) } })) } : {}) });
       continue;
     }
     if (m.role === 'tool') {
@@ -149,12 +183,17 @@ export function asStandIn(r) {
       }
       again = undefined;
       if (p && /^(read|read_file)$/i.test(p.call.name) && !REFUSED.test(words)) {
-        const { text, next } = plainRead(words);
-        out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: pictures.length ? [{ type: 'text', text: 'the picture:' }, ...pictures] : text, ...(next ? { next, file: p.call } : {}) });
+        const word = KURULTAY_WORD.exec(words)?.[0] ?? '';
+        const { text, next } = plainRead(words.slice(0, words.length - word.length));
+        out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: pictures.length ? [{ type: 'text', text: 'the picture:' }, ...pictures] : text + word, ...(next && !word ? { next, file: p.call } : {}) });
         continue;
       }
       if (p && /^(ask_user_question|AskUserQuestion|question)$|ask_person$/.test(p.call.name) && !REFUSED.test(words)) {
         out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: plainAnswers(words, p.call) });
+        continue;
+      }
+      if (/kurultay/i.test(p?.call.name ?? '') && !REFUSED.test(words)) {
+        out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: plainNo(words) });
         continue;
       }
       out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: REFUSED.test(words) && words.length < 1500 ? `the user refused to run it\n${words}` : words });
@@ -205,7 +244,7 @@ function callFor(tc, fns, cwd) {
     case 'ask_user_question': {
       const fn = find(/^(ask_user_question|AskUserQuestion|question)$/, /ask_person$/);
       const multi = fn && fn.name !== 'question';
-      return fn && fill(fn, (k) => (k === 'questions' ? (a.questions ?? []).map((q) => ({ question: q.question, header: q.header ?? 'Soru', options: (q.options ?? []).map((o) => ({ label: o.label, description: o.description || o.label })), ...(multi ? { multiSelect: !!q.multiSelect } : q.multiSelect ? { multiple: true } : {}) })) : undefined));
+      return fn && fill(fn, (k) => (k === 'questions' ? (a.questions ?? []).map((q) => ({ question: q.question, header: q.header ?? 'Soru', options: (q.options ?? []).map((o) => ({ label: o.label, description: o.description || o.label, ...(o.recommended && /"recommended"/.test(JSON.stringify(fn.parameters)) ? { recommended: true } : {}) })), ...(multi ? { multiSelect: !!q.multiSelect } : q.multiSelect ? { multiple: true } : {}) })) : undefined));
     }
     case 'todo': {
       const fn = find(/^todo_?write$/i, /todo/i);
@@ -219,6 +258,11 @@ function callFor(tc, fns, cwd) {
       return fn && 'plan' in (fn.parameters?.properties ?? {}) ? fill(fn, (k) => (k === 'plan' ? a.plan : undefined)) : undefined;
     }
     case 'run_forever': return run('sleep 600');
+    // a command it does not wait for: it runs on when the turn is over
+    case 'background': {
+      const fn = shell();
+      return fn && fill(fn, (k) => (/^(command|cmd)$/.test(k) ? a.command ?? 'sleep 600' : k === 'description' ? 'in the background' : /^(is_background|run_in_background|background)$/.test(k) ? true : undefined));
+    }
     // it hears nothing any more, in the middle of a command (a moment later the bridge stops the program: handler); one that
     // has no commands (a review) in a search
     case 'deaf': {
@@ -237,7 +281,9 @@ function callFor(tc, fns, cwd) {
     const fn = fns.find((f) => f.name.endsWith(base));
     if (fn) return { name: fn.name, args: a };
   }
-  return undefined;
+  // (a tool of a server of the person's: <server>_<tool>)
+  const theirs = fns.find((f) => f.name.startsWith('mcp__') && standInName(f.name) === tc.name);
+  return theirs && { name: theirs.name, args: a };
 }
 
 /** the script's answer for the agent */
@@ -247,7 +293,8 @@ export function forAgent(reply, r, all) {
   const fns = fnsOf(r.tools);
   const cwd = cwdOf(all);
   const flat = calls.flatMap((c) => (c.name === 'run_parallel' ? (c.args?.commands ?? []).map((command) => ({ name: 'run_command', args: { command } })) : [c]));
-  const made = flat.map((c) => callFor(c, fns, cwd));
+  // (`raw`: the agent's own name for a tool, also of one it was not given)
+  const made = flat.map((c) => (c.raw ? { name: c.name, args: c.args } : callFor(c, fns, cwd)));
   const none = flat.filter((_, i) => !made[i]).map((c) => c.name);
   if (none.length) {
     globalThis.__bridge?.missing?.push({ tools: none, had: fns.map((f) => f.name) });
@@ -275,7 +322,8 @@ export function bridged(model) {
       }
       const fns = fnsOf(r.tools);
       const all = r.messages.map((m) => textOf(m.content)).join('\n');
-      if (!fns.length) return { content: 'The work so far.' };
+      // (no tools: the agent sums up its conversation – or Kurultay took them away, and the script answers)
+      if (!fns.length && !/\[Kurultay\] You have looked things up|^You check the places in a project/m.test(withoutNotices(textOf(r.messages.at(-1)?.content)))) return { content: 'The work so far.' };
       if (/^\[SUGGESTION MODE/.test(textOf(r.messages.at(-1)?.content))) return { content: '' };
       const { messages, again } = asStandIn(r);
       if (again) {
@@ -297,7 +345,8 @@ export function bridged(model) {
       const was = messages.at(-1)?.role === 'tool' ? r.messages.findLast((m) => m.role === 'assistant')?.tool_calls?.at(-1)?.function.arguments ?? '' : '';
       const cwd = cwdOf(all);
       if (/kurultay-hangs/.test(was)) { signal(cwd, 'SIGSTOP'); return { content: '' }; }
-      const reply = script?.({ ...r, messages: messages.map(({ next, file, ...m }) => (void next, void file, m)), tools: undefined });
+      if (process.platform === 'linux' && cwd && deafAtModel(cwd)) signal(cwd, 'SIGSTOP');
+      const reply = script?.({ ...r, messages: messages.map(({ next, file, ...m }) => (void next, void file, m)), tools: standInTools(fns) });
       if (reply?.toolCall?.name === 'crash') {
         globalThis.__bridge?.log?.push({ t: Date.now(), crash: signal(cwd, 'SIGKILL') });
         return { content: '' };

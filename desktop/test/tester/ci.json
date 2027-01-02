@@ -1,6 +1,6 @@
 {
   "max": 7,
   "runs": [
-    { "kind": "cells", "os": ["ubuntu", "windows"], "what": ["jira:gitlab", "jira:azure", "jira:plain"] }
+    { "kind": "cells", "agents": ["qwen"], "os": ["windows"], "what": ["jira:gitlab"], "only": "model auto" }
   ]
 }

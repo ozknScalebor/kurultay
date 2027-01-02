@@ -60,7 +60,7 @@ export const ui = (k) => {
       return words;
     },
     /** Run's window of a Jira issue, from its own page */
-    runIssue: async (key, { where, place, mode, note, repo }) => {
+    runIssue: async (key, { where, place, mode, note, repo, branch = 'main' }) => {
       await k.call('jira.list', { refresh: true });
       await k.go(`#/jira/${key}`);
       await w.locator('main aside.details [data-issue-part="actions"]').getByRole('button', { name: 'Run' }).click();
@@ -73,7 +73,7 @@ export const ui = (k) => {
       } else {
         // (no token for the server: its repositories are not listed, the address is typed)
         if (k.plain) await dlg.getByLabel('Look for a repository').fill(repo ?? k.host.repoUrl);
-        await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main' }).first().waitFor({ state: 'attached', timeout: 30_000 });
+        await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: branch }).first().waitFor({ state: 'attached', timeout: 30_000 });
       }
       await dlg.locator(`[data-mode="${mode}"]`).click();
       if (note) await dlg.getByLabel('First note').fill(note);
