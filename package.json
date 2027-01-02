@@ -14,7 +14,7 @@
     "examples",
     "config_template.json",
     "agents.lock.json",
-    "agents/schemas",
+    "agents",
     "licenses",
     "THIRD-PARTY-AGENTS.md",
     "README.md",

@@ -69,6 +69,28 @@ describe('Router – resilience', () => {
     assert.equal(r.get('flaky@e')!.health.successes, 1);
   });
 
+  it('a connection that broke is made again at once on the same model – also as the app\'s network says it (Chromium: net::ERR_…)', async () => {
+    const s = await mock([{ id: 'm', quality: 'good', tools: true, ctx: 32768 }]);
+    const real = globalThis.fetch;
+    try {
+      for (const why of ['net::ERR_NETWORK_CHANGED', 'net::ERR_CONNECTION_RESET', 'net::ERR_EMPTY_RESPONSE', 'read ECONNRESET']) {
+        const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('m', 'e')]);
+        let n = 0;
+        globalThis.fetch = (async (...a: Parameters<typeof fetch>) => {
+          if (n++ === 0) throw new Error(why);
+          return real(...a);
+        }) as typeof fetch;
+        const t = Date.now();
+        // (the pause before a try after another error: a minute's share)
+        assert.equal((await r.chat(PING, { retryBaseMs: 20_000 })).content, 'PONG', why);
+        assert.ok(Date.now() - t < 5000, `${why}: ${Date.now() - t} ms`);
+        assert.equal(n, 2);
+      }
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('opens the circuit after repeated failures and fails over to another model', async () => {
     const s = await mock([
       { id: 'dead', quality: 'good', tools: true, ctx: 32768, handler: () => ({ status: 500, error: 'boom' }) },

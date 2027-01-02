@@ -24,7 +24,9 @@ import type { MockModel, MockReply, MockRequest, Msg } from '../src/mock/server.
 interface Fn { name: string; parameters?: { properties?: Record<string, { type?: string; enum?: string[] }> } }
 const fns = (tools: unknown[] | undefined): Fn[] => (tools ?? []).map((t) => ((t as { function?: Fn }).function ?? t) as Fn).filter((f) => f?.name);
 const text = (m: Msg | undefined): string => (m ? String(m.content ?? '') : '');
-const lastUser = (msgs: Msg[]): string => text([...msgs].reverse().find((m) => m.role === 'user'));
+/** OpenCode tells an agent in a message that a sub-agent of its has ended: that is the answer to its call, not the person's words */
+const isResult = (m: Msg | undefined): boolean => m?.role === 'tool' || (m?.role === 'user' && /^<background-result /.test(text(m)));
+const lastUser = (msgs: Msg[]): string => text([...msgs].reverse().find((m) => m.role === 'user' && !isResult(m)));
 
 function writeCall(tools: Fn[], path: string): MockReply {
   const order = [/^apply_patch$/i, /^write$/i, /write_file/i, /write_to_file/i, /^write/i, /text_editor/i, /^edit$/i];
@@ -72,10 +74,11 @@ function shellCall(tools: Fn[], cmd = 'echo ran > ran.txt'): MockReply {
   return { toolCall: { name: fn.name, args } };
 }
 
-/** the agent's own tool that starts a sub-agent (OpenCode's task, Qwen Code's agent) */
+/** the agent's own tool that starts a sub-agent (OpenCode's subagent, Qwen Code's agent) */
 function subAgentCall(req: MockRequest, tools: Fn[], prompt: string, background = false, fork = false): MockReply {
-  const fn = tools.find((f) => /^(task|agent)$/i.test(f.name) && f.parameters?.properties?.prompt);
-  const args = { description: 'a part of it', prompt, subagent_type: fn?.name === 'task' ? 'general' : fork ? 'fork' : 'general-purpose', ...(background ? { run_in_background: true } : {}) };
+  const fn = tools.find((f) => /^(subagent|agent)$/i.test(f.name) && f.parameters?.properties?.prompt);
+  if (fn?.name === 'subagent') return { toolCall: { name: fn.name, args: { agent: 'general', description: 'a part of it', prompt, ...(background ? { background: true } : {}) } } };
+  const args = { description: 'a part of it', prompt, subagent_type: fork ? 'fork' : 'general-purpose', ...(background ? { run_in_background: true } : {}) };
   if (!fn) return deferredCall(req, tools, 'agent', args) ?? { content: `NO SUB-AGENT TOOL: ${tools.map((f) => f.name).join(',')}` };
   return { toolCall: { name: fn.name, args } };
 }
@@ -97,8 +100,8 @@ export function agentScript(req: MockRequest): MockReply {
   if (!tools.length) return { content: 'Contract test' };
   const last = msgs[msgs.length - 1];
   const looked = lookedUp(msgs);
-  if (!looked && last?.role === 'tool' && /SLOW_AFTER/.test(lastUser(msgs))) return { content: 'DONE', delayMs: 60_000 };
-  if (!looked && last?.role === 'tool') return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
+  if (!looked && isResult(last) && /SLOW_AFTER/.test(lastUser(msgs))) return { content: 'DONE', delayMs: 60_000 };
+  if (!looked && isResult(last)) return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
   if (/BAD_ARGS/.test(lastUser(msgs))) {
     const fn = writeCall(tools, '/x');
     const name = 'toolCall' in fn && fn.toolCall ? fn.toolCall.name : tools[0].name;
@@ -121,7 +124,9 @@ export function agentScript(req: MockRequest): MockReply {
   if (/MCP_CALL/.test(u)) {
     const fn = tools.find((f) => /review_comment/.test(f.name));
     const args = { file: 'README.md', line: 1, body: 'contract finding' };
-    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, 'mcp__kurultay__review_comment', args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
+    // (Kurultay's own server, or one the person set up, as the agent names it)
+    const named = /- \\*"(mcp__\w+__review_comment)/.exec(JSON.stringify(msgs))?.[1] ?? 'mcp__kurultay__review_comment';
+    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, named, args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/ASK_QUESTION/.test(u)) {
     const fn = tools.find((f) => /^(ask_user_question|question|mcp__kurultay__ask_person)$/i.test(f.name));

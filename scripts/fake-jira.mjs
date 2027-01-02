@@ -10,11 +10,6 @@ export async function startFakeJira({ issues, route }) {
   const calls = [];
   const mrs = [];
   let nextComment = 100;
-  let nextNote = 500;
-  /** what a reviewer writes on a merge request: its discussions, answered and resolved by Kurultay */
-  const discussions = new Map();
-  const replies = [];
-  const resolved = [];
   const raw = (i) => ({
     key: i.key,
     fields: {
@@ -62,22 +57,8 @@ export async function startFakeJira({ issues, route }) {
     const d = /\/merge_requests\/(\d+)(\/discussions)?(?:\/([^/?]+))?(\/notes)?(?:\?(.*))?$/.exec(url.split('&per_page')[0].replace(/\?per_page=[^&]*(&page=\d+)?$/, ''));
     if (d) {
       const iid = Number(d[1]);
-      const list = discussions.get(iid) ?? [];
       if (!d[2]) return json(200, { iid, project_id: 1, state: mrs.find((m) => m.iid === iid)?.state ?? 'opened', web_url: `http://gitlab.local/team/app/-/merge_requests/${iid}` });
-      if (!d[3] && req.method === 'GET') return json(200, list);
-      const t = list.find((x) => x.id === decodeURIComponent(d[3] ?? ''));
-      if (!t) return json(404, {});
-      if (d[4] && req.method === 'POST') {
-        const n = { id: nextNote++, body: body?.body ?? '', author: { username: 'dev', name: 'Dev' }, created_at: new Date().toISOString(), resolvable: t.notes[0].resolvable, resolved: t.notes.every((x) => !x.resolvable || x.resolved) };
-        t.notes.push(n);
-        replies.push({ discussion: t.id, body: n.body });
-        return json(201, { id: n.id });
-      }
-      if (req.method === 'PUT' && /resolved=true/.test(d[5] ?? '')) {
-        for (const n of t.notes) if (n.resolvable) n.resolved = true;
-        resolved.push(t.id);
-        return json(200, {});
-      }
+      if (!d[3] && req.method === 'GET') return json(200, []);
       return json(404, {});
     }
     if (url.includes('/merge_requests')) {
@@ -101,16 +82,6 @@ export async function startFakeJira({ issues, route }) {
     calls,
     mrs,
     comments: (key) => (issues.find((i) => i.key === key)?.comments ?? []).map((c) => c.body),
-    /** a reviewer's comment on a merge request: on a line of the change (path, line) or on the whole of it */
-    review: (iid, { path, line, body, thread = true }) => {
-      const id = `d${(discussions.get(iid) ?? []).length + 1}`;
-      const note = { id: nextNote++, body, author: { username: 'reviewer', name: 'Reviewer' }, created_at: new Date().toISOString(), resolvable: thread, resolved: false, ...(path ? { position: { new_path: path, old_path: path, new_line: line ?? null } } : {}) };
-      discussions.set(iid, [...(discussions.get(iid) ?? []), { id, notes: [note] }]);
-      return id;
-    },
-    discussions,
-    replies,
-    resolved,
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

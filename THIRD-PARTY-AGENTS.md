@@ -11,14 +11,14 @@ with its build, it stays next to the program, unchanged.
 
 | Agent | Version | License | Copyright | Source | Notes shipped with the build |
 |---|---|---|---|---|---|
-| OpenCode | 1.19.6 | MIT | Copyright (c) 2025 opencode | https://github.com/anomalyco/opencode | – |
-| Qwen Code | 0.29.10 | Apache License 2.0 | Copyright 2025 Google LLC, Copyright 2025 Qwen | https://github.com/QwenLM/qwen-code | the licenses of its npm dependencies, in their packages |
+| OpenCode | 2.7.0 | MIT | Copyright (c) 2025 opencode | https://github.com/anomalyco/opencode | – (its program carries a ripgrep 16.0.0 of its own: MIT or Unlicense, the texts in `licenses/agents/ripgrep/`) |
+| Qwen Code | 0.36.1 | Apache License 2.0 | Copyright 2025 Google LLC, Copyright 2025 Qwen | https://github.com/QwenLM/qwen-code | the licenses of its npm dependencies, in their packages |
 
 Helper programs bundled for an agent:
 
 | Program | Version | License | Copyright | Source | Why |
 |---|---|---|---|---|---|
-| ripgrep | 15.1.0 | MIT or Unlicense (dual) | Copyright (c) 2015 Andrew Gallant | https://github.com/BurntSushi/ripgrep | OpenCode downloads it from the internet when it is missing; offline it must be there |
+| ripgrep | 15.1.0 | MIT or Unlicense (dual) | Copyright (c) 2015 Andrew Gallant | https://github.com/BurntSushi/ripgrep | for the agent's searches and its commands; without it OpenCode unpacks the one it carries into the home folder |
 
 A library that is part of Kurultay's own code (it reads the text of attached PDF files):
 
@@ -40,8 +40,9 @@ Their license texts are in `licenses/pdfjs/`.
   (section 6); Kurultay is not endorsed by their publishers.
 - **PDF.js and unpdf:** their license texts and copyright notices are included with every copy
   (`licenses/pdfjs/`); the file is the one unpdf publishes, unchanged.
-- Kurultay passes configuration to the agents (settings files, environment variables) and does not
-  link their code into its own.
+- Kurultay passes configuration to the agents (settings files, environment variables; for OpenCode
+  also a plugin of Kurultay's own, `agents/opencode/`, which OpenCode loads through its plugin
+  interface) and does not link their code into its own.
 
 ## Upgrading an agent
 

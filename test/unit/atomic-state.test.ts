@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { readChoice, readStateFile, saveChoice } from '../../src/integrations/jira-worker.js';
-import { writeFileAtomic } from '../../src/util/replace-file.js';
+import { readChoice, readStateFile, saveBegun, saveChoice } from '../../src/integrations/jira-worker.js';
+import { readHeld, writeFileAtomic } from '../../src/util/replace-file.js';
 
 /**
  * The state and settings files are written in one step (a crash never leaves half a file), and the issues' state
@@ -33,7 +34,63 @@ describe('writeFileAtomic', () => {
   });
 });
 
+describe('readHeld', () => {
+  const err = (code: string) => Object.assign(new Error(`${code}: resource busy or locked, open`), { code });
+
+  it('the text of a file; none that is not there', () => {
+    const f = join(dir(), 'state.json');
+    assert.equal(readHeld(f), undefined);
+    writeFileSync(f, 'x');
+    assert.equal(readHeld(f), 'x');
+  });
+
+  it('a file another program has for itself for a moment is asked for again until it is free; one it keeps is an error, not nothing', () => {
+    for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+      let n = 0;
+      assert.equal(readHeld('f', { tries: 10, waitMs: 1, read: () => { if (++n < 4) throw err(code); return 'x'; } }), 'x');
+      assert.equal(n, 4, code);
+      assert.throws(() => readHeld('f', { tries: 3, waitMs: 1, read: () => { throw err(code); } }), new RegExp(code));
+    }
+    let n = 0;
+    assert.throws(() => readHeld('f', { tries: 10, waitMs: 1, read: () => { n++; throw err('EISDIR'); } }), /EISDIR/);
+    assert.equal(n, 1, 'another error is not asked for again');
+  });
+});
+
 describe('the issues\' state file', () => {
+  it('a Run that began, and why it ended before the issue had a record – beside what the file has', () => {
+    const home = dir();
+    const f = join(home, 'jira-state.json');
+    saveBegun('ABC-1', undefined, home);
+    assert.deepEqual(readdirSync(home), [], 'nothing to take away: nothing is written');
+    writeFileSync(f, JSON.stringify({ issues: { 'ABC-2': { status: 'failed' } }, choices: { 'ABC-1': { mode: 'auto' } } }));
+    saveBegun('ABC-1', { at: 't' }, home);
+    saveBegun('ABC-3', { at: 'u', error: 'why' }, home);
+    saveBegun('ABC-1', undefined, home);
+    assert.deepEqual(readStateFile(f), { issues: { 'ABC-2': { status: 'failed' } }, choices: { 'ABC-1': { mode: 'auto' } }, begun: { 'ABC-3': { at: 'u', error: 'why' } } });
+  });
+
+  // (it was taken for a broken one: read as empty, and everything in it written over by the next choice or step of a work)
+  it('on Windows: one that another program has for itself is waited for, and nothing in it is lost', { skip: process.platform !== 'win32' }, async () => {
+    const home = dir();
+    const f = join(home, 'jira-state.json');
+    writeFileSync(f, JSON.stringify({ issues: { 'ABC-1': { status: 'merge-request', mr: 'u' } } }));
+    const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f = [System.IO.File]::Open('${f.replace(/'/g, "''")}', 'Open', 'ReadWrite', 'None'); Write-Output held; Start-Sleep -Milliseconds 700; $f.Close(); Start-Sleep -Seconds 5`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.stdout.on('data', (d: Buffer) => (/held/.test(String(d)) ? resolve() : undefined));
+        holder.once('exit', (c) => reject(new Error(`the holder ended (${c})`)));
+      });
+      assert.throws(() => readFileSync(f), /EBUSY|EPERM|EACCES/, 'it is held');
+      saveChoice('ABC-2', { source: { kind: 'git', repo: 'https://g/x.git', target: 'main' }, mode: 'auto', at: '2026-12-18' } as never, home);
+      assert.deepEqual(Object.keys(readStateFile(f).issues), ['ABC-1']);
+      assert.equal(readChoice('ABC-2', home)?.mode, 'auto');
+      assert.deepEqual(readdirSync(home), ['jira-state.json']);
+    } finally {
+      holder.kill();
+    }
+  });
+
   it('cut by a crash: kept beside it as .broken-<time>, read as empty – the next write keeps the copy', () => {
     const home = dir();
     const f = join(home, 'jira-state.json');

@@ -1,0 +1,6 @@
+{
+  "name": "kurultay-opencode",
+  "private": true,
+  "type": "module",
+  "exports": { "./server": "./server.js" }
+}

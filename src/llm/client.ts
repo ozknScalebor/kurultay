@@ -326,16 +326,38 @@ export function markRepetition(out: ChatResult): ChatResult {
   return { ...out, content: cutRepetition(out.content, rep), thinking: cutRepetition(out.thinking, rep), finishReason: 'repetition' };
 }
 
-type ServerError = string | { message?: string };
+type ServerError = string | { message?: string; code?: unknown; status?: unknown };
 const errorWords = (e: ServerError): string => (typeof e === 'string' ? e : e.message ?? 'unknown');
 
-/** the words of an error in a stream that began well (`data: {"error": …}`), if there is one */
-export function streamedError(text: string): string | undefined {
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('data:') || !line.includes('"error"')) continue;
+/** words of an error that is about what was asked … */
+const ASKED = /\b(?:invalid|unsupported|unrecogni[sz]ed|unexpected|not (?:supported|allowed|valid|a valid)|(?:does ?n[o']t|cannot) support|must (?:be|have|not|alternate|contain)|required|schema|grammar|jinja|templates?|roles?|images?|pictures?|multi-?modal|validation|parameters?|payload)\b|tool_choice|response_format|max_(?:completion_)?tokens/i;
+/** … and of one that is about the server, whatever else they say */
+const ITS_OWN = /\b(?:engine(?:core)?|cuda|gpu|device|memory|tensors?|internal|worker|process|loop|pointer|index|attribute|object has no|timed? ?out|abort(?:ed)?|connection|unavailable|overloaded|busy|shut(?:ting)? ?down)\b/i;
+
+/**
+ * An error a server says in an answer that began well, as the one it is: many name the status it would have had (`code`).
+ * A 400 there says nothing by itself: SGLang, and vLLM for many, names it for whatever failed while it wrote. Only where
+ * the words are about what was asked the request is to blame – else another model, or the same one a little later, does it.
+ */
+export function saidError(e: unknown, model: string): LlmError {
+  const error = e as ServerError;
+  const words = typeof error === 'string' || typeof error.message === 'string' ? errorWords(error) : JSON.stringify(error.message ?? error).slice(0, 2000);
+  const status = typeof error === 'string' ? undefined : [error.code, error.status].map(Number).find((n) => n >= 400 && n < 600);
+  const { kind } = classifyHttp(status ?? 500, words, model);
+  const its = kind === 'bad_request' && (ITS_OWN.test(words) || !ASKED.test(words));
+  return new LlmError(`stream error (${model}): ${words}`, its ? 'server' : kind, its ? undefined : status, model);
+}
+
+/** the error in a stream that began well (`data: {"error": …}`), or in an answer that is no stream though one was asked for; none: it says nothing of one */
+export function streamedError(text: string, model: string): LlmError | undefined {
+  for (const piece of [...text.split('\n'), text]) {
+    const json = piece.replace(/^(?:data|error):/, '').trim();
+    const named = piece.startsWith('error:');
+    if (!json.startsWith('{') || !(named || json.includes('"error"'))) continue;
     try {
-      const { error } = JSON.parse(line.slice(5)) as { error?: ServerError };
-      if (error) return errorWords(error);
+      const all = JSON.parse(json) as { error?: unknown; object?: unknown };
+      // (older servers: `error: {"message": …}`, `data: {"object": "error", "message": …}`)
+      if (all.error || named || all.object === 'error') return saidError(all.error || all, model);
     } catch {
       // cut, or no JSON
     }

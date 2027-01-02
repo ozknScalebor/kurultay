@@ -13,6 +13,8 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { _electron } from 'playwright-core';
+import { agentsInPlace } from './agents-in-place.mjs';
+import { forged } from './atlassian.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
@@ -94,8 +96,11 @@ async function fakeJira() {
   const files = jiraFiles();
   const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6', 'ABC-7', 'ABC-8'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
   const comments = [];
+  /** down: every read of the list finds its connection broken; drop: so many of the next ones */
+  const say = { down: false, drop: 0 };
   const server = createServer((req, res) => {
-    if (files.answer(req, res)) return;
+    if (files.answer(req, res) || forged(req, res)) return;
+    if (req.url?.startsWith('/rest/api/2/search') && (say.down || (say.drop > 0 && say.drop--))) return req.socket.destroy();
     let raw = '';
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
@@ -114,7 +119,7 @@ async function fakeJira() {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, comments, files, issue: (key) => issues.find((i) => i.key === key), close: () => { server.closeAllConnections?.(); server.close(); } };
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, files, say, issue: (key) => issues.find((i) => i.key === key), close: () => { server.closeAllConnections?.(); server.close(); } };
 }
 
 const access = () => ({ baseUrl: mock.url, apiKey: '', models: ['seer', 'reader'], helper: { baseUrl: '', models: [] }, jira: { url: jira.url, token: 'pat', username: '', mention: '' }, ...host.access() });
@@ -151,6 +156,7 @@ before(async () => {
     mkdirSync(join(home, 'skills', name), { recursive: true });
     writeFileSync(join(home, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\ntag: ${tag}\n---\n# ${name}\n`);
   }
+  agentsInPlace(home);
   const packaged = process.env.KURULTAY_APP_EXE;
   app = await _electron.launch({
     executablePath: packaged ?? (await import('electron')).default,
@@ -188,10 +194,12 @@ async function until(fn, what, ms = 30_000) {
   for (const end = Date.now() + ms; ; ) {
     const v = await fn();
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}; the window says: ${await says()}`);
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+/** what stands in the window (its left panel aside), for a failure on a machine nobody looks at */
+const says = () => w.locator('main.screen').innerText({ timeout: 2000 }).then((t) => t.replace(/\s*\n\s*/g, ' | ').slice(0, 1500), (e) => `nothing (${e.message.split('\n')[0]})`);
 /** the chips in a box, read (none is still being read) */
 const chips = async (area, n) => {
   let c;
@@ -434,6 +442,42 @@ test('Jira: the note under an issue, the window of Add note, the first note of R
   await call('jira.clean', { key: 'ABC-3' });
   await gone([...three, ...four], 'the files of a cleaned work gone');
   assert.doesNotMatch(JSON.stringify(jira.comments), /\[\[file:/);
+});
+
+test('Jira: Run, and Jira does not answer it – the issue says that it failed and why, in the list and on its page; the note with its file waits for the next Run', async () => {
+  await go('#/jira/ABC-1');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.locator('[data-where="local"]').click();
+  await run.locator('[data-mode="manual"]').click();
+  jira.say.down = true;
+  const ids = await screen('run-broken', {
+    area: run, input: run.getByLabel('First note'), skills: true, closes: true,
+    send: async () => { await run.locator('[data-run]').click(); await run.waitFor({ state: 'detached' }); },
+    // (the note of the issue: no work has taken it)
+    sent: () => w.locator('aside .goal', { hasText: 'From run-broken' }),
+  });
+  await w.locator('[data-issue-failed]', { hasText: 'Run ended before the work began: Not connected – the connection was closed' }).waitFor();
+  await shot('run-not-begun');
+  jira.say.down = false;
+  await go('#/jira');
+  await w.locator('.tr', { hasText: 'Issue ABC-1' }).getByText('Failed').first().waitFor();
+  // pressed again, with Jira there: the work begins, and has the note – also when the connection breaks once more just then:
+  // it is asked again. (Chromium asks again by itself where it used a connection
+  // a second time: two of them. Its errors are others than Node's: nothing was asked again in the app, v0.6.7)
+  await go('#/jira/ABC-1');
+  await w.getByRole('button', { name: 'Retry', exact: true }).first().click();
+  await run.waitFor();
+  jira.say.drop = 2;
+  await run.locator('[data-run]').click();
+  await run.waitFor({ state: 'detached' });
+  assert.match((await asked(/From run-broken/)).text, /Toplam/);
+  assert.equal(jira.say.drop, 0);
+  assert.equal(await w.locator('[data-issue-failed]').count(), 0);
+  await until(async () => { const s = (await call('jira.issue', { key: 'ABC-1' })).session; return s && !(await call('sessions.get', { id: s })).running; }, 'the first turn of the issue');
+  await call('jira.clean', { key: 'ABC-1' });
+  await gone(ids, 'the files of a cleaned work gone');
 });
 
 test('Jira: what is attached to an issue stands under its description – pictures small, other files by their name; a click shows them, what the agent does not get says why; the agent gets the pictures as a model reads them', async () => {
@@ -698,7 +742,7 @@ test('every kind of picture as the model gets it: a camera\'s turn, see-through,
     [made('screen.png', png(1920, 1080)), (p, same) => assert.ok(same, 'a full screen as it is')],
     [made('large.png', png(8000, 6000, { stripe: true })), (p) => { assert.ok(p.w * p.h <= 1920 * 1200 * 1.001 && Math.abs(p.w / p.h - 4 / 3) < 0.01 && p.w > 1700, `${p.w} x ${p.h}`); assert.ok(p.corner[0] > 200 && p.topRight[0] < 60); }],
     [made('dot.png', png(1, 1)), (p) => assert.deepEqual([p.w, p.h], [32, 32])],
-    [made('tall.png', png(40, 12_000)), (p) => assert.ok(p.h / p.w <= 100 && p.w >= 32, `${p.w} x ${p.h}`)],
+    [made('tall.png', png(40, 12_000)), (p) => assert.ok((p.w * 2000) / p.h >= 32, `${p.w} x ${p.h}: an agent that brings the long side to 2000 leaves too little of the short one for a model`)],
   ];
   for (let i = 0; i < cases.length; i += 7) {
     const part = cases.slice(i, i + 7);
@@ -900,6 +944,28 @@ test('a message that could not be sent comes back into the box with its files an
   await until(async () => !(await call('sessions.get', { id })).running, 'the end of it');
   await call('sessions.remove', { id });
   await gone(files.map((x) => x.id), 'the files of the deleted session');
+});
+
+test('the agent is answered: the message that was put aside goes with the next Send, also before the window has read that the question is over', async () => {
+  const { id } = await call('sessions.start', { project, text: 'hello there' });
+  await until(async () => !(await call('sessions.get', { id })).running, 'its answer');
+  await call('sessions.send', { id, text: 'ASK ME' });
+  await call('sessions.box', { id, text: 'then the second part' });
+  await go(`#/s/${id}`);
+  const { area, input } = composer();
+  await w.locator('.composer.answering').waitFor();
+  assert.equal(await input.inputValue(), '');
+  const release = await hold('sessions.get');
+  await input.fill('Green');
+  await input.press('Enter');
+  await until(async () => (await input.inputValue()) === 'then the second part', 'the message in the box again');
+  await area.getByLabel('Send').click();
+  const r = await asked(/then the second part/);
+  assert.ok(r.all.includes('Green'), r.all.slice(-800));
+  assert.equal(await input.inputValue(), '');
+  await release();
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of it');
+  await call('sessions.remove', { id });
 });
 
 test('attached and never sent: gone from the disk when one goes on to another screen; one of a closed window too', async () => {

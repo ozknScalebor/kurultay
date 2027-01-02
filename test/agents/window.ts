@@ -50,17 +50,19 @@ export function agentWindow(id: AgentId): void {
     const SUMMARY = `<analysis>so far</analysis>\n<state_snapshot>${['primary_request_and_intent', 'key_technical_concepts', 'files_and_code_sections', 'errors_and_fixes', 'problem_solving', 'all_user_messages', 'pending_tasks', 'current_work', 'next_step'].map((t) => `<${t}>Read the files one after another.</${t}>`).join('\n')}</state_snapshot>`;
     const answer = (window: number) => (req: MockRequest): MockReply => {
       const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
-      const main = names.length > 3;
+      // (OpenCode asks for the summary with the tools of the work, Qwen Code without)
+      const sumUp = /Return only the structured summary in the requested format\./.test(JSON.stringify(req.messages.at(-1)?.content));
+      const main = names.length > 3 && !sumUp;
       const tokens = Math.ceil((JSON.stringify(req.messages).length + JSON.stringify(req.tools ?? []).length) / 4);
       const refused = tokens + (typeof req.body.max_tokens === 'number' ? req.body.max_tokens : 0) > window;
       seen.push({ model: req.model, tokens, summary: !main && tokens > 2000, refused });
       if (refused) return { status: 400, error: `This model's maximum context length is ${window} tokens. However, your request has ${tokens} input tokens.` };
-      if (!main) return { content: tokens > 2000 ? SUMMARY : 'Title' };
+      if (!main) return { content: sumUp ? '## Objective\n- Read the files one after another.' : tokens > 2000 ? SUMMARY : 'Title' };
       if (!left) return { content: 'ALL READ', completionTokens: 5 };
       left--;
       const file = join(work, `part${left}.txt`);
       if (left === stopsAt) pause(true);
-      return { toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: file } } : { name: 'read', args: { filePath: file } } };
+      return { toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: file } } : { name: 'read', args: { path: file } } };
     };
 
     before(async () => {
@@ -150,7 +152,7 @@ export function agentWindow(id: AgentId): void {
       assert.ok(seen.every((x) => x.model === 'small'), tell());
       pause(false);
       // (more than the smaller window, less than the three quarters of the larger one at which Qwen Code shortens)
-      await s.turn(13);
+      await s.turn(16);
       assert.ok(longest() > SMALL + 5000, tell());
       assert.deepEqual(seen.filter((x) => x.summary || x.model !== 'big'), [], tell());
       await s.end();

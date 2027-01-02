@@ -291,7 +291,9 @@ export function networkHint(message: string): string | undefined {
   if (/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|getaddrinfo/i.test(message)) return 'the server name is not found – check the address (DNS, VPN)';
   if (/PROXY|TUNNEL/i.test(message)) return 'the proxy refused the connection – check the proxy settings of Windows';
   if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(message)) return 'nothing answers at this address and port – is the server running, is the port right?';
-  if (/ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_CONNECTION_(TIMED_OUT|RESET|CLOSED)|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK|timed? ?out/i.test(message)) return 'no connection – a firewall, a proxy or the VPN may be in the way';
+  if (/ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_TIMED_OUT|ERR_CONNECTION_(TIMED_OUT|RESET|CLOSED|ABORTED|FAILED)|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK|timed? ?out/i.test(message)) return 'no connection – a firewall, a proxy or the VPN may be in the way';
+  if (/ERR_NO_BUFFER_SPACE|ERR_ADDRESS_IN_USE/i.test(message)) return 'this computer had no free port for the connection just then – try it again';
+  if (/ERR_(EMPTY_RESPONSE|INCOMPLETE_CHUNKED_ENCODING|CONTENT_LENGTH_MISMATCH|SOCKET_NOT_CONNECTED|HTTP2_|QUIC_)|UND_ERR_SOCKET/i.test(message)) return 'the connection was closed before the whole answer came – by the server, a proxy or the VPN';
   return undefined;
 }
 

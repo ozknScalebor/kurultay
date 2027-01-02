@@ -1,5 +1,5 @@
 import type { JiraConfig } from '../config.js';
-import { readAgain } from './gitlab-mr.js';
+import { readAgain } from '../util/read-again.js';
 
 /**
  * Minimal Jira REST client (no dependencies): finds the issues assigned to the user that hand
@@ -66,6 +66,13 @@ export class JiraError extends Error {
 
 type Fetch = typeof fetch;
 
+/**
+ * Said with every request to Jira and Confluence: in the app requests go through Chromium, which calls itself a browser
+ * (desktop/network.mjs) – and a write of a browser that does not say from which page it comes is refused as a forged one
+ * (HTTP 403, "XSRF check failed"). Jira Cloud goes by the name alone, a server of your own takes the other word, too.
+ */
+export const AS_PROGRAM = { 'user-agent': 'Kurultay', 'x-atlassian-token': 'no-check' };
+
 const FIELDS = 'summary,description,status,updated,project,comment,attachment';
 /** one file of an issue may take this long to come */
 const FILE_MS = 5 * 60_000;
@@ -99,16 +106,16 @@ export class JiraClient {
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const signal = AbortSignal.timeout(60_000);
-    // a read whose connection was dropped before an answer (fetch failed: a kept-alive socket the server had closed) is asked once more
-    const r = await readAgain(method, signal, () =>
-      this.doFetch(`${this.base}${path}`, {
+    // a read whose connection broke (a kept-alive socket the server had closed, a network of the computer that changed), also in the middle of the answer, is asked again
+    const { r, text } = await readAgain(method, signal, async () => {
+      const r = await this.doFetch(`${this.base}${path}`, {
         method,
-        headers: { authorization: this.authHeader(), accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...AS_PROGRAM, authorization: this.authHeader(), accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
         body: body ? JSON.stringify(body) : undefined,
         signal,
-      }),
-    );
-    const text = await r.text();
+      });
+      return { r, text: await r.text() };
+    });
     if (!r.ok) {
       const hint = r.status === 401 ? ' (check the user name / password or token)' : r.status === 403 ? ' (the account may lack the permission, or a CAPTCHA blocks password logins – use a personal access token)' : '';
       throw new JiraError(`jira ${method} ${path}: HTTP ${r.status}${hint}: ${text.slice(0, 300)}`, r.status);
@@ -183,7 +190,7 @@ export class JiraClient {
 
   private async content(f: JiraFile, path: string, max: number, stop?: AbortSignal): Promise<Uint8Array | 'sign-in'> {
     const signal = AbortSignal.any([AbortSignal.timeout(FILE_MS), ...(stop ? [stop] : [])]);
-    const r = await readAgain('GET', signal, () => this.doFetch(`${this.base}${path}`, { headers: { authorization: this.authHeader(), accept: '*/*' }, signal }));
+    const r = await readAgain('GET', signal, () => this.doFetch(`${this.base}${path}`, { headers: { ...AS_PROGRAM, authorization: this.authHeader(), accept: '*/*' }, signal }));
     if (!r.ok) {
       await r.body?.cancel().catch(() => undefined);
       const why = r.status === 401 ? 'Jira did not accept the sign-in' : r.status === 403 ? 'your account may not read it' : r.status === 404 ? 'it is not there any more' : 'Jira did not give it';

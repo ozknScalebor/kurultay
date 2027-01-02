@@ -6,11 +6,11 @@
  * events carry that name, which is how the usage bars know whose request a model works on.
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswer, type PermissionAsk } from './driver.js';
-import { NetworkFence, withoutProxies } from './fence.js';
+import { NetworkFence, agentEnv } from './fence.js';
 import { abortable } from '../util/async.js';
 import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
@@ -137,6 +137,19 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
     }),
     interactive: (args) => [...args, '--interactive'],
     losesPictures: AGENTS[id].losesPictures,
+    anew: AGENTS[id].anew,
+    folder: AGENTS[id].folder,
+    tellsFolder: AGENTS[id].tellsFolder,
+    unixShell: AGENTS[id].unixShell,
+    path: AGENTS[id].path,
+    askPersonTool: AGENTS[id].askPersonTool,
+    // what it says before it can start, and of earlier conversations it could not take over
+    ready: async ({ home, say }) => {
+      const at = join(home, 'test-agent', 'ready.json');
+      const { says, left } = (existsSync(at) ? JSON.parse(readFileSync(at, 'utf8')) : {}) as { says?: string[]; left?: string };
+      for (const x of says ?? []) say?.(x);
+      return left ? { left } : {};
+    },
     forget: ({ home, id: conversation }) => removeNamed(join(home, 'test-agent', 'sessions'), conversation, 1),
   };
 }
@@ -304,7 +317,8 @@ export class AgentHost {
     const g = await this.gw();
     if (slot.ended) throw new Error(`${this.spec(agent).title} was stopped before it started`);
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
+    const alone = !!o.unattendedRoot || o.permissions === 'read-only';
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, cwd: o.cwd, ...(alone ? { alone } : {}), ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
     // somebody watches: a sub-agent's questions reach them too, with Kurultay's tool where the agent has none for it
     const asks = !!spec.askPersonTool && !!o.askPermission && !o.unattendedRoot && o.permissions !== 'read-only';
     const mcp = [...(o.tools?.length || asks ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
@@ -315,11 +329,12 @@ export class AgentHost {
       baseUrl: g.baseUrl, apiKey: key, models: g.models(leastWindow(agent, o.permissions === 'read-only' ? 'review' : 'session')), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,
-      unattended: !!o.unattendedRoot || o.permissions === 'read-only',
+      unattended: alone,
       askPermission: o.askPermission,
       onMessage: (session, more) => g.messageGoes(key, session, more),
       onDone: (session, step) => g.stepDone(key, session, step),
       activity: () => g.activity(key),
+      say: (text) => this.opts.bus.info?.('agents', text, { label: o.label }),
       window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
       ...(this.opts.commandMs !== undefined ? { commandMs: this.opts.commandMs } : {}),
@@ -353,15 +368,17 @@ export class AgentHost {
     const g = await this.gw();
     const spec = this.spec(agent);
     if (!spec.interactive) throw new Error(`${spec.title} has no terminal interface Kurultay can open`);
-    const key = g.issueKey({ purpose: 'session', label: 'tui', ownScreen: true });
+    const key = g.issueKey({ purpose: 'session', label: 'tui', cwd, ownScreen: true });
     const home = agentHomeFor(cwd, agent);
+    const installDir = join(agentsInstallRoot(PKG_ROOT), agent);
     try {
+      if (agentInstalled(agent)) await spec.ready?.({ home, installDir, say: (text) => this.opts.bus.info?.('agents', text) });
       const l = spec.prepare({
-        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models().filter((m) => !windowOf(m.id)), fenceEnv: this.fence.env(),
-        permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
+        installDir, home, cwd, baseUrl: g.baseUrl, apiKey: key, models: g.models().filter((m) => !windowOf(m.id)), fenceEnv: this.fence.env(),
+        permissions: this.opts.permissions?.() ?? 'ask-commands', ownScreen: true, settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
       });
       if (!existsSync(l.command)) throw new Error(missingAgentText(spec.title, l.command));
-      const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(home, 'bun-cache'), ...l.env };
+      const env: NodeJS.ProcessEnv = { ...agentEnv(process.env), npm_config_cache: join(home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(home, 'bun-cache'), ...l.env };
       return await new Promise<number>((resolve, reject) => {
         const p = spawn(l.command, spec.interactive!(l.args), { cwd, env, stdio: 'inherit' });
         p.on('error', reject);
@@ -386,6 +403,11 @@ export class AgentHost {
   /** the run's last answer was nothing but a tool call written as text (text-call.ts): its turn did not end with it */
   textCall(h: RunHandle): TextCall | undefined {
     return this.gateway?.textCall(h.key);
+  }
+
+  /** the run's last turn ended because its agent did the same steps again and again (Qwen Code takes its tools away then) */
+  repeated(h: RunHandle): boolean {
+    return !!this.gateway?.repeated(h.key);
   }
 
   /** how often a conversation of the run may use the agent's own tools (search, read) for one message; 0: it has none */

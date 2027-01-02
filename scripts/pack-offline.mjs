@@ -44,9 +44,9 @@ for (const p of ['bin', 'README.md', 'LICENSE', 'package.json', 'examples', 'con
   if (existsSync(join(root, p))) cpSync(join(root, p), join(dir, p), { recursive: true });
 }
 cpSync(join(root, 'dist', 'src'), join(dir, 'dist', 'src'), { recursive: true });
-// the bundled agents: their pins, the schemas of their settings, their licences – and their programs
+// the bundled agents: their pins, the schemas of their settings, Kurultay's own part in them, their licences – and their programs
 // for this platform, as scripts/fetch-agents.mjs installed them into vendor/agents
-for (const p of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', join('agents', 'schemas'), 'licenses']) cpSync(join(root, p), join(dir, p), { recursive: true });
+for (const p of ['agents.lock.json', 'THIRD-PARTY-AGENTS.md', 'agents', 'licenses']) cpSync(join(root, p), join(dir, p), { recursive: true });
 const vendor = join(root, 'vendor', 'agents');
 const agents = existsSync(vendor) ? Object.keys(pkgLock().agents).filter((id) => existsSync(join(vendor, id, '.kurultay-agent.json'))) : [];
 for (const id of agents) cpSync(join(vendor, id), join(dir, 'vendor', 'agents', id), { recursive: true, verbatimSymlinks: true });

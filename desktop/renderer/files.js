@@ -16,9 +16,12 @@ export const titleOf = (text) => wordsOf(text) || filesIn(text).map((f) => f.nam
 
 /** as much of a picture as a model looks at: 1920 × 1200 (about 2,300 tokens) */
 const AREA = 1920 * 1200;
-/** a model's server refuses a picture thinner than this, or much longer than it is wide */
+/**
+ * A model's server refuses a picture thinner than this, or much longer than it is wide. OpenCode brings the long side to
+ * 2000 itself, whatever Kurultay gives it: with more than 2000 / 32 to one, the short side was too thin after that.
+ */
 const SIDE = 32;
-const RATIO = 100;
+const RATIO = 60;
 /** a picture larger than this is written again, smaller */
 const BYTES = 3 * 1024 * 1024;
 

@@ -85,6 +85,60 @@ describe('a model that answers with nothing', () => {
         return step ? { content: 'It is done. I push it.', toolCall: { name: 'run_command', args: { command: 'git push', stopOnReject: true } } } : write('new.txt', 'x\n');
       };
       assert.deepEqual(await run(), ['completed', undefined]);
+      // an agent that goes round in circles stops its turn: it is told to go on another way – twice, not without end
+      let circles = 0;
+      const loop = { content: '', toolCall: { name: 'loop', args: {} } };
+      kit.script = ({ user, step }) => {
+        if (user.startsWith('[Kurultay] You did the same step again')) return ++circles % 3 ? say('It is there now.') : loop;
+        return step ? loop : write('new.txt', 'x\n');
+      };
+      assert.deepEqual([await run(), circles], [['completed', undefined], 1]);
+      circles = -10;
+      kit.script = ({ user }) => { if (user.startsWith('[Kurultay] You did the same step again')) circles++; return loop; };
+      await assert.rejects(run(), /did the same step again and again without anything new, and stopped its turn/);
+      assert.equal(circles, -8);
+      // … and one whose own guard took its tools away, so that it had to answer: a work that is not done is no blocker yet
+      circles = 0;
+      const stall = { content: '', toolCall: { name: 'stall', args: {} } };
+      const asked: string[] = [];
+      kit.script = ({ user, step }) => {
+        asked.push(user.slice(0, 60));
+        if (user.startsWith('<system-reminder>')) return say('The tests fail, I cannot go on.');
+        if (!user.startsWith('[Kurultay] You did the same steps')) return stall;
+        circles++;
+        return step ? say('It is there now.') : write('new.txt', 'y\n');
+      };
+      const r = await jiraAgentRun({ host, agent: 'opencode', root, task: 'make new.txt', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never });
+      assert.deepEqual([r.status, circles, r.answer], ['completed', 2, 'The tests fail, I cannot go on.\n\nIt is there now.'], asked.join('\n'));
+      // … twice, not without end – and then it is no work that is done (its half was committed and handed on)
+      circles = 0;
+      kit.script = ({ user }) => {
+        if (user.startsWith('[Kurultay] You did the same steps')) circles++;
+        return user.startsWith('<system-reminder>') ? say('The tests fail, I cannot go on.') : stall;
+      };
+      assert.deepEqual([await run(), circles], [['failed', 'the model did the same steps again and again without anything new, and Test agent (OpenCode) ended its work there'], 2]);
+      // (what the person wrote meanwhile is heard all the same, and may be what was missing)
+      const word = new Inbox();
+      kit.script = ({ user, step }) => {
+        if (user.includes('Use new.txt')) return step ? say('It is there now.') : write('new.txt', 'z\n');
+        if (user.startsWith('[Kurultay] You did the same steps') && !word.unread().length) word.post('Use new.txt');
+        return user.startsWith('<system-reminder>') ? say('The tests fail, I cannot go on.') : stall;
+      };
+      assert.deepEqual(await run(word), ['completed', undefined]);
+      // … and a command of the command line says so, and ends with an error; a question has its answer
+      kit.script = ({ user }) => (user.startsWith('<system-reminder>') ? say('I cannot go on.') : stall);
+      for (const ask of [false, true]) {
+        const notes: string[] = [];
+        const r = await cliRun(app, 'make new.txt', { agent: 'opencode', permissions: 'auto', ask, write: () => undefined, note: (t) => notes.push(t) });
+        const why = 'the model did the same steps again and again without anything new: it has to answer with what it has';
+        assert.deepEqual([r.stop, r.answer, notes.join('').includes(why)], [ask ? 'end_turn' : why, 'I cannot go on.', true]);
+      }
+      // the number of steps the person allows for a message is no circle: said as what it is, and not gone past
+      circles = 0;
+      const limited = { content: '', toolCall: { name: 'loop', args: { limit: 50 } } };
+      kit.script = () => { circles++; return limited; };
+      await assert.rejects(run(), /stopped at the limit of 50 steps for a message that is set for it/);
+      assert.equal(circles, 1);
       kit.script = () => say('');
     } finally {
       await host.close().catch(() => undefined);

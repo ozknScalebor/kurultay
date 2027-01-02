@@ -2,7 +2,7 @@
 /**
  * Puts what the app needs next to it: core/ – a copy of the built Kurultay package (dist/src,
  * package.json and what the bundled agents need besides their programs: agents.lock.json, the
- * schemas of their settings, their licences; with --agents their programs as one pack, unpacked once by the
+ * schemas of their settings, Kurultay's own part in them, their licences; with --agents their programs as one pack, unpacked once by the
  * app; run "npm run build" in the repository first) – and the fonts of the window
  * (Inter, JetBrains Mono; offline, no font service).
  */
@@ -21,10 +21,10 @@ rmSync(core, { recursive: true, force: true });
 mkdirSync(core, { recursive: true });
 cpSync(join(repo, 'dist', 'src'), join(core, 'dist', 'src'), { recursive: true, filter: (p) => !p.endsWith('.map') && !p.includes(`${join('dist', 'src', 'mock')}`) });
 copyFileSync(join(repo, 'package.json'), join(core, 'package.json'));
-// the bundled agents: their pins, the schemas of their settings, their licences
+// the bundled agents: their pins, the schemas of their settings, Kurultay's own part in them, their licences
 copyFileSync(join(repo, 'agents.lock.json'), join(core, 'agents.lock.json'));
 copyFileSync(join(repo, 'THIRD-PARTY-AGENTS.md'), join(core, 'THIRD-PARTY-AGENTS.md'));
-cpSync(join(repo, 'agents', 'schemas'), join(core, 'agents', 'schemas'), { recursive: true });
+cpSync(join(repo, 'agents'), join(core, 'agents'), { recursive: true });
 cpSync(join(repo, 'licenses'), join(core, 'licenses'), { recursive: true });
 // --agents (the packages): the agents' programs themselves, as scripts/fetch-agents.mjs installed
 // them for this platform into vendor/agents – they go where the core looks for them

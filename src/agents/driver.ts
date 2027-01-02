@@ -4,16 +4,17 @@
  * message text, thoughts, tool steps, plan/todo, usage, permission requests.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync } from 'node:fs';
-import { join, posix, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
-import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
-import { withoutProxies } from './fence.js';
-import { sleep } from '../util/async.js';
-import { readySoon } from '../util/process-tree.js';
-import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
+import { AcpClient, AcpError, TREE_MS, contentText, killTree, type AcpFormReply, type AcpFormRequest, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
+import { agentEnv } from './fence.js';
+import { abortable, sleep } from '../util/async.js';
+import { isRunning, readySoon } from '../util/process-tree.js';
+import { AGENTS, mayEndTalk, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
@@ -21,15 +22,25 @@ import { windowOf, type KurultayTool } from './gateway.js';
 import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
-import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
+import { childUpdate, formQuestions, opencodeStep, shortening } from './opencode-acp.js';
+import { commandDirs, inOneOf, inProject, isInside, realPlace, searchPlaces } from './places.js';
 
 /** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
 const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
+
+/**
+ * Lines of its own Qwen Code sends as if the agent had said them: that a command in the background has ended (twice: when
+ * it ends, and when the model is told), and – when a conversation is resumed (since 0.36) – what was changed in it.
+ */
+const ENDED = 'background_task_completed';
+const OWN_LINES = new Set<unknown>([ENDED, 'background_notification', 'chat_compression', 'model_change', 'reasoning_effort_change']);
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
 export interface ToolStep {
   id: string;
+  /** the agent's own name of the tool, when it says it */
+  tool?: string;
   title: string;
   kind: ToolKind;
   status: 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -37,8 +48,8 @@ export interface ToolStep {
   paths: string[];
   input?: unknown;
   output?: string;
-  /** file changes the agent reported with the step (ACP diff content); `line`: where in the file they begin, when they are only the piece that was replaced (OpenCode) */
-  diffs?: Array<{ path: string; oldText?: string | null; newText: string; line?: number }>;
+  /** file changes the agent reported with the step (ACP diff content) */
+  diffs?: Array<{ path: string; oldText?: string | null; newText: string }>;
 }
 
 export type AgentEvent =
@@ -50,6 +61,8 @@ export type AgentEvent =
   | { type: 'user'; text: string }
   /** the agent shortens the conversation: it became too long for the window of the model (the summary it writes for that is not told) */
   | { type: 'shortened' }
+  /** the agent's program says something beside the work (a command in the background has ended) */
+  | { type: 'note'; text: string }
   /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
   | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
@@ -87,6 +100,8 @@ export interface RuntimeOptions extends LaunchContext {
   unattendedRoot?: string;
   /** the window of the model the next request goes to: the agent is told when it is another one than before (see fitWindow) */
   window?: () => number | undefined;
+  /** what the start waits for, when it takes longer (the agent takes over the conversations of its earlier version) */
+  say?: (text: string) => void;
   /** a message goes to the agent (`more`: Kurultay's own, it goes on with the task of the one before) */
   onMessage?: (sessionId: string, more: boolean) => void;
   /** a step that is no read was done in a conversation (a sub-agent's is its own, not the session it works for) */
@@ -97,8 +112,6 @@ export interface RuntimeOptions extends LaunchContext {
   stuckMs?: number;
   /** a step that runs (a command) without an end or any word of the agent this long is taken for hung (default 30 min) */
   commandMs?: number;
-  /** what the agent should have told over ACP by now and did not is taken from its own interface (default LOST_MS; tests set it short) */
-  lostMs?: number;
   /** how long the agent has to end a turn the person stopped before its process is ended (default STOP_MS; tests set it short) */
   stopMs?: number;
 }
@@ -113,14 +126,21 @@ export const STOP_MS = 5000;
 /** one that listens has done it by then: from here on Kurultay gets ready to end it */
 const ANSWER_MS = 1000;
 
+/** how long Kurultay's part in the agent is waited for once a conversation is open */
+const PART_MS = 10_000;
+
+/** how long the program that ran an agent's commands is waited for once the agent is gone (seen: 30 ms on Linux) */
+const TERMINAL_MS = 1500;
+
 /** the agent stopped doing anything in a turn: it was stopped and its process ended */
 export class AgentStuckError extends Error {}
 
 const KINDS: ToolKind[] = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'other'];
 
 /** best-effort tool kind: ACP `kind`, else from the title (Goose reports writes as `other`) */
-export function toolKind(u: Pick<AcpUpdate, 'kind' | 'title'>): ToolKind {
-  if (u.kind && KINDS.includes(u.kind as ToolKind) && u.kind !== 'other') return u.kind as ToolKind;
+export function toolKind(u: Pick<AcpUpdate, 'kind' | 'title' | 'name'>): ToolKind {
+  // (one that names its tool says what kind it is: a tool of an MCP server called "execute" is no command)
+  if (u.kind && KINDS.includes(u.kind as ToolKind) && (u.kind !== 'other' || typeof u.name === 'string')) return u.kind as ToolKind;
   const t = (u.title ?? '').toLowerCase();
   if (/^(write|edit|apply_patch|patch|str_replace|create|writefile|text_editor)\b/.test(t)) return 'edit';
   if (/^(shell|bash|run_commands?|run_shell_command|execute|terminal)\b/.test(t)) return 'execute';
@@ -137,7 +157,9 @@ export function stepPaths(u: AcpUpdate): string[] {
   for (const c of content) if (c?.type === 'diff' && typeof c.path === 'string') out.add(c.path);
   const raw = u.rawInput as Record<string, unknown> | undefined;
   if (raw && typeof raw === 'object') {
-    for (const k of ['filePath', 'file_path', 'path', 'absolute_path']) if (typeof raw[k] === 'string') out.add(raw[k] as string);
+    // (one as the model wrote it is not told again beside the whole one)
+    const named = out.size > 0;
+    for (const k of ['filePath', 'file_path', 'path', 'absolute_path']) if (typeof raw[k] === 'string' && !(named && !isAbsolute(raw[k] as string))) out.add(raw[k] as string);
     // several files at once (Cline's read_files {files: [{path}]}, a list of paths)
     for (const k of ['files', 'paths', 'file_paths']) {
       const list = raw[k];
@@ -147,7 +169,7 @@ export function stepPaths(u: AcpUpdate): string[] {
       }
     }
     // a patch names its files: "*** Update File: <path>" (apply_patch), "+++ b/<path>" (a unified diff)
-    for (const k of ['input', 'patch', 'diff']) {
+    for (const k of ['input', 'patch', 'patchText', 'diff']) {
       const t = raw[k];
       if (typeof t !== 'string') continue;
       for (const m of t.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$/gm)) out.add(m[1]);
@@ -160,61 +182,18 @@ export function stepPaths(u: AcpUpdate): string[] {
 function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
   const content = Array.isArray(u.content) ? u.content : u.content ? [u.content] : [];
   const d: NonNullable<ToolStep['diffs']> = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
-  const patch = (u.rawOutput as { metadata?: { diff?: unknown } } | undefined)?.metadata?.diff;
-  const line = d.length === 1 && typeof patch === 'string' ? beginsAt(d[0]!, patch) : undefined;
-  if (line) d[0]!.line = line;
   return d.length ? d : undefined;
 }
 
-/**
- * The line of the file a replaced piece begins at, by the patch of the file OpenCode sends beside it. (Only the place is
- * taken from the patch: its lines have lost the indentation they all have in common.)
- */
-export function beginsAt(d: { oldText?: string | null; newText: string }, patch: string): number | undefined {
-  const [was, now] = [d.oldText ?? '', d.newText].map((t) => t.split('\n'));
-  let same = 0;
-  while (same < was!.length && same < now!.length && was![same] === now![same]) same++;
-  const [gone, came] = [was![same]?.trim(), now![same]?.trim()];
-  let first: number | undefined;
-  let at = { old: 0, now: 0 };
-  for (const l of patch.split('\n')) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
-    if (hunk) at = { old: Number(hunk[1]), now: Number(hunk[2]) };
-    else if (!at.old && !at.now) continue;
-    else if (l.startsWith('-') || l.startsWith('+')) {
-      const n = l.startsWith('-') ? at.old++ : at.now++;
-      const text = l.startsWith('-') ? gone : came;
-      first ??= n;
-      if (text && l.includes(text)) return Math.max(1, n - same);
-    } else if (l.startsWith(' ')) {
-      at.old++;
-      at.now++;
-    }
-  }
-  return first && Math.max(1, first - same);
-}
-
-/** the end of a text that was not told yet, by what its message said so far: all of it, or the rest of one that broke off */
-export function unsaid(said: string, text: string): string {
-  if (said.includes(text)) return '';
-  for (let n = Math.min(said.length, text.length); n > 0; n--) if (said.endsWith(text.slice(0, n))) return text.slice(n);
-  return text;
-}
-
-/** the answers OpenCode takes, as it offers them over ACP */
-const SUB_AGENT_OPTIONS: AcpPermissionRequest['options'] = [
+/** the answers to a question, for one that comes without any (the person sees the questions, these only carry the answer) */
+const ANSWER_OPTIONS: AcpPermissionRequest['options'] = [
   { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
-  { optionId: 'always', kind: 'allow_always', name: 'Always allow' },
   { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
 ];
-
-/** the agent did not come up with its own interface beside ACP */
-class SideChannelError extends Error {}
 
 export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; files: [sessionId: string]; exit: [code: number | null]; stderr: [string] }> {
   readonly spec: AgentSpec;
   private client?: AcpClient;
-  private subAgents?: SubAgents;
   private steps = new Map<string, ToolStep>();
   private turnsRunning = new Set<string>();
   /** the person's answers to a sub-agent's questions, until its call takes them */
@@ -224,7 +203,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** sessions whose turn the person stopped: the clock that ends the agent's process when it does not end the turn itself */
   private stops = new Map<string, NodeJS.Timeout>();
   /** the process was ended or is being ended: it is not started any more */
-  private closed = false;
+  private readonly over = new AbortController();
   /** the sessions whose last message the agent itself has answered: one whose process ended before that may never have read it */
   readonly answered = new Set<string>();
   /** the agent did not end a stopped turn and its process was ended: the line for the log */
@@ -245,18 +224,23 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** per open step: when the agent last told about it, and whether it ever ran (a step allowed but never started is not a long command) */
   private stepClock = new Map<string, { at: number; ran: boolean; title: string; kind: string }>();
   private asking = new Map<string, number>();
-  /** requests that came over ACP, by session and step, until the agent's own interface told of them too */
-  private acpAsks = new Map<string, number>();
-  /** the messages that are summaries the agent wrote for itself, to go on in a shortened conversation: no part of its answer */
-  private readonly summaries = new Set<string>();
-  /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
-  private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
-  /** the conversations the agent shortened, and what was asked in each: the messages, with the person's own words in them */
-  private readonly shortened = new Set<string>();
+  /** per turn: the steps that were still open when one was refused (OpenCode ends the turn there, and them with it) */
+  private readonly refusals = new Map<string, Set<string>>();
+  /** what the person allowed: a step the agent asks about twice (its folder, then itself), and what they always allow, by session */
+  private readonly allowed = new Set<string>();
+  private readonly always = new Set<string>();
+  /** what was asked in each conversation: the messages, with the person's own words in them */
   private readonly holds = new Map<string, Asked[]>();
   /** the turn each conversation is in, or was in last */
   private readonly now = new Map<string, RunningTurn>();
   init?: AcpInitResult;
+  /** why the agent could not take over the conversations of its earlier version: one that is not found is still there */
+  left?: string;
+  /** the file in which Kurultay's part in the agent says that it is there, and in which process */
+  private mark?: string;
+  /** the programs that ran commands before it was started, another one's; and those since: its own, or of one started later */
+  private others: number[] = [];
+  private readonly terminals = new Set<number>();
 
   constructor(readonly opts: RuntimeOptions) {
     super();
@@ -269,150 +253,71 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** start the agent process and run the ACP handshake */
   async start(): Promise<AcpInitResult> {
-    // (its port was free when it was looked for, and the agent opens it a second later: taken meanwhile by another
-    // program or another agent that starts, the agent ends at once – it gets a second try, with another port)
-    for (let tries = this.spec.sideChannel ? 2 : 0; tries > 0; tries--) {
-      const side = await newSideChannel().catch(() => undefined);
-      if (!side) break;
-      try {
-        return await this.launch(side);
-      } catch (e) {
-        if (!(e instanceof SideChannelError) || this.closed) throw e;
-        // its sub-agents could not be heard (something on this computer in between): started again without them – one
-        // that asks would wait for ever
-        const given = this.client;
-        if (given?.alive) tries = 0;
-        this.client = undefined;
-        this.subAgents?.close();
-        await given?.close().catch(() => undefined);
-      }
-    }
-    return this.launch();
-  }
-
-  private async launch(side?: SideChannel): Promise<AcpInitResult> {
-    if (this.closed) throw new Error(`${this.spec.title} was stopped while it started`);
-    const launch = this.spec.prepare({ ...this.opts, ...(side ? { side } : {}) });
+    this.over.signal.throwIfAborted();
+    if (this.spec.ready && existsSync(resolve(this.opts.installDir, this.spec.bin()))) this.left = (await abortable(this.spec.ready({ home: this.opts.home, installDir: this.opts.installDir, ...(this.opts.say ? { say: this.opts.say } : {}) }), this.over.signal)).left;
+    if (this.spec.part) this.mark = join(this.opts.home, 'run', `${process.pid}-${randomBytes(4).toString('hex')}`);
+    if (this.mark) mkdirSync(dirname(this.mark), { recursive: true });
+    this.others = this.spec.terminals?.(this.opts.home) ?? [];
+    const launch = this.spec.prepare({ ...this.opts, ...(this.mark ? { mark: this.mark } : {}) });
     if (!existsSync(launch.command)) throw new Error(missingAgentText(this.spec.title, launch.command));
     // the machine's proxy settings are dropped (the fence's take their place); package managers an agent
     // may start on its own keep their caches in the agent's folder, not in the user's home
-    const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
-    const c = new AcpClient({ command: launch.command, args: launch.args, cwd: this.opts.cwd, env });
-    c.onPermission = (req) => {
-      const key = `${req.sessionId}:${req.toolCall.toolCallId ?? ''}`;
-      if (side) this.acpAsks.set(key, (this.acpAsks.get(key) ?? 0) + 1);
-      return this.asked(req);
-    };
+    const env: NodeJS.ProcessEnv = { ...agentEnv(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
+    const c = new AcpClient({ command: launch.command, args: launch.args, cwd: this.opts.cwd, env, capabilities: this.spec.capabilities });
+    c.onPermission = (req, gone) => this.asked(req.sessionId, gone, { outcome: 'cancelled' }, () => this.onPermission(this.normal(req)));
+    c.onForm = (req, gone) => this.asked(req.sessionId, gone, { action: 'decline' }, () => this.onForm(req));
     c.on('update', (sid, u) => this.onUpdate(sid, u));
+    c.on('notification', (method, params) => {
+      const u = childUpdate(method, params);
+      if (u) this.onUpdate(u.own, u.update, u.child);
+    });
     c.on('stderr', (d) => this.emit('stderr', d));
-    // until the first of two starts has worked, its end is not this runtime's: it is started again without sub-agents
-    // (an end told here took the run's key back, and the second start had none)
-    let trying = !!side;
     c.on('exit', (code) => {
-      if (trying || this.client !== c) return;
-      this.subAgents?.close();
+      void this.serverGone().catch(() => undefined);
       this.emit('exit', code);
     });
     c.start();
     this.client = c;
-    try {
-      this.init = await c.initialize(this.opts.clientVersion);
-    } catch (e) {
-      // a port taken between the look and the start ends the agent before it answers
-      throw side ? new SideChannelError(e instanceof Error ? e.message : String(e)) : e;
-    }
-    if (side) {
-      const sub = new SubAgents(side, {
-        isOwn: (id) => this.cwds.has(id),
-        onUpdate: (own, u, session) => this.onUpdate(own, u, session),
-        onPermission: (own, call) => this.subAgentAsks(own, call),
-        onQuestion: async (own, call, questions) => {
-          const r = await this.asked({ sessionId: own, toolCall: { ...call, _meta: { qwenInteractionKind: 'user_question', qwenQuestions: questions } }, options: SUB_AGENT_OPTIONS });
-          return r.answers ? questions.map((_, i) => r.answers![String(i)] ?? '') : undefined;
-        },
-        acp: {
-          asked: (own, call) => {
-            const n = this.acpAsks.get(`${own}:${call}`) ?? 0;
-            if (n) this.acpAsks.set(`${own}:${call}`, n - 1);
-            return n > 0;
-          },
-          asking: (own) => !!this.asking.get(own),
-          onStatus: (own, idle) => this.onStatus(own, idle),
-          onSummary: (own, id, written) => this.onSummary(own, id, written),
-          running: () => [...this.turns.keys()].map((id) => [id, this.cwds.get(id) ?? this.opts.cwd]),
-        },
-      }, this.opts.lostMs);
-      this.subAgents = sub;
-      await sub.start().catch((e: unknown) => { throw new SideChannelError(e instanceof Error ? e.message : String(e)); });
-      if (!c.alive) throw new SideChannelError(`${this.spec.title} ended while it started`);
-      trying = false;
-    }
+    this.init = await c.initialize(this.opts.clientVersion);
     return this.init;
   }
 
-  private async asked(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+  /** a request with its step as Kurultay judges it */
+  private normal(req: AcpPermissionRequest): AcpPermissionRequest {
+    return this.spec.id === 'opencode' ? { ...req, toolCall: opencodeStep(req.toolCall, this.steps.get(req.toolCall.toolCallId ?? ''), true) } : req;
+  }
+
+  /** `answer` to what the agent asks; `none`: it took the question back (its turn was stopped) */
+  private async asked<T>(sessionId: string, gone: AbortSignal, none: T, answer: () => Promise<T>): Promise<T> {
     // a question waiting for its answer: the turn is not stuck, however long the person takes
-    this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 0) + 1);
+    this.asking.set(sessionId, (this.asking.get(sessionId) ?? 0) + 1);
     try {
-      return await this.onPermission(req);
+      return await Promise.race([answer(), new Promise<T>((r) => gone.addEventListener('abort', () => r(none), { once: true }))]);
     } finally {
-      this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 1) - 1);
-      this.lastAt.set(req.sessionId, Date.now());
+      this.asking.set(sessionId, (this.asking.get(sessionId) ?? 1) - 1);
+      this.lastAt.set(sessionId, Date.now());
     }
   }
 
-  /** what a sub-agent asks: the rules and the person of the session it works for decide, as for the agent itself */
-  private async subAgentAsks(own: string, toolCall: AcpUpdate): Promise<SubAgentReply> {
-    const r = await this.asked({ sessionId: own, toolCall, options: SUB_AGENT_OPTIONS });
-    return r.outcome === 'selected' && (r.optionId === 'once' || r.optionId === 'always') ? r.optionId : 'reject';
-  }
-
-  /** the agent is done with a message: ACP ends the turn within moments – else its end was lost, and it is ended here */
-  private onStatus(sessionId: string, idle: boolean): void {
-    const turn = this.turns.get(sessionId);
-    if (!turn) return;
-    clearTimeout(turn.timer);
-    if (idle) turn.timer = setTimeout(() => void this.endLost(sessionId, turn), this.opts.lostMs ?? LOST_MS);
-  }
-
-  /** the agent writes a summary of the conversation and goes on with that: ACP passes it on as if it were said to the person */
-  private onSummary(sessionId: string, messageId: string, written: boolean): void {
-    if (this.summaries.has(messageId)) return;
-    this.summaries.add(messageId);
-    this.shortened.add(sessionId);
-    if (this.turns.has(sessionId) && !written) this.emit('event', sessionId, { type: 'shortened' });
+  /** the agent's questions, or a sub-agent's, as a form (OpenCode) */
+  private async onForm(req: AcpFormRequest): Promise<AcpFormReply> {
+    const { questions, reply } = formQuestions(req);
+    if (!questions.length || !this.turnsRunning.has(req.sessionId)) return reply(undefined);
+    return reply(await this.askPerson(req.sessionId, questions, { id: req.toolCallId ?? 'form', title: questions[0]!.question, kind: 'other', status: 'pending', paths: [] }));
   }
 
   /**
-   * What the person asked in a conversation, once the agent has shortened it: the summary stands for all but the last
-   * steps then, also for the message it works on. The model went on by the summary alone (seen: a request for "only a
-   * plan" was carried out after it) – the gateway gives it the person's words again, where they are not there any more.
+   * What the person asked in a conversation. Once the agent has shortened it, the summary stands for all but the last
+   * steps, also for the message it works on. The model went on by the summary alone (seen: a request for "only a plan"
+   * was carried out after it) – the gateway gives it the person's words again, where they are not there any more.
    */
   askedIn(sessionId: string): Asked[] | undefined {
-    return this.shortened.has(sessionId) ? this.holds.get(sessionId) : undefined;
+    return this.holds.get(sessionId);
   }
 
   /** the turns that run now: the agent's requests to the model may not say which conversation they are of */
   running(): RunningTurn[] {
     return [...this.turnsRunning].map((session) => Object.assign(this.now.get(session)!, { asked: this.holds.get(session) ?? [] }));
-  }
-
-  private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
-    const last = await this.subAgents?.lastTurn(sessionId, this.cwds.get(sessionId)).catch(() => undefined);
-    if (this.turns.get(sessionId) !== turn) return;
-    // what it said and did on its last steps was lost with the end
-    for (const part of last?.parts ?? []) {
-      if (part.type === 'text' && typeof part.text === 'string' && !part.ignored && !part.synthetic) {
-        const rest = unsaid(turn.said.get(String(part.messageID)) ?? '', part.text);
-        if (rest) this.onUpdate(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rest }, messageId: String(part.messageID) });
-      } else if (typeof part.callID === 'string' && !['completed', 'failed'].includes(this.steps.get(part.callID)?.status ?? '')) {
-        const u = stepUpdate(part, (_s, call) => call);
-        if (u) this.onUpdate(sessionId, u);
-      }
-    }
-    // as OpenCode itself tells it over ACP
-    const stops: Record<string, AcpStopReason> = { MessageAbortedError: 'cancelled', MessageOutputLengthError: 'max_tokens', ContentFilterError: 'refusal' };
-    turn.end(!last?.error ? 'end_turn' : stops[last.error.name] ?? new Error(last.error.message));
   }
 
   private need(): AcpClient {
@@ -425,9 +330,53 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   async newSession(cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<AcpSessionInfo> {
+    this.listed = false;
     const s = await this.need().newSession(cwd, this.mcp(mcpServers));
+    await this.partThere();
     this.cwds.set(s.sessionId, cwd);
     return s;
+  }
+
+  /**
+   * Kurultay's part in the agent keeps what the agent starts inside the turn: without it a work looks done before it is.
+   * It is loaded with the first conversation; one with a fault in it OpenCode leaves out without a word.
+   */
+  private async partThere(): Promise<void> {
+    if (!this.mark) return;
+    for (const t0 = Date.now(); !existsSync(this.mark); await sleep(25)) {
+      if (Date.now() - t0 > PART_MS) throw new Error(`${this.spec.title} started without Kurultay's part in it (${join(this.opts.home, 'kurultay-plugin')}) – it cannot work safely like that. Its log is in ${join(this.opts.home, 'data')}.`);
+    }
+  }
+
+  private noteTerminals(): void {
+    for (const p of this.spec.terminals?.(this.opts.home) ?? []) if (!this.others.includes(p)) this.terminals.add(p);
+  }
+
+  /**
+   * The server the agent works in ends a moment after it, and the program that ran its commands a moment after that:
+   * until then they hold the folder, and its records. Looked for as soon as the agent is gone, whoever ended it: later
+   * their numbers may be another program's.
+   */
+  private serverGone(): Promise<void> {
+    if (this.mark && existsSync(this.mark)) this.gone ??= this.endServer(this.mark);
+    return this.gone ?? Promise.resolve();
+  }
+
+  private gone?: Promise<void>;
+
+  private async endServer(mark: string): Promise<void> {
+    const pid = Number(readFileSync(mark, 'utf8'));
+    const wait = async (runs: () => boolean, ms: number): Promise<void> => { for (const t0 = Date.now(); runs() && Date.now() - t0 < ms; ) await sleep(50); };
+    const server = (): boolean => !!pid && isRunning(pid);
+    this.noteTerminals();
+    await wait(server, TREE_MS);
+    if (server()) {
+      killTree(pid, true);
+      await wait(server, 2000);
+    }
+    // (one that stays is of another agent in the same home)
+    await wait(() => [...this.terminals].some(isRunning), TERMINAL_MS);
+    rmSync(mark, { force: true });
   }
 
   /** a session this process opened or resumed */
@@ -445,12 +394,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** resume an earlier agent session (its history is replayed as `user`/`text`/`tool` events). `said`: what the person wrote in it: the agent gives each message back with what Kurultay told beside it, the rules of the project */
   async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = [], said: string[] = []): Promise<void> {
     if (!this.canLoad) throw new Error(`${this.spec.title} cannot resume sessions`);
+    if (await this.spec.behind?.({ home: this.opts.home, id: sessionId })) throw new Error(`it went on in an earlier version of ${this.spec.title} meanwhile, and this one does not know what was said there`);
     this.cwds.set(sessionId, cwd);
     this.said.set(sessionId, said.filter((x) => x.trim()).toSorted((a, b) => b.length - a.length));
-    // (whether it was shortened before nobody says: its requests show what is gone)
-    this.shortened.add(sessionId);
+    this.listed = false;
     try {
       await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
+      await this.partThere();
     } catch (e) {
       // not resumed: the next message must not take it for a session of this process
       this.cwds.delete(sessionId);
@@ -460,8 +410,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  /** the commands the agent says it has: a message may begin with one ("/init") */
-  private readonly commands = new Set<string>();
+  /** the commands the agent says it has, and whether one is its own (not the project's): a message may begin with one ("/init") */
+  private commands = new Map<string, boolean>();
+
+  /** … which it says for each conversation, a moment after that is open */
+  private listed = false;
+  private async commandsSaid(): Promise<void> {
+    for (let i = 0; !this.listed && i < 40; i++) await sleep(50);
+    this.listed = true;
+  }
+
+  /** will this message end the agent's conversation, by the commands the agent said it has? (Whether it did, its answer tells: `endedTalk`) */
+  async ends(message: string): Promise<boolean> {
+    if (!mayEndTalk(this.spec, message)) return false;
+    await this.commandsSaid();
+    // (the other names of it, as "/new" for "/clear", are not in the list; it has none when the project has a command of its first one)
+    const name = /^\/(\S+)/.exec(message)![1];
+    return this.commands.get(name) ?? this.commands.get(this.spec.anew!.name) ?? true;
+  }
 
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
   private readonly given = new Set<string>();
@@ -485,13 +451,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    * shortened, nor what they asked before; `more`: the agent goes on with the same task (else that one is over).
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
-    // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
-    // that name; which it has, it says a moment after the conversation is open)
-    const command = this.spec.id === 'opencode' ? /^\s*\/(\S+)/.exec(message)?.[1] : undefined;
-    for (let i = 0; command && !this.commands.size && i < 40; i++) await sleep(50);
+    // a command of OpenCode ("/init"): over ACP it calls one done as soon as it is sent, so Kurultay's part in it runs it
+    // (agents/opencode)
+    const [, command, rest] = (this.spec.id === 'opencode' && /^\s*\/(\S+)\s?([\s\S]*)$/.exec(message)) || [];
+    if (command) await this.commandsSaid();
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.(sessionId, more && !words);
-    if (command && command !== 'compact' && !this.commands.has(command)) message = `[Kurultay] A message, not a command:\n${message}`;
+    if (command && command !== 'compact' && this.commands.has(command)) message = `[Kurultay] Run the command /${command} ${rest}`;
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.(), reads: !this.withoutTools.has(sessionId) });
     for (const r of roots) this.given.add(r);
     if (roots.length && !this.withFiles.has(sessionId)) {
@@ -528,18 +494,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // stopped while the agent was told its window: it had no turn to stop then, and would work on this message
       if (this.stopping.has(sessionId)) return 'cancelled';
       this.lastAt.set(sessionId, Date.now());
-      // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
-      // get a last request in before its own turn is stopped (it then said end_turn)
-      const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
-        this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
-      });
       this.answered.delete(sessionId);
+      this.refusals.delete(sessionId);
       const sent = this.need().prompt(sessionId, text, images);
       onSent?.();
       // (an error it answers with, too – not: its process ended)
       const answer = () => void this.answered.add(sessionId);
       sent.then(answer, (e: unknown) => e instanceof AcpError && e.code !== undefined && answer());
-      const turn = Promise.race([sent, ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
+      // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
+      // get a last request in before its own turn is stopped (it then said end_turn). And one that ended at a step that
+      // was refused was not stopped by anybody (OpenCode says so)
+      const turn = sent.then((r) => ({ ...r, stopReason: this.stopping.has(sessionId) ? 'cancelled' : r.stopReason === 'cancelled' && this.refusals.has(sessionId) ? 'end_turn' : r.stopReason }));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);
       // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
@@ -590,15 +555,21 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // stopped by the person: how the agent ended it (an error, its process ended) does not matter
       if (this.stops.has(sessionId)) return 'cancelled';
       // what the agent and the model server tell each other about a request that is too long is not for the person
+      const limit = stepLimit(e);
+      if (limit !== undefined) throw new AcpError(`${this.spec.title} stopped at the limit of ${limit} steps for a message that is set for it (Settings › Agents › Agent Core, model.maxToolCallsPerTurn). Say that it should go on: the conversation is still there.`, (e as AcpError).code, (e as AcpError).data);
+      if (isLoop(e)) throw new AcpError(`${this.spec.title} did the same step again and again without anything new, and stopped its turn. Say how it should go on: the conversation is still there.`, (e as AcpError).code, (e as AcpError).data);
+      const failed = e instanceof AcpError ? (e.data as { errorName?: unknown } | undefined)?.errorName : undefined;
+      // (OpenCode asked for it three times)
+      if (failed === 'output-limit') return 'max_tokens';
+      if (failed === 'empty-response') throw new AcpError('no answer came – the model sent an empty answer, also when it was asked again. Send the message again, or choose another model.', (e as AcpError).code, (e as AcpError).data);
+      if (failed === 'compaction.failed') throw new AcpError(`The conversation became too long for the model's context window, and the model did not write the summary ${this.spec.title} needs to go on. Send the message again, or choose a model with a larger window.`, (e as AcpError).code, (e as AcpError).data);
       if (e instanceof AcpError && isTooLong(e.message)) throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', e.message, this.opts.window?.()), e.code, e.data);
       throw e;
     } finally {
       clearInterval(timer);
       clearTimeout(this.stops.get(sessionId));
       this.stops.delete(sessionId);
-      clearTimeout(this.turns.get(sessionId)?.timer);
-      this.turns.delete(sessionId);
-      for (const k of this.acpAsks.keys()) if (k.startsWith(`${sessionId}:`)) this.acpAsks.delete(k);
+      for (const k of this.allowed) if (k.startsWith(`${sessionId}:`)) this.allowed.delete(k);
       this.turnsRunning.delete(sessionId);
       this.stopping.delete(sessionId);
       for (const id of this.openSteps.get(sessionId) ?? []) this.stepClock.delete(id);
@@ -632,9 +603,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** end the agent's process at once, with everything it started: it does not listen any more */
   async kill(): Promise<void> {
-    this.closed = true;
+    this.over.abort(new Error(`${this.spec.title} was stopped while it started`));
+    this.noteTerminals();
     await this.client?.kill();
-    this.subAgents?.close();
+    await this.serverGone();
     this.spec.stopHelpers?.(this.opts.home);
   }
 
@@ -662,22 +634,26 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   async close(): Promise<void> {
-    this.closed = true;
-    this.subAgents?.close();
+    this.over.abort(new Error(`${this.spec.title} was stopped while it started`));
+    this.noteTerminals();
     await this.client?.close();
+    await this.serverGone();
     this.spec.stopHelpers?.(this.opts.home);
   }
 
-  private onUpdate(sid: string, u: AcpUpdate, /** a sub-agent's, when it is one */ conversation = sid): void {
+  private onUpdate(sid: string, said: AcpUpdate, /** a sub-agent's, when it is one */ conversation = sid): void {
+    const u = this.spec.id === 'opencode' ? opencodeStep(said, this.steps.get(said.toolCallId ?? '')) : said;
     const emit = (ev: AgentEvent): boolean => this.emit('event', sid, ev);
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
       // (nor is the summary of a conversation it shortens)
-      case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); if (SHORTENS.test(t)) { this.shortened.add(sid); emit({ type: 'shortened' }); return; } const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
+      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (SHORTENS.test(t)) { emit({ type: 'shortened' }); return; } const from = (u._meta as { source?: unknown } | undefined)?.source; if (t && (from === ENDED || !OWN_LINES.has(from))) emit({ type: from === ENDED ? 'note' : 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': {
         const t = contentText(u.content);
+        // (in a conversation that is resumed its own lines stand as the person's, too)
+        if (OWN_LINES.has((u._meta as { source?: unknown } | undefined)?.source)) return;
         // (a conversation that is resumed: what was asked before this process started – not what the agent told itself)
         if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: this.said.get(sid)?.find((x) => t === x || t.endsWith(`\n${x}`)) ?? t });
         if (t) emit({ type: 'user', text: t });
@@ -689,8 +665,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         const prev = this.steps.get(id);
         const step: ToolStep = {
           id,
+          ...(u.name ?? prev?.tool ? { tool: u.name ?? prev?.tool } : {}),
           title: u.title ?? prev?.title ?? 'tool',
-          kind: u.kind || u.title ? toolKind({ kind: u.kind ?? prev?.kind, title: u.title ?? prev?.title }) : prev?.kind ?? 'other',
+          kind: u.kind || u.title ? toolKind({ kind: u.kind ?? prev?.kind, title: u.title ?? prev?.title, name: u.name ?? prev?.tool }) : prev?.kind ?? 'other',
           status: (u.status as ToolStep['status']) ?? prev?.status ?? 'pending',
           paths: [...new Set([...(prev?.paths ?? []), ...stepPaths(u)])],
           input: u.rawInput ?? prev?.input,
@@ -715,15 +692,19 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
       // (the window is the model's: an agent may have been told another one – qwenWindow)
       case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
-      case 'available_commands_update': { for (const c of (u.availableCommands as Array<{ name: string }> | undefined) ?? []) this.commands.add(c.name); emit({ type: 'other', update: u }); return; }
-      default: emit({ type: 'other', update: u });
+      case 'available_commands_update': this.commands = new Map(((u.availableCommands as Array<{ name: string; _meta?: { source?: string } }> | undefined) ?? []).map((c) => [c.name, c._meta?.source === 'builtin-command'])); this.listed = true; emit({ type: 'other', update: u }); return;
+      default: {
+        // OpenCode shortens the conversation (one that is resumed: it did before)
+        if (conversation === sid && shortening(u) === 'started' && this.turnsRunning.has(sid)) emit({ type: 'shortened' });
+        else emit({ type: 'other', update: u });
+      }
     }
   }
 
   /** the person's answers to an agent's questions; none: nobody to ask, or declined */
   private async askPerson(sessionId: string, questions: AskQuestion[], step: ToolStep): Promise<string[] | undefined> {
     if (!this.opts.askPermission || this.opts.unattendedRoot || this.readOnly.has(sessionId) || this.opts.permissions === 'read-only') return undefined;
-    const answer = await this.opts.askPermission({ sessionId, step, options: SUB_AGENT_OPTIONS.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
+    const answer = await this.opts.askPermission({ sessionId, step, options: ANSWER_OPTIONS.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
     return typeof answer === 'object' && answer.answers ? this.answersFor(answer.answers) : undefined;
   }
 
@@ -774,21 +755,69 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     };
   }
 
+  /** the steps of the last turn the agent gave up because another one was refused: they did not run, or not to their end */
+  givenUp(sessionId: string): string[] {
+    return [...(this.refusals.get(sessionId) ?? [])].map((id) => this.steps.get(id)!).filter((s) => s.status === 'failed').map((s) => commandIn(s.input) ?? s.title);
+  }
+
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+    this.fill(req);
+    const reply = await this.decide(req);
+    const refused = reply.outcome === 'cancelled' || req.options.find((o) => o.optionId === reply.optionId)?.kind.startsWith('reject');
+    if (refused) this.refusals.set(req.sessionId, new Set([...(this.openSteps.get(req.sessionId) ?? [])].filter((id) => id !== req.toolCall.toolCallId)));
+    return reply;
+  }
+
+  /**
+   * What a step is about, where its request says it first: Qwen Code begins one without a word of it and tells the rest
+   * only once the step runs – one that is refused stayed "Shell" in the log.
+   */
+  private fill(req: AcpPermissionRequest): void {
+    const step = this.steps.get(req.toolCall.toolCallId ?? '');
+    if (!step || step.paths.length || Object.keys((step.input as object | undefined) ?? {}).length) return;
+    const now: ToolStep = { ...step, input: req.toolCall.rawInput ?? step.input, paths: stepPaths(req.toolCall) };
+    this.steps.set(step.id, now);
+    this.emit('event', req.sessionId, { type: 'tool', step: now });
+  }
+
+  /** the folders the command of a step may run in */
+  private foldersOf(step: ToolStep, known: ToolStep | undefined, cwd: string, tool?: string): { dirs: string[]; inside: boolean } {
+    const input = { ...(known?.input as Record<string, unknown> | undefined), ...(step.input as Record<string, unknown> | undefined) };
+    return commandDirs(input, cwd, this.spec.folder, this.spec.tellsFolder?.(tool, input));
+  }
+
+  /** a command that only looks at the project, in its folder or one in it (each may have two names, by a link) */
+  private looksOnly(step: ToolStep, known: ToolStep | undefined, cwd: string): boolean {
+    const cmd = commandIn(step.input) ?? commandIn(known?.input);
+    const real = realPlace(cwd) ?? cwd;
+    return !!cmd && this.foldersOf(step, known, cwd).dirs.every((dir) => {
+      const at = realPlace(dir) ?? dir;
+      return isInside(at, real) && [dir, at, ...(at === real ? [cwd] : [])].some((root) => onlyReads(cmd, root));
+    });
+  }
+
+  private async decide(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+    // (judged as the agent goes to it, which is not always as the model wrote it)
+    const asRead = (p: string): string => this.spec.path?.(p) ?? p;
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
-    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
+    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', ...(req.toolCall.name ? { tool: req.toolCall.name } : {}), title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])].map(asRead))], input: req.toolCall.rawInput ?? known?.input };
     const pick = (kind: string): AcpPermissionOutcome => {
       const o = req.options.find((x) => x.kind === kind) ?? (kind.startsWith('allow') ? req.options.find((x) => x.kind.startsWith('allow')) : req.options.find((x) => x.kind.startsWith('reject')));
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
     };
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
     const policy = this.readOnly.has(req.sessionId) ? 'read-only' : this.opts.permissions;
+    // one turn of a session that only reads: what is not done is said – the agent ends its turn there, often without a word
+    const readsOnly = (): AcpPermissionOutcome => {
+      if (policy === 'read-only' && this.opts.permissions !== 'read-only') this.emit('event', req.sessionId, { type: 'refused', step, why: 'not done – in this turn the agent only reads' });
+      return pick('reject_once');
+    };
     // the agent's plan, to be approved before any change: always the person's decision – never a rule's,
     // whatever was allowed before (unattended, nobody approves it: the agent goes on planning)
     if (isPlanApproval(req, known)) {
       const ask = this.opts.askPermission;
-      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return readsOnly();
       const plan = contentText(req.toolCall.content).trim() || (req.toolCall.title ?? '').replace(/^plan:\s*/i, '').trim();
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), plan });
       if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
@@ -805,17 +834,33 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     if (questions) {
       const ask = this.opts.askPermission;
-      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return readsOnly();
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
       return { ...pick('allow_once'), answers: Object.fromEntries(this.answersFor(answer.answers).map((a, i) => [String(i), a])) };
     }
+    // (a question whose words did not come with it: "allow" would be its first answer)
+    if ((req.toolCall._meta as { qwenInteractionKind?: unknown } | undefined)?.qwenInteractionKind === 'user_question') return readsOnly();
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isMcpTool(req, 'kurultay') || (toolTitles(req, known).some(isKurultayTool))) return pick('allow_once');
-    // reading the skills Kurultay pointed the agent at
-    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    // a search by file name looks where its pattern says, from the folder it names on. Qwen Code went by that folder alone
+    // ("../**" in the project was free), so it asks about every one of them (specs.ts); where it cannot be told, it is outside
+    let away = false;
+    if (step.kind === 'search' && toolName(req) === 'glob') {
+      const root = this.opts.unattendedRoot ?? this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const { pattern, path } = (step.input ?? {}) as { pattern?: unknown; path?: unknown };
+      const outside = searchPlaces({ pattern, path: typeof path === 'string' ? asRead(path) : path }, root)?.filter((p) => !inProject(p, root));
+      if (outside && !outside.length) return pick('allow_once');
+      [step.paths, away] = [outside ?? [], true];
+    }
+    // reading the skills Kurultay pointed the agent at, and what the agent itself keeps for reading (it does not ask about
+    // these where it decides – a sub-agent's reading outside the project comes here whatever it is, see `subAgentHook`)
+    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length) {
+      const free = [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? []), ...(this.spec.reads?.({ home: this.opts.home, installDir: this.opts.installDir, project: this.opts.cwd, settings: this.opts.settings }) ?? [])];
+      if (step.paths.every((p) => inOneOf(p, free))) return pick('allow_once');
+    }
     // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
     // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
     const reads = (k: string): boolean => k === 'read' || k === 'search';
@@ -825,21 +870,27 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
     if (policy === 'read-only') {
-      const inside = step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd));
-      return pick((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside ? 'allow_once' : 'reject_once');
+      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const inside = !away && step.paths.every((p) => inProject(p, cwd));
+      if ((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside) return pick('allow_once');
+      // (one turn of a session: a command that only looks is allowed as in any other turn)
+      if (this.opts.permissions !== 'read-only' && step.kind === 'execute' && this.looksOnly(step, known, cwd)) return pick('allow_once');
+      return readsOnly();
     }
     // unattended runs (Jira): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
       // the tools of the MCP servers the person set up (Settings › Agents) are there to be used (OpenCode does not ask about them)
       if (isMcpTool(req)) return pick('allow_once');
-      const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
+      const inside = !away && step.paths.every((p) => inProject(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');
       // also OpenCode's question about a folder outside that a command names (external_directory): it takes every "cd .."
       // for one, also back from a folder of the project – the command itself is judged, once its step told where it runs
       if (step.kind === 'execute' || (step.kind === 'other' && commandIn(step.input) && commandIn(known?.input))) {
         // the task came from an issue anyone could write: what reaches outside the work tree is refused
-        const cmd = commandOf(step);
-        const risk = cmd ? unattendedCommandRisk(cmd, this.opts.unattendedRoot, commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, this.opts.unattendedRoot)) : undefined;
+        const cmd = commandIn(step.input) ?? commandIn(known?.input) ?? (step.tool ? '' : commandOf(step));
+        const { dirs, inside } = this.foldersOf(step, known, this.opts.unattendedRoot, toolName(req));
+        const own = [this.opts.unattendedRoot, ...(inside ? dirs : [])];
+        const risk = !cmd ? 'is not told' : dirs.map((dir) => unattendedCommandRisk(cmd, own, dir, this.spec.unixShell?.(this.opts.settings))).find(Boolean);
         if (risk) {
           this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
           return pick('reject_once');
@@ -850,19 +901,32 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       return pick('reject_once');
     }
     if (policy === 'auto') return pick('allow_once');
-    if (policy === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    // (what the agent has its own settings from counts from the moment it is written: the person sees that one first)
+    const sets = step.kind === 'edit' && step.paths.some((p) => this.spec.sets?.test(p));
+    if (policy === 'ask-commands' && !sets && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && !away && step.paths.every((p) => inProject(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
     // the agents ask about every command (Qwen Code by rule: a project's own settings must not switch that off, specs.ts),
     // also about the ones that only look: `git status` is not worth a question
-    if (policy === 'ask-commands' && step.kind === 'execute') {
-      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
-      const cmd = commandIn(step.input) ?? commandIn(known?.input);
-      const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
-      if (cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd)) return pick('allow_once');
-    }
+    if (policy === 'ask-commands' && step.kind === 'execute' && this.looksOnly(step, known, this.cwds.get(req.sessionId) ?? this.opts.cwd)) return pick('allow_once');
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
-    const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });
+    // (the folder OpenCode asks about first is none the step names: a later step on the same file is the same one)
+    const named = known?.paths.map(asRead);
+    const places = step.paths.filter((p) => !named || named.includes(p) || !named.some((q) => resolve(dirname(q)) === resolve(p)));
+    // (a command with the folder it runs in, where that is not the project's: the same one is another one there)
+    const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+    const cmd = step.kind === 'execute' ? commandIn(step.input) : undefined;
+    const dir = cmd ? resolve(this.foldersOf(step, known, cwd, toolName(req)).dirs[0]!) : cwd;
+    const at = (realPlace(dir) ?? dir) === (realPlace(cwd) ?? resolve(cwd)) ? cwd : dir;
+    const [once, always] = [[step.id, step.input], [step.kind, cmd ? [cmd, at] : places.length ? places : mcpToolName(req) ?? step.tool ?? step.title]].map((x) => `${req.sessionId}:${JSON.stringify(x)}`);
+    if (this.allowed.has(once!) || this.always.has(always!)) return pick('allow_once');
+    // what the person allows is the command, and where: OpenCode names no folder, Qwen Code's monitor only what the model says of it
+    const title = !cmd || step.title.includes(cmd) ? step.title : `${cmd} (${step.title})`;
+    const shown = { ...step, title: at === cwd || title.includes(at) ? title : `${title} [in ${at}]` };
+    const answer = await ask({ sessionId: req.sessionId, step: shown, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });
     if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
+    if (answer !== 'reject') this.allowed.add(once!);
+    // (OpenCode would keep it for the project, for every later run: Kurultay remembers it for this session)
+    if (answer === 'always') this.always.add(always!);
     return pick(answer === 'allow' ? 'allow_once' : answer === 'always' ? 'allow_always' : 'reject_once');
   }
 }
@@ -877,9 +941,18 @@ export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'opt
   return [known, req.toolCall].some((s) => !!s?.title && toolKind(s) !== 'execute' && tool.test(s.title.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
 }
 
-/** Did a sub-agent say this (Qwen Code names the step it works for)? */
+/** the agent stopped its turn because it went round in circles (Qwen Code); the conversation can go on */
+export const isLoop = (e: unknown): boolean => e instanceof AcpError && (e.data as { code?: unknown } | undefined)?.code === 'LOOP_DETECTED' && stepLimit(e) === undefined;
+/** … or at the number of steps the person allows it for a message: told the same way */
+function stepLimit(e: unknown): number | undefined {
+  const d = (e instanceof AcpError ? e.data : undefined) as { loopType?: unknown; toolCallLimit?: unknown } | undefined;
+  return d?.loopType === 'turn_tool_call_cap' ? Number(d.toolCallLimit) || 0 : undefined;
+}
+
+/** Did a sub-agent say this (Qwen Code names the step it works for, OpenCode the sub-agent)? */
 function bySubAgent(u: AcpUpdate): boolean {
-  return typeof (u._meta as { parentToolCallId?: unknown } | undefined)?.parentToolCallId === 'string';
+  const meta = (u._meta ?? {}) as { parentToolCallId?: unknown; 'opencode/child-session'?: unknown };
+  return typeof meta.parentToolCallId === 'string' || !!meta['opencode/child-session'];
 }
 
 /**
@@ -888,14 +961,27 @@ function bySubAgent(u: AcpUpdate): boolean {
  * it ran, with nobody asked.
  */
 function toolTitles(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): string[] {
+  if (typeof req.toolCall.name === 'string') return [req.toolCall.name];
   const steps = [req.toolCall, ...(known ? [{ title: known.title, kind: known.kind, rawInput: known.input }] : [])];
-  if (typeof (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'string') return [];
+  if (toolName(req) !== undefined) return [];
   return steps.some((s) => (s.kind ?? 'other') !== 'other' || commandIn(s.rawInput) !== undefined) ? [] : steps.flatMap((s) => (s.title ? [s.title] : []));
+}
+
+/** the tool a request is about, where the agent names it beside the step (Qwen Code) */
+function toolName(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
+  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
+  return typeof name === 'string' ? name : undefined;
 }
 
 /** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
 function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>, server = ''): boolean {
-  return String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? '').startsWith(server ? `mcp__${server}__` : 'mcp__');
+  return !!toolName(req)?.startsWith(server ? `mcp__${server}__` : 'mcp__');
+}
+
+/** the tool of an MCP server a request is about, as Qwen Code names it: mcp__server__tool */
+function mcpToolName(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
+  const name = toolName(req);
+  return name?.startsWith('mcp__') ? name : undefined;
 }
 
 /**
@@ -903,7 +989,7 @@ function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>, server = ''): bo
  * and a tool the model reached through its tool_call bridge has no step yet that names it (the step says "ToolCall").
  */
 export function mcpTitle(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
-  const m = /^mcp__(.+?)__(.+)$/.exec(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
+  const m = /^mcp__(.+?)__(.+)$/.exec(mcpToolName(req) ?? '');
   if (!m) return undefined;
   const title = (req.toolCall.title ?? '').trim();
   const name = `${m[2]} (${m[1]} MCP Server)`;
@@ -912,7 +998,7 @@ export function mcpTitle(req: Pick<AcpPermissionRequest, 'toolCall'>): string | 
 
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
 export function isSubAgentStart(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
-  return (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'agent';
+  return toolName(req) === 'agent';
 }
 
 /**
@@ -930,8 +1016,7 @@ export function userQuestions(req: Pick<AcpPermissionRequest, 'toolCall'>): AskQ
 const ASK_PERSON = 'ask_person';
 /** Is this the call of Kurultay's own tool for a sub-agent's questions? */
 function isAskPerson(req: Pick<AcpPermissionRequest, 'toolCall'>, known?: ToolStep): boolean {
-  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
-  return name === `mcp__kurultay__${ASK_PERSON}` || toolTitles(req, known).some((t) => /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
+  return toolName(req) === `mcp__kurultay__${ASK_PERSON}` || toolTitles(req, known).some((t) => /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
 }
 
 function asQuestions(raw: unknown): AskQuestion[] | undefined {
@@ -961,13 +1046,6 @@ export function commandIn(input: unknown): string | undefined {
   return undefined;
 }
 
-/** the folder a command is to run in, when the step names one (Qwen Code's directory, OpenCode's workdir) */
-function commandDir(input: unknown, root: string): string {
-  const raw = (input ?? {}) as Record<string, unknown>;
-  const dir = [raw.directory, raw.workdir, raw.cwd].find((d): d is string => typeof d === 'string' && !!d.trim());
-  return !dir ? root : /^([a-zA-Z]:)?[\\/]/.test(dir) ? dir : join(root, dir);
-}
-
 /** "45 s", "10 min" */
 export function spanText(ms: number): string {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
@@ -976,15 +1054,6 @@ export function spanText(ms: number): string {
 /** a step that calls a tool of the Kurultay MCP server (agents name it kurultay_x, kurultay__x, mcp__kurultay__x, "kurultay: x" or "x (kurultay MCP Server)") */
 export function isKurultayTool(title: string): boolean {
   return /^(mcp__)?kurultay(_|:|\s|-)/i.test(title.trim()) || /\(kurultay mcp server\)$/i.test(title.trim());
-}
-
-/** is p (absolute, or relative to root) inside root? By where it points: root/../x is not. */
-export function isInside(p: string, root: string): boolean {
-  const norm = (x: string): string => { const s = posix.normalize(x.replace(/\\/g, '/')).replace(/\/+$/, ''); return process.platform === 'win32' ? s.toLowerCase() : s; };
-  const abs = /^([a-zA-Z]:)?[\\/]/.test(p) ? p : join(root, p);
-  const a = norm(abs);
-  const r = norm(root);
-  return a === r || a.startsWith(r + '/');
 }
 
 /**

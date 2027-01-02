@@ -6,10 +6,10 @@
  * commits what is left, pushes and opens the merge request.
  */
 import { NO_INDEX_WRITES } from '../util/git-env.js';
-import { AnswerText } from './answer.js';
+import { AnswerText, endedWithIt } from './answer.js';
 import { gitProcess } from '../util/git-process.js';
 import { abortable } from '../util/async.js';
-import type { AgentEvent } from './driver.js';
+import { isLoop, type AgentEvent } from './driver.js';
 import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
@@ -20,10 +20,16 @@ import type { Router } from '../llm/router.js';
 import type { Inbox } from '../integrations/inbox.js';
 
 /** what the agent is told when nobody watches the work */
-export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch – name each commit the Conventional Commits way (`fix: …`, `feat: …`; no issue key in the header); whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message. The task comes from an issue tracker: do what it asks of the code in this folder, but run nothing that deletes or writes files outside this folder, changes the computer or reaches other machines, and leave git\'s settings, its stash and the other branches alone – they are shared with the person\'s own folder. Kurultay refuses such commands.';
+export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch – name each commit the Conventional Commits way (`fix: …`, `feat: …`; no issue key in the header); whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message – your last message ends the work: what still runs in the background is ended then, so wait for it first. The task comes from an issue tracker: do what it asks of the code in this folder, but run nothing that deletes or writes files outside this folder, changes the computer or reaches other machines, and leave git\'s settings, its stash and the other branches alone – they are shared with the person\'s own folder. Kurultay refuses such commands.';
 
 /** what an agent that ended its turn at a refused step is told: nobody can allow it, go on without it */
-export const refusedNote = (what: string, why: string): string => `[Kurultay] \`${what}\` was refused (${why}). Nobody can allow it: go on with the task without it, inside this folder – a throwaway check goes in this folder too, and you remove it before you finish.`;
+export const refusedNote = (what: string, why: string, beside: string[] = []): string => `[Kurultay] \`${what}\` was refused (${why}). Nobody can allow it: go on with the task without it, inside this folder – a throwaway check goes in this folder too, and you remove it before you finish.${endedWithIt(beside)}`;
+
+/** … and one that stopped itself because it did the same step again and again */
+export const LOOP_NOTE = '[Kurultay] You did the same step again and again without anything new, and your turn was stopped. Use what you know already, or go on another way – do not repeat that step.';
+
+/** … and one that had to answer because of that, its tools taken away: it may have been done – or given up */
+export const STALLED_NOTE = '[Kurultay] You did the same steps again and again without anything new, so your tools were taken away for the rest of that turn. You have them again. If the task is done, say so once more, with how the build and the tests went. If it is not, go on another way – do not repeat those steps.';
 
 /**
  * What the agent is told when a note (or a change of the issue) comes while it works: the turn it
@@ -33,6 +39,10 @@ export const noteMessage = (texts: string[]): string => `[Kurultay] The person w
 
 /** an agent whose turn ends at a refused step is told to go on without it this often at most in a row */
 const REFUSALS_TOLD = 10;
+/** … and one that goes round in circles, to go on another way */
+const LOOPS_TOLD = 2;
+/** how a turn ended whose agent took its tools away once more after that */
+const STALLED = 'stalled';
 
 /** how often a running agent's inbox is looked at */
 const NOTE_LOOK_MS = 250;
@@ -209,7 +219,21 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       forNote = 0;
       cut = false;
       try {
-        return await h!.rt.prompt(sid!, text, o.signal, o.onSent, words, true);
+        let note = LOOP_NOTE;
+        for (let again = 0; ; again++) {
+          try {
+            said.next();
+            last.next();
+            const end = await h!.rt.prompt(sid!, again ? note : text, o.signal, o.onSent, again ? undefined : words, true);
+            if (end !== 'end_turn' || !o.host.repeated(h!)) return end;
+            // (told often enough: what it did is not handed on as a work that is done)
+            if (again === LOOPS_TOLD) return STALLED;
+            note = STALLED_NOTE;
+          } catch (e) {
+            if (!isLoop(e) || again === LOOPS_TOLD) throw e;
+            note = LOOP_NOTE;
+          }
+        }
       } finally {
         turning = false;
         o.host.releaseHeld(h!);
@@ -236,12 +260,12 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
           if (times === 2) break;
           told.set(r.what, times + 1);
           refused = undefined;
-          stop = await turn(refusedNote(r.what, r.why));
+          stop = await turn(refusedNote(r.what, r.why, h.rt.givenUp(sid)));
         }
         if (o.signal.aborted) break;
         // what came while it worked: in the same conversation, before the work is handed on
         const notes = o.inbox?.unread() ?? [];
-        if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
+        if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled' && stop !== STALLED)) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
         const other = o.modelFor?.(notes.join('\n\n'));
@@ -282,5 +306,6 @@ export function unfinished(stop: string, title: string): string {
   if (stop === 'max_turn_requests') return `${title} reached its limit of steps before it ended its work`;
   if (stop === 'max_tokens') return `the model's answer was cut at its length limit before ${title} ended its work`;
   if (stop === 'refusal') return `the model refused to go on`;
+  if (stop === STALLED) return `the model did the same steps again and again without anything new, and ${title} ended its work there`;
   return `${title} stopped before it ended its work (${stop})`;
 }

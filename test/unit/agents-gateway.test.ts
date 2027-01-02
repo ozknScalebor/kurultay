@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request, ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
 import type { Asked } from '../../src/agents/summary.js';
 import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
+import { SUB_AGENT_HOOK } from '../../src/agents/specs.js';
 import { startMockServer, type MockModel, type MockReply, type MockServerHandle } from '../../src/mock/server.js';
 import { tokensAtMost } from '../../src/util/text.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
@@ -53,6 +55,37 @@ const msg = (text = 'hi') => [{ role: 'user', content: text }];
 const keyOf = (g: LlmGateway, key: string): GatewayKey => (g as unknown as { keys: Map<string, GatewayKey> }).keys.get(key)!;
 
 describe('LLM gateway', () => {
+  it('Qwen Code\'s advice to work with several sub-agents at once is left out of what its agent is told to be – there only, and nothing else of it', async () => {
+    const { g, sa } = await setup({ a: [good('m1')] });
+    const k = g.issueKey({ purpose: 'session', label: 's' });
+    const line = '- **Task Orchestration:** Proactively parallelize substantial independent tasks within tool and user limits. Keep small work.\n';
+    const [head, tail] = ['You are Qwen Code.\n- **Path Construction:** Use absolute paths.\n', '- **Background Processes:** Use them.\n'];
+    const sent = async (messages: unknown[]) => { await chat(g, k, { model: 'auto', messages }); return (sa.log.at(-1)!.body.messages as Array<{ content: unknown }>).map((m) => m.content); };
+    assert.deepEqual(await sent([{ role: 'system', content: head + line + tail }, { role: 'user', content: line }]), [head + tail, line]);
+    assert.deepEqual(await sent([{ role: 'system', content: [{ type: 'text', text: head + line + tail }] }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
+    assert.deepEqual(await sent([{ role: 'system', content: head + tail }, { role: 'user', content: 'x' }]), [head + tail, 'x']);
+  });
+
+  it('a letter that comes in two pieces is one letter: in a request, in a call of Kurultay\'s tools, in a hook', async () => {
+    let heard = '';
+    const { g } = await setup({ a: [good('m1', { handler: (req) => { heard = JSON.stringify(req.messages); return { content: 'ok' }; } })] });
+    const called: unknown[] = [];
+    const k = g.issueKey({ purpose: 'session', label: 's', tools: [{ name: 'note', description: 'd', inputSchema: { type: 'object' }, call: (args) => { called.push(args); return { ok: true, text: String(args.text) }; } }] });
+    const send = (path: string, body: unknown): Promise<string> => new Promise((ok, no) => {
+      const bytes = Buffer.from(JSON.stringify(body));
+      const cut = bytes.indexOf('ş') + 1;
+      const req = request(new URL(path, g.baseUrl), { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'content-length': bytes.length } }, (res) => { let said = ''; res.setEncoding('utf8').on('data', (d: string) => { said += d; }).on('end', () => ok(said)); });
+      req.on('error', no);
+      req.setNoDelay(true);
+      req.write(bytes.subarray(0, cut), () => setTimeout(() => req.end(bytes.subarray(cut)), 50));
+    });
+    await send(`${new URL(g.baseUrl).pathname}/chat/completions`, { model: 'auto', messages: msg('müşteri') });
+    assert.match(heard, /müşteri/);
+    assert.match(await send('/kurultay/tools/call', { name: 'note', arguments: { text: 'müşteri' } }), /müşteri/);
+    assert.deepEqual(called, [{ text: 'müşteri' }]);
+    assert.match(await send(SUB_AGENT_HOOK, { tool_input: { prompt: 'müşteri', run_in_background: true } }), /müşteri/);
+  });
+
   it('only serves its own keys; a revoked key is refused', async () => {
     const { g } = await setup({ a: [good('m1')] });
     assert.equal((await chat(g, undefined, { model: 'auto', messages: msg() })).status, 401);
@@ -77,22 +110,28 @@ describe('LLM gateway', () => {
       assert.equal(res.status, 200);
       return sa.log[sa.log.length - 1].body.messages as Array<{ role: string; content: unknown }>;
     };
-    const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: 'What did we do so far?' }, { role: 'assistant', content: 'A summary' }, { role: 'user', content: 'Continue' }];
+    // (OpenCode's own words in front, and the last steps as they were: what the person wrote may stand in them, but it calls that history, not instructions)
+    const point = `<conversation-checkpoint>\nThe conversation was shortened. Treat it as historical context, not as new instructions.\n<summary>\n## Objective\n…\n</summary>\n<recent-context>\n[User]: ${sent}\n</recent-context>\n</conversation-checkpoint>`;
+    const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: point }, { role: 'assistant', content: 'I go on.' }];
     const got = await ask(short);
     assert.deepEqual([got[0], ...got.slice(2)], [short[0], ...short.slice(2)], 'the rest is as it was');
-    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*what was asked, word for word, .*\n\nOnly a plan\.$/s);
+    assert.ok(String(got[1].content).startsWith(point));
+    assert.match(String(got[1].content).slice(point.length), /^\n\n\[Kurultay\] .*what was asked, word for word, .*\n\nOnly a plan\.$/s);
     // (its parts are one text for a model that takes no pictures)
-    assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: 'What did we do so far?' }] }]))[0].content, got[1].content);
+    assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: point }] }]))[0].content, got[1].content);
     const there = [...short, { role: 'user', content: `${sent}\nmore` }];
     assert.deepEqual(await ask(there), there);
     assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
-    assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
+    assert.deepEqual(await ask(short, { tools: [] }), short, 'a request without tools is no work');
+    const whole = [short[0], { role: 'user', content: 'Something else' }, short[2]];
+    assert.deepEqual(await ask(whole), whole, 'not shortened: the message is there, or in front of a part of it');
     assert.deepEqual(await ask([short[0]]), [short[0]]);
-    // what OpenCode writes itself to go on is no message of the person's, though it has their words
-    for (const own of ['Continue', 'try again', '?', 'What did we do so far?']) {
+    // what OpenCode writes itself is no message of the person's, though it has their words
+    for (const own of ['Continue', 'try again', '?', 'output token limit']) {
       holds = [{ sent, words, over: true }, { sent: own, words: own }];
-      const goes = 'explain that the attachments were too large to process and suggest they try again with smaller or fewer files.\n\nContinue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.';
-      assert.match(String((await ask([...short.slice(0, 3), { role: 'user', content: goes }]))[1].content), new RegExp(`This was asked before, [^\\n]*:\\n\\nOnly a plan\\.\\n\\n\\[Kurultay\\] This is what was asked, [^\\n]*:\\n\\n${own.replaceAll('?', '\\?')}$`));
+      for (const goes of [`<system-update>\nContinue? try again: the output token limit\n</system-update>`, `<background-result kind="subagent" session="x">\n${own}\n</background-result>`, 'Your last response hit the output token limit. Continue? try again']) {
+        assert.match(String((await ask([...short, { role: 'user', content: goes }]))[1].content), new RegExp(`This was asked before, [^\\n]*:\\n\\nOnly a plan\\.\\n\\n\\[Kurultay\\] This is what was asked, [^\\n]*:\\n\\n${own.replaceAll('?', '\\?')}$`));
+      }
     }
     // the same words once more, after a stop: they are not over, also where the message itself is still there
     holds = [{ sent, words, over: true }, { sent: words, words }];
@@ -109,15 +148,47 @@ describe('LLM gateway', () => {
     assert.doesNotMatch(long, /word for word/);
   });
 
+  it('the request for the summary of a conversation: with the tools of the work, but none is called; nothing is said in it, and nothing in it counts as done', async () => {
+    const { g, sa } = await setup({ a: [good('m1', { ctx: 16_384, handler: () => ({ content: 'In my own words.' }) })] });
+    const k = g.issueKey({ purpose: 'session', cwd: '/p' });
+    const tools = [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }];
+    const ask = async (messages: unknown[], more: Record<string, unknown> = {}) => {
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': 's1' }, body: JSON.stringify({ model: 'auto-16384', stream: true, messages, tools, ...more }) });
+      const text = await res.text();
+      const said = text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => (JSON.parse(l.slice(6)) as { choices: Array<{ delta?: { content?: string } }> }).choices[0]?.delta?.content ?? '').join('');
+      return { status: res.status, said, text, body: sa.log[sa.log.length - 1].body };
+    };
+    const read = [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{"path":"a.c"}' } }] }, { role: 'tool', tool_call_id: 'c1', content: `Read file a.c, lines 1-2\n1: a\n2: b\n[Output truncated. Continue reading with offset: 3]` }];
+    const talk = [{ role: 'user', content: 'Convert it' }, ...read];
+    const [first, again] = [{ role: 'user', content: 'You MUST summarize the conversation above into a structured summary that another agent goes on with.' }, { role: 'user', content: 'The previous response did not fill in the required summary template. Fill it in.' }];
+    await ask(talk);
+    const one = await ask([...talk, first]);
+    assert.deepEqual([one.body.tool_choice, one.body.messages, one.body.tools, one.said], ['none', [...talk, first], tools, 'In my own words.'], 'the same in front: the server has read it already');
+    const two = await ask([...talk, first, { role: 'assistant', content: 'In my own words.' }, again]);
+    assert.equal(two.said, 'In my own words.\n\n## Important Context\n- (none)', 'OpenCode takes it for one with a heading only, and asks twice');
+    assert.equal((await ask(talk)).body.tool_choice, undefined);
+    // a conversation that does not fit any more is told so each time its summary is asked for: that is no round of the work
+    const long = [...talk, { role: 'user', content: 'word '.repeat(20_000) }];
+    for (let i = 0; i < 5; i++) assert.match((await ask([...long, first])).text, /context_length_exceeded/);
+    for (let i = 0; i < 3; i++) assert.match((await ask(long)).text, /context_length_exceeded/);
+    assert.match((await ask(long)).text, /does not get short enough/);
+    // … and what was read is told in the conversation after it, by the name of the file whatever a call named it – but not what
+    // the model was given only to sum it up: it has not worked on that
+    const next = [{ role: 'assistant', content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'read', arguments: '{"path":"a.c","offset":3}' } }] }, { role: 'tool', tool_call_id: 'c2', content: 'Read file a.c, lines 3-4\n3: c\n4: d\n[Output truncated. Continue reading with offset: 5]' }];
+    assert.equal((await ask([...talk, ...next, first])).status, 200);
+    assert.match(String(((await ask([{ role: 'user', content: '<conversation-checkpoint>\n…' }])).body.messages as Array<{ content: string }>)[0].content), /- (?:\/p\/|[A-Z]:\\p\\)a\.c: lines 1-2 – go on with offset=3$/);
+  });
+
   describe('a file larger than the window, which OpenCode reads in parts of 50 KB', () => {
     const LINES = 3000;
+    const CHECKPOINT = '<conversation-checkpoint>\n…\n</conversation-checkpoint>';
     /** a part as OpenCode's read tool gives it */
-    const read = (from: number, to: number, file = '/p/radio.cpp', of = LINES) => `<path>${file}</path>\n<type>file</type>\n<content>\n${Array.from({ length: to - from + 1 }, (_, i) => `${from + i}: ${'x'.repeat(55)}`).join('\n')}\n\n${to < of ? `(Output capped at 50 KB. Showing lines ${from}-${to}. Use offset=${to + 1} to continue.)` : `(End of file - total ${of} lines)`}\n</content>\n\n<system-reminder>\nThe rules of the folder\n</system-reminder>`;
+    const read = (from: number, to: number, file = '/p/radio.cpp', of = LINES) => `Read file ${file}, lines ${from}-${to}\n${Array.from({ length: to - from + 1 }, (_, i) => `${from + i}: ${'x'.repeat(55)}`).join('\n')}${to < of ? `\n[Output truncated. Continue reading with offset: ${to + 1}]` : ''}`;
     const call = (id: string, name: string, args: unknown) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
-    const part = (id: string, offset: number, text: string) => [call(id, 'read', { filePath: '/p/radio.cpp', offset }), { role: 'tool', tool_call_id: id, content: text }];
-    const talk = async (models: MockModel[] = [good('m1')], gw: ConstructorParameters<typeof LlmGateway>[2] = {}) => {
+    const part = (id: string, offset: number, text: string) => [call(id, 'read', { path: '/p/radio.cpp', offset }), { role: 'tool', tool_call_id: id, content: text }];
+    const talk = async (models: MockModel[] = [good('m1')], gw: ConstructorParameters<typeof LlmGateway>[2] = {}, cwd?: string, ownScreen?: boolean) => {
       const { g, sa } = await setup({ a: models }, {}, gw);
-      const k = g.issueKey({ purpose: 'session' });
+      const k = g.issueKey({ purpose: 'session', ...(cwd ? { cwd } : {}), ...(ownScreen ? { ownScreen } : {}) });
       const ask = async (messages: unknown[], { session = 's1', parent, model = 'auto-32768', stream = false, signal }: { session?: string; parent?: string; model?: string; stream?: boolean; signal?: AbortSignal } = {}) => {
         const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, ...(session ? { 'x-opencode-session-id': session } : {}), ...(parent ? { 'x-opencode-parent-session-id': parent } : {}) }, body: JSON.stringify({ model, stream, messages, tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }] }) });
         const text = await res.text();
@@ -128,7 +199,7 @@ describe('LLM gateway', () => {
     const user = (text: string) => ({ role: 'user', content: text });
     /** what a request says of the parts that are gone (its last line but the files written) */
     const told = (r: { sent: Array<{ content: string }> }) => /- .*: lines .*/.exec(r.sent[0].content)?.[0];
-    const step = (over: Partial<Parameters<LlmGateway['stepDone']>[2]> = {}) => ({ title: 'radio.py', kind: 'edit' as const, paths: ['/p/radio.py'], input: { filePath: '/p/radio.py' }, output: 'Edit applied successfully.', ...over });
+    const step = (over: Partial<Parameters<LlmGateway['stepDone']>[2]> = {}) => ({ title: 'radio.py', kind: 'edit' as const, paths: ['/p/radio.py'], input: { path: '/p/radio.py' }, output: 'Edit applied successfully.', ...over });
 
     it('a part is cut to a fifth of the window, by whole lines, with where to go on; what fits is as it was, and so is everything in a large window', async () => {
       const { ask } = await talk();
@@ -138,34 +209,74 @@ describe('LLM gateway', () => {
       assert.ok(got.length < 25_500 && got.length > 23_000, `${got.length} characters`);
       const last = [...got.matchAll(/^(\d+): x{55}$/gm)].map((m) => Number(m[1]));
       assert.deepEqual(last, Array.from({ length: last.length }, (_, i) => i + 1), 'whole lines, none left out');
-      assert.match(got, new RegExp(`\\n\\n\\(Output capped at 24 KB[^\\n]*Showing lines 1-${last.length}\\. Use offset=${last.length + 1} to continue\\.[^\\n]*\\)\\n</content>\\n\\n<system-reminder>\\nThe rules of the folder\\n</system-reminder>$`));
+      assert.match(got, new RegExp(`^Read file /p/radio\\.cpp, lines 1-${last.length}\\n1: [^]*\\n\\n\\(The context window has room for these lines at once\\. [^\\n]*\\)\\n\\[Output truncated\\. Continue reading with offset: ${last.length + 1}\\]$`));
+      // (Kurultay's part in OpenCode says it in the same words, where the file is read: they are taken off again by them)
+      const [, note] = /^const NOTE = '(.*)';$/m.exec(readFileSync(fileURLToPath(new URL('../../../agents/opencode/server.js', import.meta.url)), 'utf8'))!;
+      assert.ok(got.includes(`\n\n${note}\n[Output truncated.`));
       assert.doesNotMatch(got, /783/);
       assert.deepEqual(sent[4], messages[4]);
       assert.deepEqual((await ask(messages, { session: 'in a large window', model: 'auto-131072' })).sent, messages);
       assert.deepEqual((await ask(messages, { session: '' })).sent, messages, 'an agent that does not name its conversation');
       // the answer of another tool keeps its beginning and its end
       const log = `START ${'y'.repeat(50_000)} END`;
-      const other = (await ask([user('Test it'), call('t1', 'bash', { command: 'npm test' }), { role: 'tool', tool_call_id: 't1', content: log }])).sent[2].content;
+      const other = (await ask([user('Test it'), call('t1', 'shell', { command: 'npm test' }), { role: 'tool', tool_call_id: 't1', content: log }])).sent[2].content;
       assert.match(other, /^START y+\n…\[\d+ characters cut\]…\ny+ END$/);
       assert.ok(other.length < 25_000);
+    });
+
+    it('asked for the summary, it leaves the last steps out: what is before them goes out as it was, nothing was shortened yet', async () => {
+      const { ask } = await talk();
+      const parts = [part('c1', 1, read(1, 300)), part('c2', 301, read(301, 600)), part('c3', 601, read(601, 900))];
+      const [some, all] = [2, 3].map((n) => [user('Convert it'), ...parts.slice(0, n).flat()]);
+      const wanted = user('You MUST summarize the conversation above into a structured summary that another agent goes on with.');
+      assert.deepEqual((await ask(all)).sent, all);
+      assert.deepEqual((await ask([...some, wanted])).sent, [...some, wanted]);
+      assert.equal(told(await ask([user(CHECKPOINT)])), '- /p/radio.cpp: lines 1-900 – go on with offset=901');
+    });
+
+    it('a line that is longer than the room is given as it is: at the end of a file there is nothing to go on with', async () => {
+      const { ask } = await talk();
+      const one = 'x'.repeat(30_000);
+      const end = `Read file /p/radio.cpp, lines 50-51\n50: a\n51: ${one}`;
+      const messages = [user('Read it'), ...part('c1', 1, `Read file /p/radio.cpp, lines 1-1\n1: ${one}`), ...part('c2', 51, end.replace('50-51\n50: a\n', '51-51\n'))];
+      assert.deepEqual((await ask(messages)).sent, messages);
+      assert.equal(told(await ask([user('Read it')])), undefined, 'it was read to its end');
+      // (with lines before it, it comes alone the next time)
+      assert.match((await ask([user('Read it'), ...part('c3', 50, end)], { session: 's2' })).sent[2].content, /^Read file \/p\/radio\.cpp, lines 50-50\n50: a\n\n\(The context[^]*offset: 51\]$/);
     });
 
     it('what it read before the conversation was shortened is told, with where to go on and the files it wrote; not while it is there, not to a sub-agent and not after the next message of the person', async () => {
       const { g, k, ask } = await talk();
       const first = [user('Convert it'), ...part('c1', 1, read(1, 300)), ...part('c2', 301, read(301, 600))];
       assert.deepEqual((await ask(first)).sent, first);
-      const wrote = [...first, call('w1', 'write', { filePath: '/p/radio.py', content: 'x = 1' }), { role: 'tool', tool_call_id: 'w1', content: 'Wrote file successfully.' }];
+      const wrote = [...first, call('w1', 'write', { path: '/p/radio.py', content: 'x = 1' }), { role: 'tool', tool_call_id: 'w1', content: 'Created file successfully: /p/x.py' }];
       assert.deepEqual((await ask(wrote)).sent, wrote);
-      const short = [user('What did we do so far?'), { role: 'assistant', content: 'A summary' }];
+      const short = [user(CHECKPOINT), { role: 'assistant', content: 'A summary' }];
       const { sent } = await ask(short);
       assert.deepEqual(sent.slice(1), short.slice(1));
-      assert.match(sent[0].content, /^What did we do so far\?\n\n\[Kurultay\] You read these parts .*\n- \/p\/radio\.cpp: lines 1-600 – go on with offset=601\nFiles you wrote or changed since the message: \/p\/radio\.py$/s);
+      assert.match(sent[0].content, /^<conversation-checkpoint>\n…\n<\/conversation-checkpoint>\n\n\[Kurultay\] You read these parts .*\n- \/p\/radio\.cpp: lines 1-600 – go on with offset=601\nFiles you wrote or changed since the message: \/p\/radio\.py$/s);
       const on = [...short, ...part('c3', 601, read(601, 900)), ...part('c4', 2990, read(2990, LINES))];
       assert.match((await ask(on)).sent[0].content, /lines 1-600 – go on with offset=601\n/, 'what is there is not told');
       assert.match((await ask(short)).sent[0].content, /lines 1-900, 2990-3000 – go on with offset=901\n/);
       assert.deepEqual((await ask(short, { session: 'its sub-agent' })).sent, short);
       g.messageGoes(k, 's1');
       assert.deepEqual((await ask(short)).sent, short);
+    });
+
+    it('its own screen (kurultay tui), where nobody says when a message is sent: the result of a sub-agent is none, a message beside it is', async () => {
+      const { ask } = await talk([good('m1')], {}, undefined, true);
+      const start = [user('Convert it')];
+      await ask([...start, ...part('c1', 1, read(1, 300))]);
+      const lines = '- /p/radio.cpp: lines 1-300 – go on with offset=301';
+      assert.equal(told(await ask([...start, call('s', 'subagent', {}), { role: 'tool', tool_call_id: 's', content: 'It has ended.' }])), lines);
+      const result = user('<background-result kind="subagent" session="x">\nDone.\n</background-result>');
+      const looks = (id: string) => [call(id, 'shell', { command: 'ls' }), { role: 'tool', tool_call_id: id, content: 'a.c' }];
+      const on = [...start, call('s', 'subagent', {}), { role: 'tool', tool_call_id: 's', content: 'It has ended.' }, result];
+      await ask(on);
+      assert.equal(told(await ask([...on, ...looks('l')])), lines);
+      const next = [...on, ...looks('l'), user('Now something else.'), result];
+      await ask(next);
+      assert.equal(told(await ask([...next, ...looks('m')])), undefined);
     });
 
     it('one that begins again each time ends the turn after three rounds – one that reads on, or does anything else, does not', async () => {
@@ -179,7 +290,7 @@ describe('LLM gateway', () => {
         return [a.status, b.status, b.text] as const;
       };
       for (const offset of [1, 301, 601, 901, 1201, 1501]) assert.deepEqual((await round(offset)).slice(0, 2), [200, 200]);
-      for (let i = 0; i < 6; i++) assert.deepEqual((await round(1, [call(`b${i}`, 'edit', { filePath: '/p/radio.py', newString: `x = ${i}` }), { role: 'tool', tool_call_id: `b${i}`, content: 'Edited.' }])).slice(0, 2), [200, 200]);
+      for (let i = 0; i < 6; i++) assert.deepEqual((await round(1, [call(`b${i}`, 'edit', { path: '/p/radio.py', newString: `x = ${i}` }), { role: 'tool', tool_call_id: `b${i}`, content: 'Edited /p/radio.py (1 replacement)' }])).slice(0, 2), [200, 200]);
       // (the shortening after the last edit was the first with nothing new)
       assert.deepEqual((await round(1)).slice(0, 2), [200, 200]);
       const [read1, end, why] = await round(1);
@@ -211,10 +322,10 @@ describe('LLM gateway', () => {
         const got = await ask(messages, { stream: status === 'broken', ...(what === 'stopped' ? { signal: AbortSignal.timeout(200) } : {}) }).then((r) => r.status, () => 'broken');
         assert.equal(got, status, what);
         reply = undefined;
-        assert.equal(told(await ask([user('What did we do so far?')])), '- /p/radio.cpp: lines 1-300 – go on with offset=301', what);
+        assert.equal(told(await ask([user(CHECKPOINT)])), '- /p/radio.cpp: lines 1-300 – go on with offset=301', what);
         // (it is read now)
-        await ask([user('What did we do so far?'), ...part('c3', 301, read(301, 600))]);
-        assert.equal(told(await ask([user('What did we do so far?')])), '- /p/radio.cpp: lines 1-600 – go on with offset=601', what);
+        await ask([user(CHECKPOINT), ...part('c3', 301, read(301, 600))]);
+        assert.equal(told(await ask([user(CHECKPOINT)])), '- /p/radio.cpp: lines 1-600 – go on with offset=601', what);
       }
     });
 
@@ -240,13 +351,13 @@ describe('LLM gateway', () => {
       const start = [user('Convert it')];
       let n = 0;
       const round = async (done?: Parameters<LlmGateway['stepDone']>[2]) => {
-        const failed = [call(`e${n}`, 'edit', { filePath: '/p/never.cpp', newString: 'x' }), { role: 'tool', tool_call_id: `e${n}`, content: 'Could not find oldString in the file.' }];
+        const failed = [call(`e${n}`, 'edit', { path: '/p/never.cpp', newString: 'x' }), { role: 'tool', tool_call_id: `e${n}`, content: 'Could not find the text in the file.' }];
         await ask([...start, ...part(`c${n++}`, 1, read(1, 300)), ...failed]);
         if (done) g.stepDone(k, 's1', done);
         return ask(start);
       };
       for (let i = 0; i < 6; i++) {
-        const r = await round(step({ input: { filePath: '/p/radio.py', newString: `x = ${i}` } }));
+        const r = await round(step({ input: { path: '/p/radio.py', newString: `x = ${i}` } }));
         assert.equal(r.status, 200);
         assert.match(r.sent[0].content, /\nFiles you wrote or changed since the message: \/p\/radio\.py$/);
       }
@@ -302,7 +413,7 @@ describe('LLM gateway', () => {
       const start = [user('Convert it')];
       let n = 0;
       const lines = async (from: number, to: number, by = 0) => {
-        await ask([...start, call(`c${n}`, 'read', { filePath: file, offset: from }), { role: 'tool', tool_call_id: `c${n++}`, content: read(from, to, file, of) }]);
+        await ask([...start, call(`c${n}`, 'read', { path: file, offset: from }), { role: 'tool', tool_call_id: `c${n++}`, content: read(from, to, file, of) }]);
         if (by) change(by);
         const r = await ask(start);
         return r.status === 200 ? told(r)?.replace(`- ${file}: `, '') : r.status;
@@ -329,7 +440,7 @@ describe('LLM gateway', () => {
       const file = join(dir, 'server.log');
       writeFileSync(file, `${'x'.repeat(99)}\n`.repeat(101_000));
       const start = [user('Look at it')];
-      await ask([...start, call('c1', 'read', { filePath: file, offset: 2000 }), { role: 'tool', tool_call_id: 'c1', content: read(2000, 2100, file) }]);
+      await ask([...start, call('c1', 'read', { path: file, offset: 2000 }), { role: 'tool', tool_call_id: 'c1', content: read(2000, 2100, file) }]);
       appendFileSync(file, 'one more\n'.repeat(50));
       assert.equal(told(await ask(start)), `- ${file}: lines 2000-2100 – go on with offset=2101`);
     });
@@ -338,16 +449,16 @@ describe('LLM gateway', () => {
       const { ask, g, k } = await talk([good('m1', { ctx: 32_768 })]);
       const files = ['a', 'b', 'c', 'd'].map((x) => `/p/${x}.ts`);
       const small = read(1, 20, '/p/small.ts', 20);
-      const tools = (id: string, from: number, to: number) => [{ role: 'assistant', content: '', tool_calls: [...files, '/p/small.ts'].map((filePath) => ({ id: `${id}${filePath}`, type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath, offset: from }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: `${id}${f}`, content: read(from, to, f, 800) })), { role: 'tool', tool_call_id: `${id}/p/small.ts`, content: small }];
+      const tools = (id: string, from: number, to: number) => [{ role: 'assistant', content: '', tool_calls: [...files, '/p/small.ts'].map((path) => ({ id: `${id}${path}`, type: 'function', function: { name: 'read', arguments: JSON.stringify({ path, offset: from }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: `${id}${f}`, content: read(from, to, f, 800) })), { role: 'tool', tool_call_id: `${id}/p/small.ts`, content: small }];
       const rules = { role: 'system', content: 'r'.repeat(20_000) };
       const first = [rules, user('Read them'), ...tools('t', 1, 800)];
       const { status, sent } = await ask(first);
       assert.equal(status, 200);
-      const last = sent.slice(3, 7).map((m) => Number(/Use offset=(\d+) to continue/.exec(m.content)?.[1]) - 1);
+      const last = sent.slice(3, 7).map((m) => Number(/Continue reading with offset: (\d+)\]$/.exec(m.content)?.[1]) - 1);
       assert.ok(Math.min(...last) > 180 && Math.max(...last) - Math.min(...last) <= 1, `${last}`);
       assert.equal(sent[7].content, small);
       // … with the next parts, and with the next message of the person
-      const next = await ask([...first, call('t2', 'read', { filePath: '/p/e.ts' }), { role: 'tool', tool_call_id: 't2', content: read(1, 30, '/p/e.ts', 30) }]);
+      const next = await ask([...first, call('t2', 'read', { path: '/p/e.ts' }), { role: 'tool', tool_call_id: 't2', content: read(1, 30, '/p/e.ts', 30) }]);
       g.messageGoes(k, 's1');
       for (const r of [next, await ask([...first, user('And now?')])]) assert.deepEqual([r.status, r.sent.slice(0, 8)], [200, sent]);
       // (one long one and a few short ones: they fit)
@@ -355,8 +466,8 @@ describe('LLM gateway', () => {
       assert.deepEqual((await ask(some, { session: 's2' })).sent, some);
       // next to no room: it is shortened first, they do not come line by line
       assert.equal((await ask([{ role: 'system', content: 'r'.repeat(90_000) }, user('Read them'), ...tools('u', 1, 800)])).status, 400);
-      const { sent: again } = await ask([rules, user('What did we do so far?'), ...tools('u', 1, 800)]);
-      assert.deepEqual(again.slice(3, 7).map((m) => Number(/Use offset=(\d+) to continue/.exec(m.content)?.[1]) - 1), last);
+      const { sent: again } = await ask([rules, user(CHECKPOINT), ...tools('u', 1, 800)]);
+      assert.deepEqual(again.slice(3, 7).map((m) => Number(/Continue reading with offset: (\d+)\]$/.exec(m.content)?.[1]) - 1), last);
     });
 
     it('only parts of files that come together share the room: what commands said is whole, it cannot be read on, and so is what was read before the app was started again', async () => {
@@ -366,13 +477,13 @@ describe('LLM gateway', () => {
         { role: 'assistant', content: '', tool_calls: all.map(([name, args], i) => ({ id: `t${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) },
         ...all.map(([, , content], i) => ({ role: 'tool', tool_call_id: `t${i}`, content })),
       ];
-      const run = (command: string): [string, object, string] => ['bash', { command }, `${'ok '.repeat(3300)}FAILED ${command} ${'ok '.repeat(3300)}`];
-      const file = (filePath: string): [string, object, string] => ['read', { filePath }, read(1, 400, filePath, 400)];
+      const run = (command: string): [string, object, string] => ['shell', { command }, `${'ok '.repeat(3300)}FAILED ${command} ${'ok '.repeat(3300)}`];
+      const file = (path: string): [string, object, string] => ['read', { path }, read(1, 400, path, 400)];
       const tests = [system(36_000), user('Run them'), ...together(run('unit'), run('jira'), run('lint'))];
       assert.deepEqual((await ask(tests)).sent, tests);
       const { status, sent } = await ask([user('Look'), ...together(run('unit'), file('/p/a.ts'), run('jira'), file('/p/b.ts'), file('/p/c.ts'))], { session: 's2' });
       assert.deepEqual([status, sent[2].content, sent[4].content], [200, run('unit')[2], run('jira')[2]]);
-      for (const i of [3, 5, 6]) assert.match(sent[i].content, /Use offset=\d+ to continue/);
+      for (const i of [3, 5, 6]) assert.match(sent[i].content, /Continue reading with offset: \d+\]$/);
       const before = [system(28_000), user('Look'), ...['a', 'b', 'c'].flatMap((x) => part(x, 1, read(1, 390, `/p/${x}.ts`, 390)))];
       assert.deepEqual((await ask([...before, { role: 'assistant', content: 'Done.' }, user('And now?')], { session: 's3' })).sent.slice(0, before.length), before);
     });
@@ -381,7 +492,7 @@ describe('LLM gateway', () => {
       for (const [n, ctx] of [[2, 32_768], [3, 32_768], [6, 131_072]] as const) {
         const { ask } = await talk([good('m1', { ctx })]);
         const files = Array.from({ length: n }, (_, i) => `/p/${i}.log`);
-        const { status, sent } = await ask([user('Compare them'), { role: 'assistant', content: '', tool_calls: files.map((filePath) => ({ id: filePath, type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: f, content: read(1, 800, f, 800).replaceAll('x'.repeat(55), '2026-12-27 13:51:02.123 868.100 MHz seq=100457 rssi=-61') }))], { model: `auto-${ctx}` });
+        const { status, sent } = await ask([user('Compare them'), { role: 'assistant', content: '', tool_calls: files.map((path) => ({ id: path, type: 'function', function: { name: 'read', arguments: JSON.stringify({ path }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: f, content: read(1, 800, f, 800).replaceAll('x'.repeat(55), '2026-12-27 13:51:02.123 868.100 MHz seq=100457 rssi=-61') }))], { model: `auto-${ctx}` });
         const { tokens } = tokensAtMost(sent.map((m) => m.content).join('\n'));
         assert.equal(status, 200);
         assert.ok(tokens > ctx / 2 && tokens < ctx - 1024, `${n} files: ${tokens} tokens in a window of ${ctx}`);
@@ -392,7 +503,7 @@ describe('LLM gateway', () => {
       for (const [model, alone] of [['auto-32768', '- /p/radio.cpp: lines 1-300 – go on with offset=301'], ['auto-131072', undefined]] as const) {
         const { ask } = await talk([good('m1', { ctx: 131_072 })]);
         const start = [user('Change a.ts')];
-        const whole = (id: string) => [call(id, 'read', { filePath: '/p/a.ts' }), { role: 'tool', tool_call_id: id, content: read(1, 40, '/p/a.ts', 40) }];
+        const whole = (id: string) => [call(id, 'read', { path: '/p/a.ts' }), { role: 'tool', tool_call_id: id, content: read(1, 40, '/p/a.ts', 40) }];
         await ask([...start, ...whole('a1'), ...whole('a2')], { model });
         assert.deepEqual((await ask(start, { model })).sent, start);
         await ask([...start, ...part('c1', 1, read(1, 300))], { model });
@@ -421,13 +532,21 @@ describe('LLM gateway', () => {
       assert.equal(told(await other.ask(start)), '- /p/radio.cpp: lines 2500-3000 – go on with offset=1');
     });
 
-    it('a file whose lines just fit is given whole, with the line that ends it', async () => {
+    it('a file whose lines just fit is given whole, with the lines that say where to go on; a file of one name however it is called', async () => {
       const { ask } = await talk();
-      const file = read(1, 203, '/p/a.ts', 203);
-      const [from, to, end] = ['1: ', '\n\n(End of file', '\n</content>'].map((x) => file.indexOf(x));
-      assert.ok(to - from <= 12_288 && end - from > 12_288, `${to - from} and ${end - from} characters in a window of 16K`);
-      const messages = [user('Read it'), call('a1', 'read', { filePath: '/p/a.ts' }), { role: 'tool', tool_call_id: 'a1', content: file }];
+      const file = read(1, 203, '/p/a.ts', 300);
+      const rows = file.slice(file.indexOf('1: '), file.indexOf('\n[Output'));
+      assert.ok(rows.length <= 12_288 && file.length > 12_288, `${rows.length} of ${file.length} characters in a window of 16K`);
+      const messages = [user('Read it'), call('a1', 'read', { path: '/p/a.ts' }), { role: 'tool', tool_call_id: 'a1', content: file }];
       assert.deepEqual((await ask(messages, { model: 'auto-16384' })).sent, messages);
+      // (what OpenCode was asked for past the end of a file says so in its first line)
+      const end = 'Read file a.ts, lines 299-300 (offset 900 is past the end; the file has 300 lines)\n299: x\n300: x';
+      assert.equal((await ask([user('Read it'), call('a2', 'read', { path: 'a.ts', offset: 900 }), { role: 'tool', tool_call_id: 'a2', content: end }], { session: 's2' })).sent[2].content, end);
+      const cwd = mkdtempSync(join(tmpdir(), 'k-long-read-'));
+      const names = await talk(undefined, undefined, cwd);
+      const file2 = join(cwd, 'src', 'a.ts');
+      await names.ask([user('Read it'), call('b1', 'read', { path: 'src/a.ts' }), { role: 'tool', tool_call_id: 'b1', content: read(1, 100, 'src/a.ts') }, call('b2', 'read', { path: file2, offset: 101 }), { role: 'tool', tool_call_id: 'b2', content: read(101, 200, file2) }]);
+      assert.equal(told(await names.ask([user('Read it')])), `- ${file2}: lines 1-200 – go on with offset=201`);
     });
 
     it('a part is cut for the model the request goes to, when its window is smaller than the one the agent was told', async () => {
@@ -453,7 +572,7 @@ describe('LLM gateway', () => {
     it('the first message only changes when the conversation is shortened again: a file written since is named then', async () => {
       const { ask, g, k } = await talk();
       const start = [user('Convert it')];
-      const write = (n: number) => [call(`w${n}`, 'write', { filePath: `/p/new${n}.py`, content: 'x' }), { role: 'tool', tool_call_id: `w${n}`, content: 'Wrote file successfully.' }];
+      const write = (n: number) => [call(`w${n}`, 'write', { path: `/p/new${n}.py`, content: 'x' }), { role: 'tool', tool_call_id: `w${n}`, content: 'Created file successfully: /p/x.py' }];
       await ask([...start, ...part('c1', 1, read(1, 300)), ...write(0)]);
       const [{ content }] = (await ask(start)).sent;
       assert.match(content, /\nFiles you wrote or changed since the message: \/p\/new0\.py$/);
@@ -499,6 +618,7 @@ describe('LLM gateway', () => {
     await chat(g, k, { model: 'm2@a', messages: msg(), stream: false });
     assert.ok(tokensPerSecond('m2@a') > 0, 'an answer in one piece: its completion tokens');
     assert.equal(streamedPieces('data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":""}}]}\n\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n'), 2, 'only the pieces with something in them');
+    assert.equal(streamedPieces('data: {"choices": [{"delta": {"content": "a"}}]}\n\ndata: {"choices": [{"delta": {"role": "assistant", "content": null}}]}\n\ndata: {"choices": [{"delta": {"content": ""}}]}\n\ndata: {"choices": [{"delta": {"tool_calls": []}}]}\n\ndata: {"choices": [{"delta": {"content": null, "tool_calls": [{"index": 0}]}}]}\n\n'), 2, 'a server that puts a blank behind each colon');
   });
 
   it('a non-streamed answer passes through as JSON', async () => {
@@ -560,6 +680,52 @@ describe('LLM gateway', () => {
     assert.equal(r2.get('slow2@a')!.health.circuitOpenUntil <= Date.now(), true);
   });
 
+  it('an error a server says in a stream that began well is one: too long is told as too long, a failure of its own is another model\'s to answer, a wrong request is told at once', async () => {
+    const says = (message: string, code?: number): MockReply => ({ raw: `data: ${JSON.stringify({ error: { message, ...(code ? { code } : {}) } })}\n\ndata: [DONE]\n\n` });
+    const ask = async (...a: Parameters<typeof says>) => {
+      const { g, router } = await setup({ a: [good('m1', { handler: () => says(...a) })], b: [good('m2', { ctx: 48_000 })] }, { 'm1@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+      const r = await chat(g, g.issueKey({ purpose: 'jira' }), { model: 'm1@a', messages: msg(), stream: true });
+      return { ...r, paused: router.get('m1@a')!.health.circuitOpenUntil > 0 };
+    };
+    // LM Studio, when the loaded model has a smaller window than the one it was said to have
+    const long = await ask('The number of tokens to keep from the initial prompt is greater than the context length (n_keep: 40000 >= n_ctx: 32768)');
+    assert.ok(isTooLong(long.text) && long.status === 400, `${long.status} ${long.text}`);
+    for (const code of [400, 500, undefined]) assert.equal((await ask('EngineCore encountered an issue. See stack trace (above) for the root cause.', code)).model, 'm2@b', String(code));
+    const wrong = await ask('Conversation roles must alternate', 400);
+    assert.deepEqual([wrong.status, /roles must alternate/.test(wrong.text), wrong.paused], [400, true, false], wrong.text);
+  });
+
+  it('a server that refuses only because the answer has no room beside the request: it is asked once more with the room it names – one that has none is told as too long', async () => {
+    const rooms: Array<[number, number]> = [];
+    let least = false;
+    // (it takes more tokens for the text than the estimate; no usage)
+    const strict = (id: string): MockModel => good(id, { ctx: 32_768, handler: (r) => {
+      const [has, room] = [Math.round(JSON.stringify(r.body.messages).length * 0.4), r.body.max_tokens as number];
+      rooms.push([has, room]);
+      const said = least ? `you requested ${room} output tokens and your prompt contains at least ${32_769 - room} input tokens, for a total of at least 32769 tokens.` : `you requested ${has + room} tokens (${has} in the messages, ${room} in the completion). Please reduce the length of the messages or completion.`;
+      return has + room > 32_768 ? { status: 400, error: `This model's maximum context length is 32768 tokens. However, ${said}` } : { content: 'Yes.' };
+    } });
+    const { g } = await setup({ a: [strict('m1')] });
+    const k = g.issueKey({ purpose: 'session' });
+    const tools = [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }];
+    const fits = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(12_500)), max_tokens: 20_000, stream: true, tools });
+    assert.equal(fits.status, 200, `${JSON.stringify(rooms)} ${fits.text.slice(0, 300)}`);
+    assert.equal(rooms.length, 2);
+    assert.ok(rooms[1]![1] <= 32_768 - rooms[1]![0] && rooms[1]![1] > 32_768 - rooms[1]![0] - 100, JSON.stringify(rooms));
+    rooms.length = 0;
+    const long = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(16_000)), max_tokens: 20_000, stream: true, tools });
+    assert.deepEqual([long.status, isTooLong(long.text), rooms.length], [400, true, 1], `${JSON.stringify(rooms)} ${long.text.slice(0, 300)}`);
+    // (the summary of a conversation needs its room: half of one is worse than none)
+    rooms.length = 0;
+    const sum = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(15_000)), max_tokens: 20_000, stream: true });
+    assert.deepEqual([sum.status, isTooLong(sum.text), rooms.length], [400, true, 1], `${JSON.stringify(rooms)} ${sum.text.slice(0, 300)}`);
+    // (one that stopped counting there says no count: the least there is)
+    least = true;
+    rooms.length = 0;
+    const some = await chat(g, k, { model: 'auto', messages: msg('word '.repeat(15_000)), max_tokens: 20_000, stream: true, tools });
+    assert.deepEqual([some.status, rooms.at(-1)![1], rooms.length], [200, 1024, 2], `${JSON.stringify(rooms)} ${some.text.slice(0, 300)}`);
+  });
+
   // the rules of a chosen model: it is left only when the person says so
   const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
   const asker = (answer: (m: StuckModel, n: number) => StuckAnswer | undefined) => {
@@ -572,6 +738,28 @@ describe('LLM gateway', () => {
     });
     return { asked, onStuck };
   };
+
+  it('only a helper is left beside the model that does not answer: it is offered – and never beside another model', async () => {
+    for (const more of [[], [good('two')]]) {
+      const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) }), ...more], b: [good('helper')] }, { 'mine@a': best }, { firstByteMs: 300 });
+      router.get('helper@b')!.override = { roles: ['fast'], rolesOnly: true };
+      const { asked, onStuck } = asker((m) => ({ model: m.others[0]! }));
+      const k = g.issueKey({ purpose: 'session', onStuck });
+      const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true, tools: [{ type: 'function', function: { name: 'x' } }] });
+      assert.deepEqual([asked[0]?.others, r.model], more.length ? [['two@a'], 'two@a'] : [['helper@b'], 'helper@b']);
+    }
+    // (one that is paused is no choice)
+    const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) })], b: [good('helper')] }, { 'mine@a': best }, { firstByteMs: 300, retryMs: 60_000 });
+    Object.assign(router.get('helper@b')!, { override: { roles: ['fast'], rolesOnly: true } });
+    router.get('helper@b')!.health.circuitOpenUntil = Date.now() + 60_000;
+    const { asked, onStuck } = asker(() => undefined);
+    const c = new AbortController();
+    const waits = assert.rejects(chat(g, g.issueKey({ purpose: 'session', onStuck }), { model: 'auto', messages: msg(), stream: true }, c.signal));
+    while (!asked.length) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(asked[0]!.others, []);
+    c.abort();
+    await waits;
+  });
 
   it('a chosen model that does not answer: the person is asked, and the run goes on with the model they pick until its turn ends', async () => {
     const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'mine@a': best }, { firstByteMs: 300 });
@@ -1177,11 +1365,11 @@ describe('LLM gateway', () => {
       assert.equal((await chat(g, k2, { model: 'auto-131072', messages: msg('word '.repeat(40_000)), tools })).status, 503);
     });
 
-    it('a conversation that is too long again and again: after three times the turn ends, in words OpenCode does not shorten for – what it sends twice is given once', async () => {
+    it('a conversation that is too long again and again: after three times the turn ends, in words OpenCode does not shorten for', async () => {
       const long = 'word '.repeat(8000);
       const refused: string[] = [];
       for (const [name, handler] of [['by its length', undefined], ['by its server', () => ({ status: 400, error: "This model's maximum context length is 16384 tokens. However, you requested 17000 tokens." })]] as const) {
-        const { g, sa } = await setup({ a: [good('small', { ctx: 16_384, handler: (r) => (r.tools?.length ? handler?.() : { content: 'A summary' }) })] });
+        const { g } = await setup({ a: [good('small', { ctx: 16_384, handler: (r) => (r.tools?.length ? handler?.() : { content: 'A summary' }) })] });
         const k = g.issueKey({ purpose: 'session' });
         const ask = async (of: string, messages: unknown[], more: Record<string, unknown> = { tools }) => {
           const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': of }, body: JSON.stringify({ model: 'auto-16384', messages, ...more }) });
@@ -1198,15 +1386,12 @@ describe('LLM gateway', () => {
           assert.equal(last.status, 400);
           refused.push(last.text);
         }
-        if (handler) continue;
-        assert.equal((await ask('s1', [...talk(10), { role: 'user', content: long }, { role: 'user', content: long }])).status, 200);
-        assert.equal((sa.log.at(-1)!.body.messages as unknown[]).length, 4);
       }
       for (const text of refused) {
         assert.match(text, /The conversation does not get short enough for the context window of the model \(asked for it 3 times\): about \d+ tokens, and the (?:largest )?window of the models? is 16384/);
         assert.ok(isTooLong(text), 'a review makes its parts smaller for it');
-        // (of the words OpenCode 1.19 shortens a conversation for)
-        assert.doesNotMatch(text, /prompt is too long|exceeds the context window|maximum context length|context[_ ]length[_ ]exceeded|too many tokens|token limit exceeded|reduce the length/i);
+        // (of the words OpenCode 2.7 shortens a conversation for)
+        assert.doesNotMatch(text, /prompt is too long|exceeds the context window|maximum context length|context[_ ]length[_ ]exceeded|too many tokens|token limit exceeded|reduce the length|context window (?:exceeded|exceeds)|exceeds the limit of \d|request too large/i);
       }
     });
 
@@ -1340,6 +1525,22 @@ describe("Kurultay's MCP server", () => {
     }
     // read before: no wait at all
     assert.equal(await g.toolsListed(key, 1), true);
+    // an answer that is still on its way (a busy computer) is not read
+    const slow = g.issueKey({ purpose: 'session', tools: [tool] });
+    const { end } = ServerResponse.prototype;
+    let out = false;
+    ServerResponse.prototype.end = function (this: ServerResponse, ...a: unknown[]) {
+      setTimeout(() => { out = true; (end as (...x: unknown[]) => unknown).apply(this, a); }, 150);
+      return this;
+    } as typeof end;
+    try {
+      const before = g.toolsListed(slow, 10_000).then((ok) => [ok, out]);
+      const r = await fetch(g.toolsUrl, { headers: { authorization: `Bearer ${slow}` } });
+      assert.equal(((await r.json()) as { tools: unknown[] }).tools.length, 1);
+      assert.deepEqual(await before, [true, true]);
+    } finally {
+      ServerResponse.prototype.end = end;
+    }
     // never read: false after the time given
     const late = g.issueKey({ purpose: 'review', tools: [tool] });
     const t1 = Date.now();

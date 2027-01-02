@@ -175,6 +175,40 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(stuck, 'repeated commands'), ['warn'], 'twice in a row without a change');
   });
 
+  it('a model and an agent chosen: the one that worked is the one chosen – another one beside it is worth a look, another one alone is wrong', async () => {
+    const a = await load();
+    const log = (who: string) => `0:00 MODEL works on m2 (your choice)\n0:01 MODEL ${who} 1.2.3 works on it\n0:02 READ reading a.c`;
+    const check = (turns: unknown[], expect: unknown = {}) => a.auditExpect({ expect, turns });
+    const model = (t: Record<string, unknown>) => levels(check([{ n: 2, ...t }]), 'turn 2: the model chosen');
+    assert.deepEqual(model({ on: 'm2', worked: ['m2@b'] }), ['ok']);
+    assert.deepEqual(model({ on: 'm2', worked: ['m2@b', 'm1@a'] }), ['warn'], 'it failed a request, or the choice was not kept');
+    assert.deepEqual(model({ on: 'm2', worked: ['m1@a'] }), ['fail']);
+    assert.deepEqual(model({ on: 'm2', worked: [] }), ['fail']);
+    assert.deepEqual(model({ worked: ['m1@a'] }), [], 'nothing was chosen');
+    assert.deepEqual(levels(check([{ n: 4, on: '', worked: ['m1@a'] }]), 'turn 4: Auto again'), ['ok']);
+    assert.deepEqual(levels(check([{ n: 3, by: 'Agent B', logText: log('Agent B') }, { n: 4, by: 'Agent B', logText: log('Agent A') }, { n: 5, by: 'Agent B', logText: '0:02 READ reading a.c' }]).filter((x) => /the agent chosen/.test(x.check)).map((x) => ({ ...x, check: 'agent' })), 'agent'), ['ok', 'fail', 'fail']);
+    // an issue by its key; so many models in the whole scenario
+    assert.deepEqual(levels(check([{ n: 1, id: 'KUR-1', jira: true, on: 'm2', worked: ['m2@b'] }]), 'KUR-1: the model chosen'), ['ok']);
+    assert.deepEqual(levels(check([{ n: 1, worked: ['m1@a'] }, { n: 2, worked: ['m2@b', 'm1@a'] }], { models: 2 }), 'models'), ['ok']);
+    assert.deepEqual(levels(check([{ n: 1, worked: ['m1@a'] }, { n: 2, worked: ['m1@b'] }], { models: 2 }), 'models'), ['fail'], 'one model at two addresses is one');
+    // several works at once: each its own
+    const work = { work: 'KUR-81', on: 'm2', by: 'Agent B', ran: 'Agent B', status: 'mr', mr: true, branch: 'b', files: [], models: { m2: { answered: 3, failed: 0 } } };
+    const g = (w: object) => a.auditExpect({ expect: { together: true }, turns: [], together: { works: [w], reviews: [{ iid: 1, on: 'm1', by: 'Agent A', ran: 'Agent A 1.2.3', status: 'draft', findings: [], own: [], models: { m1: { answered: 1, failed: 0 }, m2: { answered: 0, failed: 1 } } }], models: {}, posts: 0, branchesKept: true } });
+    assert.deepEqual([levels(g(work), 'KUR-81: the model chosen'), levels(g(work), 'KUR-81: the agent chosen'), levels(g(work), 'review !1: the model chosen'), levels(g(work), 'review !1: the agent chosen')], [['ok'], ['ok'], ['ok'], ['ok']]);
+    // its server did not take the request (a rate limit), the person was asked and went on with another: worth a look, no fault
+    assert.deepEqual(levels(g({ ...work, models: { m2: { answered: 0, failed: 1 }, m1: { answered: 3, failed: 0 } } }), 'KUR-81: the model chosen'), ['warn']);
+    assert.deepEqual(levels(g({ ...work, models: { m2: { answered: 0, failed: 1 } } }), 'KUR-81: the model chosen'), ['fail'], 'and no other one answered');
+    assert.deepEqual([levels(g({ ...work, models: { m1: { answered: 3, failed: 0 } } }), 'KUR-81: the model chosen'), levels(g({ ...work, ran: 'nobody' }), 'KUR-81: the agent chosen')], [['fail'], ['fail']]);
+  });
+
+  it('the model and the agent a step names: the first and the second main model of the run, the other agent; one that is not there is said', async () => {
+    const { modelOf, agentOf } = (await import(new URL('../../../scripts/scenarios.mjs', import.meta.url).href)) as { modelOf: (cfg: unknown, no: unknown) => string | undefined; agentOf: (all: string[], own: string | undefined, named?: string) => string | undefined };
+    const cfg = { endpoints: [{ name: 'a', models: ['m1'] }, { name: 'off', disabled: true, models: ['x'] }, { name: 'r', rolesOnly: true, models: ['y'] }, { name: 'b', models: ['m2'] }] };
+    assert.deepEqual([modelOf(cfg, undefined), modelOf(cfg, 1), modelOf(cfg, 2), modelOf(cfg, 'auto')], [undefined, 'm1', 'm2', '']);
+    assert.throws(() => modelOf({ endpoints: [cfg.endpoints[0]] }, 2), /needs 2 main models, the run has 1/);
+    assert.deepEqual([agentOf(['a', 'b'], 'a', 'other'), agentOf(['a', 'b'], 'b', 'other'), agentOf(['a', 'b'], undefined, 'other'), agentOf(['a', 'b'], 'b'), agentOf(['a', 'b'], undefined)], ['b', 'a', 'b', 'b', undefined]);
+  });
+
   it('a conversation: which turns may change the project', async () => {
     const a = await load();
     const d = 'diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@\n-a\n+b\n';
@@ -213,6 +247,9 @@ describe('scenario audit: how the agent worked', () => {
     // sent to the agent: the file as the agent left it decides
     const sent = a.auditExpect({ expect: { review: { findings: 1, sent: true, fixed: want.fixed } }, turns: [], review: { status: 'done', findings: [{ ...finding, suggestion: undefined }], before: { 'c.py': bug }, sent: { id: 'f1', session: 's1' }, final: { 'c.py': fixedText } } });
     assert.deepEqual(['sent to the agent', 'fixed in the file'].map((c) => levels(sent, c)[0]), ['ok', 'ok']);
+    // it is asked to weigh it first: nothing changes before the person says so
+    const weighed = (changed: string[]) => levels(a.auditExpect({ expect: { review: { sent: true } }, turns: [], review: { status: 'done', findings: [finding], before: { 'c.py': bug }, sent: { id: 'f1', session: 's1' }, weighed: { changed } } }), 'weighed first');
+    assert.deepEqual([weighed([]), weighed(['c.py'])], [['ok'], ['fail']]);
     assert.deepEqual(levels(a.auditExpect({ expect: { review: want }, turns: [] }), 'review'), ['fail'], 'no review ran');
   });
 
@@ -289,18 +326,19 @@ describe('scenario audit: a Jira issue', () => {
     assert.equal(commit(['fix: a', 'KUR-1: b']), 'fail', 'one commit of the agent named its own way');
     assert.equal(commit([]), 'fail');
   });
-
-  it('the review comments on the merge request: answered, resolved, and a commit for them', async () => {
-    const a = await load();
-    const audit = (threads: unknown, commits = ['fix: a', 'fix: b']) => a.auditExpect({ expect: { jira: { threads: { resolved: true, reply: '^Done in', commits: 2 } } }, turns: [], jira: { status: 'merge-request', commits, threads } }).filter((x) => /review comment|commits on/.test(x.check)).map((x) => [x.check, x.level]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: true, replies: ['Done in 1a2b3c4d: `Kalem.java`.\n\n— Kurultay'] }]), [['review comment answered', 'ok'], ['review comment resolved', 'ok'], ['commits on the branch', 'ok']]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: ['No change was made: …'] }], ['fix: a']), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'fail']]);
-    assert.deepEqual(audit([{ id: 'd1', resolved: false, replies: [] }]), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'ok']]);
-    assert.deepEqual(audit(undefined), [['review comment answered', 'fail'], ['commits on the branch', 'ok']]);
-  });
 });
 
 describe('scenario audit: a merge request review', () => {
+  it('Fix with AI: each comment answered, and resolved where that is expected; a commit for them, on its own branch; the work is over', async () => {
+    const a = await load();
+    const audit = (o: Record<string, unknown>) => a.auditExpect({ expect: { fix: { resolved: true, reply: '^Done in', commits: 1 } }, turns: [], fix: { threads: [{ id: 'd1', resolved: true, replies: ['Done in 1a2b3c4d: `Kalem.java`.\n\n— Kurultay'] }], commits: ['fix: a'], closed: true, mainKept: true, ...o } }).map((x) => [x.check, x.level]);
+    assert.deepEqual(audit({}), [['review comment answered', 'ok'], ['review comment resolved', 'ok'], ['commits on the branch', 'ok'], ['work closed', 'ok'], ['target branch', 'ok']]);
+    assert.deepEqual(audit({ threads: [{ id: 'd1', resolved: false, replies: ['No change was made: …'] }], commits: [], closed: false, mainKept: false }), [['review comment answered', 'fail'], ['review comment resolved', 'fail'], ['commits on the branch', 'fail'], ['work closed', 'fail'], ['target branch', 'fail']]);
+    assert.deepEqual(audit({ threads: [{ id: 'd1', resolved: false, replies: [] }], error: 'refused' }).filter((x) => x[1] === 'fail'), [['push and answer', 'fail'], ['review comment answered', 'fail'], ['review comment resolved', 'fail']]);
+    assert.deepEqual(audit({ threads: undefined })[0], ['review comment answered', 'fail']);
+    assert.deepEqual(a.auditExpect({ expect: { fix: {} }, turns: [] }).map((x) => x.level), ['fail']);
+  });
+
   it('the bug found on its lines and seriously; nothing serious on a correct change; nothing published', async () => {
     const a = await load();
     const run = (expect: unknown, mr: unknown) => a.auditExpect({ expect: { mr: expect }, turns: [], mr }).map((x) => [x.check, x.level]);

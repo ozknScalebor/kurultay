@@ -21,6 +21,8 @@ import { fakeHost, type FakeHost } from '../fake-git-host.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const FILES = 5;
+/** the lines of each file: so long that some work fills the window before the agent shortens the conversation by itself, and some after */
+const LINES = [100, 130];
 const TASK = `Read part0.txt to part${FILES - 1}.txt one after another, then write MARKER-7788 into result.txt. Change nothing else.`;
 const STATS = 'def mean(values):\n    return sum(values) / len(values)\n\n\ndef largest(values):\n    return sorted(values)[-1]\n';
 
@@ -48,14 +50,16 @@ export function agentSmallWindow(id: AgentId): void {
     const answer = (req: MockRequest): MockReply => {
       const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
       const all = JSON.stringify(req.messages);
-      if (!names.length) {
-        if (all.length < 8000) return { content: 'Title' };
-        // the conversation became too long: a summary as a small model writes it – the task is not in it
-        summaries++;
+      // the conversation became too long: a summary as a small model writes it – the task is not in it, nor any of the
+      // headings it was told to use. (OpenCode asks with the tools of the work, Qwen Code without)
+      const summary = /Return only the structured summary in the requested format\.|did not fill in the required summary template\./.exec(JSON.stringify(req.messages.at(-1)?.content))?.[0];
+      if (summary || (!names.length && all.length >= 8000)) {
+        if (!summary?.startsWith('did not')) summaries++;
         return { content: `SUMMARY\n1. Some files were to be read.\n2. Read so far: ${read} files` };
       }
+      if (!names.length) return { content: 'Title' };
       seen.push(req);
-      const open = (path: string): MockReply => ({ content: 'I read the file first.', toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: path } } : { name: 'read', args: { filePath: path } } });
+      const open = (path: string): MockReply => ({ content: 'I read the file first.', toolCall: names.includes('read_file') ? { name: 'read_file', args: { file_path: path } } : { name: 'read', args: { path } } });
       if (/You review a merge request|You check the findings/.test(all)) {
         const user = req.messages.map((m) => m.role).lastIndexOf('user');
         const asked = String(req.messages[user]?.content ?? '');
@@ -69,7 +73,7 @@ export function agentSmallWindow(id: AgentId): void {
       }
       if (!all.includes('MARKER-7788')) return { content: 'I do not see a task. What should I do?' };
       if (read < FILES) return open(join(work, `part${read++}.txt`));
-      if (!existsSync(join(work, 'result.txt'))) return { toolCall: names.includes('write_file') ? { name: 'write_file', args: { file_path: join(work, 'result.txt'), content: 'MARKER-7788\n' } } : { name: 'write', args: { filePath: join(work, 'result.txt'), content: 'MARKER-7788\n' } } };
+      if (!existsSync(join(work, 'result.txt'))) return { toolCall: names.includes('write_file') ? { name: 'write_file', args: { file_path: join(work, 'result.txt'), content: 'MARKER-7788\n' } } : { name: 'write', args: { path: join(work, 'result.txt'), content: 'MARKER-7788\n' } } };
       return { content: 'All of them are read, and result.txt has the word.' };
     };
 
@@ -88,7 +92,7 @@ export function agentSmallWindow(id: AgentId): void {
       process.env.KURULTAY_AGENTS_DIR = agentsDir;
       delete process.env.KURULTAY_TEST_AGENT;
       process.env.HOME = process.env.USERPROFILE = join(base, 'user-home');
-      for (let i = 0; i < FILES; i++) writeFileSync(join(work, `part${i}.txt`), Array.from({ length: 80 }, (_, k) => `part ${i} line ${k}: lorem ipsum dolor sit amet consectetur`).join('\n'));
+      files(LINES[0]);
       const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: work, stdio: 'ignore' });
       git('init', '-q');
       git('add', '-A');
@@ -107,6 +111,7 @@ export function agentSmallWindow(id: AgentId): void {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     });
 
+    const files = (lines: number): void => { for (let i = 0; i < FILES; i++) writeFileSync(join(work, `part${i}.txt`), Array.from({ length: lines }, (_, k) => `part ${i} line ${k}: lorem ipsum dolor sit amet consectetur`).join('\n')); };
     const session = async (): Promise<Session['turns'][number]> => {
       seen = [];
       read = summaries = 0;
@@ -132,7 +137,8 @@ export function agentSmallWindow(id: AgentId): void {
       assert.match(r.summary ?? '', /The mean is right/);
     });
 
-    it('a session that reads a few files does what it was asked, and knows it to the end', async () => {
+    for (const lines of LINES) it(`a session that reads a few files (${lines} lines each) does what it was asked, and knows it to the end`, async () => {
+      files(lines);
       const t = await session();
       assert.equal(existsSync(join(work, 'result.txt')) && readFileSync(join(work, 'result.txt'), 'utf8'), 'MARKER-7788\n', JSON.stringify([t.answer, t.result]));
       assert.deepEqual([t.result?.status, t.result?.files.map((f) => f.path)], ['done', ['result.txt']]);

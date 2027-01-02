@@ -228,6 +228,31 @@ describe('a local review, from its findings to the server', () => {
     assert.equal(await get(), null);
   });
 
+  it('an agent that ends its turn at what it may not do while it weighs goes on without it, and answers', async () => {
+    await reviewed(NO_FIX);
+    const users: string[] = [];
+    let silent = false;
+    kit.script = ({ step, user, req }) => {
+      const r = reviewerTurn(req, /You review a change in a project/, (n) => review(n));
+      if (r) return r;
+      users.push(user.split('\n')[0]!);
+      if (!silent && user.startsWith('[Kurultay] `write app.js` was not done: in this turn you only read')) return say('It is right: sum should add.');
+      return step ? say('not reached') : { content: '', toolCall: { name: 'write_file', args: { path: 'app.js', content: 'too early\n', stopOnReject: true } } };
+    };
+    const a = await call<Answer>('local.toAgent', { root, finding: 'f1' });
+    let s = await ended(a.session);
+    assert.equal(s.turns[0]!.answer, 'It is right: sum should add.');
+    assert.equal(users.length, 2);
+    // one that says nothing all the same: what it wanted is said for it
+    silent = true;
+    await call('local.toAgent', { root, finding: 'f1' });
+    s = await ended(a.session);
+    assert.equal(s.turns.length, 2);
+    assert.match(s.turns[1]!.answer ?? '', /^The agent wanted to do `write app\.js` and stopped there: in this turn it only reads\. Say what to do next\.$/);
+    assert.equal(users.length, 6, 'told three times, not without end');
+    assert.equal(text(join(root, 'app.js')), APP);
+  });
+
   it('two findings to the agent, the second while it weighs the first: weighed too, nothing changes', async () => {
     await reviewed(NO_FIX, finding('app.js', 1, 'min gives the larger one.'));
     let release!: () => void;

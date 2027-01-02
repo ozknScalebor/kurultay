@@ -11,22 +11,26 @@
  *   ask_user_question {questions} – asks the person as Qwen Code 0.29 does: a request to allow "Ask user N question(s)" (Submit/Cancel) with
  *                                  the questions in _meta.qwenQuestions; says what came back as Qwen does ("User has provided the following answers" …)
  *   read_file {path}             – asks permission (kind read), then reads it (a .png or .jpg: as a picture)
+ *   loop {limit?}                – the turn ends with the error of an agent that goes round in circles, or was allowed only so many steps
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
  *   deaf                         – starts a command and hears nothing any more (its process id is in the step's title: "build in 123")
  * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load, session/prompt) – as the "deaf" step
  * does in a turn; =model: it asked the model, and says nothing of the answer.
+ * "/clear", "/reset" and "/new" begin its conversation anew, as in Qwen Code: what follows is kept under another id, which it does not tell.
+ *                                Not while something runs in the background (the "background" step, until it has said so), and not when the project
+ *                                has a command of that name (.qwen/commands/<name>.md): that one is a message to the model.
  * TEST_AGENT_STEPS=<n>: how many requests a turn may have (default 20).
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 interface Msg { role: string; content: string | null | Part[]; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
-interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean }
+interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean; stalled?: boolean; busy?: boolean; /** where it is kept since it began anew */ keptAs?: string }
 interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
 
@@ -90,7 +94,7 @@ const textOf = (m: Msg): string => (Array.isArray(m.content) ? m.content.map((x)
 const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
 const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
 const ask = (method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> => { const id = nextId++; out({ jsonrpc: '2.0', id, method, params }); return new Promise((r) => waiting.set(id, r)); };
-const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.id}.json`), JSON.stringify(s));
+const save = (s: Session): void => writeFileSync(join(HOME, 'sessions', `${s.keptAs ?? s.id}.json`), JSON.stringify(s));
 const load = (id: string): Session | undefined => { const f = join(HOME, 'sessions', `${id}.json`); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Session) : undefined; };
 
 // --interactive: its own terminal interface (what `kurultay tui` opens): every line typed is one question to the gateway
@@ -113,14 +117,19 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
   // (an error of the agent's own is "Internal error" with the reason beside it: the ACP library of OpenCode and Qwen Code makes that of it)
-  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: { details: String((e as Error)?.message ?? e) } } }); });
+  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: (e as { data?: object }).data ?? { details: String((e as Error)?.message ?? e) } } }); });
 });
 
 /** nothing runs in this process any more: no message is heard, not even the end of its input */
 const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 
 /** (as OpenCode: a moment after the conversation is open) */
-const sayCommands = (id: string): void => void setTimeout(() => update(id, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'init' }] }), 20);
+const sayCommands = (s: Session): void => void setTimeout(() => update(s.id, { sessionUpdate: 'available_commands_update', availableCommands: [...['init', 'clear'].filter((name) => !commandsOf(s.cwd).includes(name)).map((name) => ({ name, _meta: { source: 'builtin-command' } })), ...commandsOf(s.cwd).map((name) => ({ name, _meta: { source: 'skill-dir-command' } }))] }), 20);
+/** the project's own commands */
+function commandsOf(cwd: string): string[] {
+  const d = join(cwd, '.qwen', 'commands');
+  return existsSync(d) ? readdirSync(d).map((f) => f.replace(/\.md$/, '')) : [];
+}
 
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
@@ -142,7 +151,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       // (and the tools it read reach its list a moment after – their answer was still on its way when Kurultay saw them read)
       if (late > 0) setTimeout(() => void connectMcp(s.id, p.mcpServers, 120), late);
       else await connectMcp(s.id, p.mcpServers);
-      sayCommands(s.id);
+      sayCommands(s);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -155,7 +164,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: textOf(x) } });
         else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: textOf(x) } });
       }
-      sayCommands(s.id);
+      sayCommands(s);
       return reply(null);
     }
     case 'session/set_config_option': {
@@ -169,9 +178,20 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       sessions.set(s.id, s);
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
-      const text = parts.map((x) => x.text ?? '').join('').replace(/^\s*\/init\b/, 'Create AGENTS.md.');
-      // (as OpenCode: a first word with a slash is a command, and one it does not know ends the turn without a word)
-      if (/^\s*\/\S/.test(text)) return reply({ stopReason: 'end_turn' });
+      // (as OpenCode with Kurultay's part in it: a command it has comes as a message that names it)
+      const text = parts.map((x) => x.text ?? '').join('').replace(/^\[Kurultay\] Run the command \/init\b/, 'Create AGENTS.md.');
+      const word = /^\/(clear|reset|new)(\s|$)/.exec(text)?.[1];
+      // (the files of the project's commands as they are now; the other names of "clear" are none when the project has that one)
+      if (word && !commandsOf(s.cwd).some((name) => name === word || name === 'clear')) {
+        if (s.busy) {
+          s.busy = false;
+          throw new Error("Stop the current session's running background tasks before starting a new session.");
+        }
+        Object.assign(s, { keptAs: `tc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, messages: s.messages.slice(0, 1) });
+        save(s);
+        update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Context cleared. Previous messages are no longer in context.' } });
+        return reply({ stopReason: 'end_turn' });
+      }
       const pictures = parts.filter((x) => x.type === 'image');
       s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)
@@ -197,11 +217,12 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
     if (signal.aborted) return 'cancelled';
     let res: Response;
     try {
-      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, tools: toolsOf(s), stream: true }), signal });
+      res = await fetch(`${BASE}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` }, body: JSON.stringify({ model: s.model, messages: s.messages, ...(s.stalled ? {} : { tools: toolsOf(s) }), stream: true }), signal });
     } catch {
       if (signal.aborted) return 'cancelled';
       throw new Error('the model server did not answer');
     }
+    s.stalled = false;
     if (process.env.TEST_AGENT_DEAF === 'model') goDeaf();
     if (!res.ok) throw new Error(`model error ${res.status}: ${(await res.text()).slice(0, 300)}`);
     let content = '';
@@ -250,6 +271,7 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       const result = await tool(s, c, signal);
       s.messages.push({ role: 'tool', tool_call_id: c.id, content: result });
     }
+    if (s.stalled) s.messages.push({ role: 'user', content: '<system-reminder>Tool use has ended for this turn. The same shell commands keep failing with the same exit codes. Answer the user\'s original request now from the available evidence. State any remaining blocker honestly. Do not call tools.</system-reminder>' });
     if (s.endNow) {
       s.endNow = false;
       return 'end_turn';
@@ -363,6 +385,11 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     process.stderr.write('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n');
     process.exit(134);
   }
+  // … and one that stops its turn because it goes round in circles, as Qwen Code 0.31 and later
+  if (c.name === 'loop') throw Object.assign(new Error('Tool-call loop protection stopped this turn.'), { data: { code: 'LOOP_DETECTED', ...(a.limit ? { loopType: 'turn_tool_call_cap', toolCallLimit: a.limit } : {}) } });
+  // … or takes its own tools away for that: the model has to answer with what it has (Qwen Code's guard of stalled steps)
+  if (c.name === 'background') { s.busy = true; return 'it runs'; }
+  if (c.name === 'stall') { s.stalled = true; return 'exit 1'; }
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });
@@ -395,6 +422,8 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'ExitPlanMode: Plan:', kind: 'think', status: 'pending' });
     const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: c.id, title: 'Plan:', kind: 'think', content: [{ type: 'content', content: { type: 'text', text: String(a.plan ?? '') } }] }, options: [{ optionId: 'restore_previous', name: 'Yes, restore previous mode (default)', kind: 'allow_once' }, { optionId: 'proceed_always', name: 'Yes, and auto-accept edits', kind: 'allow_always' }, { optionId: 'proceed_once', name: 'Yes, and manually approve edits', kind: 'allow_once' }, { optionId: 'cancel', name: 'No, keep planning (esc)', kind: 'reject_once' }] });
     const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
+    // (Qwen Code ends its turn when it is to keep planning, without a word)
+    if (a.stopOnReject && o?.optionId === 'cancel') s.endNow = true;
     return `plan answer: ${o?.optionId ?? o?.outcome ?? 'none'}`;
   }
   if (c.name === 'ask_user_question') {

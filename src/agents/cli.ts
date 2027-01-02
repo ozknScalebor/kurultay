@@ -4,8 +4,8 @@
  * gateway (model fallback, the models of the configuration), in the project folder; the agent's
  * steps are shown as it works, its questions are asked in the terminal.
  */
-import { AnswerText } from './answer.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { AnswerText, REPEATED } from './answer.js';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { App } from '../app.js';
@@ -13,7 +13,7 @@ import { projectStateDir } from '../config.js';
 import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
 import { AgentHost, agentFor, userMcpServers } from './host.js';
-import { AGENTS, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { AGENTS, behindCommand, endedTalk, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
 import { textCallError } from './text-call.js';
 
 export interface CliRunOptions {
@@ -81,6 +81,9 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
   const label = o.ask ? 'cli-ask' : 'cli';
   const steps = new Set<string>();
   let answer = '';
+  let done: CliRunResult;
+  /** the message that stood below a "/clear" */
+  let next: string | undefined;
   try {
     const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), ...(o.signal ? { signal: o.signal } : {}), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
     const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
@@ -96,7 +99,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     let told = '';
     if (!sid) {
       sid = (await h.rt.newSession(app.root, h.mcp)).sessionId;
-      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell ? { unixShell: true } : {}) });
+      const g = agentGuidance(app.root, app.stateDir, { extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser !== false, commands: app.config.verify, ...(AGENTS[agent].unixShell?.(settings.agentCore?.[agent]) ? { unixShell: true } : {}) });
       h.rt.opts.readRoots = g.readRoots;
       told = g.text;
     }
@@ -121,12 +124,22 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     });
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
-    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal, undefined, message);
+    // (a command that ends the conversation stands alone)
+    const stop = await h.rt.prompt(sid, (await h.rt.ends(message) ? [message] : [told, message]).filter(Boolean).join('\n\n'), o.signal, undefined, message);
     write('\n');
+    // (… --continue finds none after it; and what stood below it is done in a new one)
+    if (endedTalk(h.rt.spec, message, answer)) {
+      rmSync(file, { force: true });
+      if (!o.signal?.aborted) next = behindCommand(message)?.rest;
+    }
     // (the text of a tool call is no end of a work: the command says so, and ends with an error)
     const written = stop === 'end_turn' ? host.textCall(h) : undefined;
-    return { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || stop, answer: answer.trim(), agent: title, sessionId: sid };
+    // (nor is an answer the model had to give because it did the same again and again: an answer to a question may be good)
+    const stalled = stop === 'end_turn' && host.repeated(h);
+    if (stalled) note(`\n  · ${REPEATED}`);
+    done = { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || (stalled && !o.ask ? REPEATED : stop), answer: answer.trim(), agent: title, sessionId: sid };
   } finally {
     await host.close().catch(() => undefined);
   }
+  return next ? cliRun(app, next, { ...o, resume: false }) : done;
 }

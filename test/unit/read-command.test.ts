@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -47,6 +47,12 @@ describe('commands that only read', () => {
     for (const c of ["type 'a & del b'", 'type "a\\" & del b"', 'type %USERPROFILE%\\x', 'type a.txt ^& del b', 'type $env:X', 'type C:\\Windows\\x', 'type D:x', 'type \\\\host\\share\\x', 'type ..\\x', 'type "..\\x"', 'type "C:\\Windows\\x"', 'dir & del b', 'type "%X%"', 'del b'])
       assert.equal(onlyReads(c, w, true), false, c);
     assert.equal(onlyReads('dir', root, false), false, 'not a command there');
+  });
+
+  it('Windows: a project on another computer', () => {
+    const w = '\\\\srv\\share\\app';
+    for (const c of ['type src\\a.txt', `type ${w}\\a.txt`, `dir "${w}\\src"`, `Get-Content "${w}\\src\\a.ts"`, `Get-ChildItem ${w} -Recurse`, 'cat //srv/share/app/a.txt']) assert.equal(onlyReads(c, w, true), true, c);
+    for (const c of ['type \\\\srv\\share\\other\\x', `type ${w}2\\x`, `type ${w}\\..\\x`, 'type \\\\other\\share\\app\\x', 'type C:\\x', 'type \\x', 'Get-Content "\\\\?\\C:\\x"', 'type \\\\.\\pipe\\x']) assert.equal(onlyReads(c, w, true), false, c);
   });
 
   it('PowerShell: its cmdlets that only look, alone and in a pipe of such ones', () => {
@@ -133,5 +139,11 @@ describe('commands that only read', () => {
     assert.equal(onlyReads('git log', tmpProject({ HEAD: 'ref: refs/heads/main\n', config: '[core]\n\tbare = true\n' }, { prefix: 'k-reads-bare-' }), false), false);
     const tree = tmpProject({ '.git': `gitdir: ${join(project('[core]\n\tfsmonitor = x\n'), '.git')}\n` }, { prefix: 'k-reads-tree-' });
     assert.equal(onlyReads('git status', tree, false), false, 'a work tree: the settings of its repository');
+    // (a folder of a repository that is opened through a link: git goes up from where it really is)
+    const [far, here] = [project('[core]\n\tfsmonitor = x\n'), tmpProject({ 'a.txt': '' }, { prefix: 'k-reads-link-' })];
+    mkdirSync(join(far, 'sub'));
+    symlinkSync(join(far, 'sub'), join(here, 'sub'), 'junction');
+    assert.equal(onlyReads('git status', join(here, 'sub'), false), false);
+    assert.equal(onlyReads('ls', join(here, 'sub'), false), true);
   });
 });

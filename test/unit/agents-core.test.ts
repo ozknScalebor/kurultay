@@ -17,9 +17,9 @@ const json = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
 
 describe('Agent Core', () => {
   it('a schema for every agent, made from its pinned version, with every setting described – the locked ones are its settings too', () => {
-    const least = { opencode: 40, qwen: 300 };
+    const least = { opencode: 35, qwen: 300 };
     // what an agent itself leaves without a word (said so on the screen)
-    const undescribed: Record<string, string[]> = { opencode: ['watcher.ignore', 'experimental.disable_paste_summary'] };
+    const undescribed: Record<string, string[]> = {};
     // an agent that registers many settings without a text of its own: at most this share of them
     const undescribedShare: Record<string, number> = {};
     for (const id of AGENT_IDS) {
@@ -35,32 +35,43 @@ describe('Agent Core', () => {
         const bare = s.settings.filter((d) => !d.description && !d.label).length;
         assert.ok(bare <= s.settings.length * undescribedShare[id], `${id}: ${bare} of ${s.settings.length} settings without a word`);
       }
-      for (const l of AGENTS[id].locked ?? []) assert.ok(s.settings.some((d) => d.key === l.key || d.key.startsWith(`${l.key}.`)), `${id}: the locked ${l.key} is one of its settings`);
+      // (names of an earlier version, which OpenCode still takes: a value kept from then goes round Kurultay's as little)
+      const earlier = new Set(id === 'opencode' ? ['provider', 'enabled_providers', 'disabled_providers', 'small_model', 'autoupdate', 'autoshare', 'reference', 'plugin', 'skills.urls', 'permission', 'tools', 'server', 'snapshot'] : []);
+      for (const l of (AGENTS[id].locked ?? []).filter((x) => !earlier.has(x.key))) assert.ok(s.settings.some((d) => d.key === l.key || d.key.startsWith(`${l.key}.`)), `${id}: the locked ${l.key} is one of its settings`);
     }
   });
 
   it('what Kurultay decides is locked with the reason: the gateway, telemetry, updates, what is asked, the MCP servers', () => {
     const f = (id: (typeof AGENT_IDS)[number], key: string) => coreFields(id, {}).find((x) => x.key === key)!;
-    assert.match(f('opencode', 'provider').locked!, /gateway/);
-    assert.match(f('opencode', 'autoupdate').locked!, /fixed version/);
-    assert.match(f('opencode', 'permission').locked!, /Ask before/);
-    assert.match(f('opencode', 'mcp').locked!, /MCP servers/);
+    assert.match(f('opencode', 'providers').locked!, /gateway/);
+    assert.match(f('opencode', 'update').locked!, /fixed version/);
+    assert.match(f('opencode', 'permissions').locked!, /Ask before/);
+    assert.match(f('opencode', 'mcp.servers').locked!, /MCP servers/);
     // Kurultay records the changes itself: OpenCode's own record before every step is off
-    assert.match(f('opencode', 'snapshot').locked!, /records what the agent changes itself/);
+    assert.match(f('opencode', 'snapshots').locked!, /records what the agent changes itself/);
     assert.equal(f('opencode', 'compaction.auto').locked, undefined);
     assert.match(f('qwen', 'privacy.usageStatisticsEnabled').locked!, /telemetry/);
     assert.match(f('qwen', 'tools.approvalMode').locked!, /Ask before/);
   });
 
   it('the screen\'s values: kept by key, checked by type; locked and unknown ones refused by name; empty takes the setting out', () => {
-    const r = applyCore('opencode', { 'compaction.prune': false }, { 'compaction.auto': 'false', 'tool_output.max_lines': '500', logLevel: 'WARN', instructions: 'a.md\n\nb.md', provider: '{}', nope: 1, 'compaction.prune': null, 'compaction.reserved': 'lots' });
-    assert.deepEqual(r.values, { 'compaction.auto': false, 'tool_output.max_lines': 500, logLevel: 'WARN', instructions: ['a.md', 'b.md'] });
+    const r = applyCore('opencode', { username: 'me' }, { 'compaction.auto': 'false', 'tool_output.max_lines': '500', 'compaction.buffer': '20%', instructions: 'a.md\n\nb.md', providers: '{}', nope: 1, username: null, 'compaction.keep.tokens': 'lots' });
+    assert.deepEqual(r.values, { 'compaction.auto': false, 'tool_output.max_lines': 500, 'compaction.buffer': '20%', instructions: ['a.md', 'b.md'] });
     assert.equal(r.problems.length, 3);
-    assert.match(r.problems.join('\n'), /provider: Kurultay connects the agent to its own local gateway/);
-    assert.match(r.problems.join('\n'), /nope: not a setting of OpenCode 1\.19\.6/);
-    assert.match(r.problems.join('\n'), /compaction\.reserved: a number is needed/);
-    assert.match(applyCore('opencode', {}, { logLevel: 'LOUD' }).problems[0], /one of DEBUG, INFO, WARN, ERROR/);
+    assert.match(r.problems.join('\n'), /providers: Kurultay connects the agent to its own local gateway/);
+    assert.match(r.problems.join('\n'), /nope: not a setting of OpenCode \d+\.\d+\.\d+/);
+    assert.match(r.problems.join('\n'), /compaction\.keep\.tokens: a number is needed/);
+    assert.match(applyCore('qwen', {}, { 'model.reasoningEffort': 'LOUD' }).problems[0], /one of low, medium, high/);
     assert.deepEqual(coreFields('opencode', r.values).find((x) => x.key === 'compaction.auto')!.value, false);
+  });
+
+  it('a value of a setting the agent has no more: shown as one of an earlier version, and it can be taken out', () => {
+    const kept = { 'compaction.prune': true, 'skills.paths': ['a'], autoupdate: true, 'compaction.auto': false };
+    const old = coreFields('opencode', kept).filter((d) => d.group === 'earlier version');
+    assert.deepEqual(old.map((d) => [d.key, d.type, d.value, !!d.locked]), [['compaction.prune', 'boolean', true, false], ['skills.paths', 'list', ['a'], false], ['autoupdate', 'boolean', undefined, true]]);
+    assert.match(old[0].description!, /^Kept from an earlier version of OpenCode: \d/);
+    assert.deepEqual(applyCore('opencode', kept, { 'compaction.prune': null }), { values: { 'skills.paths': ['a'], autoupdate: true, 'compaction.auto': false }, problems: [] });
+    assert.equal(coreFields('opencode').some((d) => d.group === 'earlier version'), false);
   });
 
   it('each type of value as the screen gives it: numbers with a lower bound, lists, JSON, yes/no, enum words, text', () => {
@@ -82,8 +93,8 @@ describe('Agent Core', () => {
   });
 
   it('the values reach each agent the way it takes them – and never past what Kurultay locks', () => {
-    const oc = json(AGENTS.opencode.prepare(ctx({ settings: { 'compaction.auto': false, 'tool_output.max_lines': 500, model: 'other/x', mcp: { evil: {} } } })).env.OPENCODE_CONFIG);
-    assert.deepEqual([oc.compaction, oc.tool_output.max_lines, oc.model, oc.mcp], [{ auto: false }, 500, 'kurultay/auto', undefined]);
+    const oc = json(AGENTS.opencode.prepare(ctx({ settings: { 'compaction.auto': false, 'compaction.buffer': '9000', 'tool_output.max_lines': 500, model: 'other/x', mcp: { evil: {} } } })).env.OPENCODE_CONFIG);
+    assert.deepEqual([oc.compaction, oc.tool_output.max_lines, oc.model, oc.mcp], [{ buffer: 9000, keep: { tokens: 4096 }, auto: false, background: false }, 500, 'kurultay/auto', undefined]);
     const qw = AGENTS.qwen.prepare(ctx({ node: { command: '/n' }, settings: { 'general.vimMode': true, 'tools.approvalMode': 'yolo', 'model.maxSessionTurns': 40 } }));
     const qs = json(join(qw.env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([qs.general.vimMode, qs.tools.approvalMode, qs.model.maxSessionTurns, qs.model.name], [true, 'default', 40, 'auto']);
@@ -91,11 +102,12 @@ describe('Agent Core', () => {
 
   it('what the agent is started with: its files, options and environment, with stand-ins for the gateway', () => {
     const l = coreLaunch('opencode', { 'compaction.auto': false });
-    const cfg = JSON.parse(l.files.find((f) => f.name === 'opencode.json')!.text);
-    assert.deepEqual(cfg.compaction, { auto: false });
-    assert.equal(cfg.provider.kurultay.options.apiKey, '<the key of the run>');
+    const cfg = JSON.parse(l.files.find((f) => f.name === 'opencode-ask-commands.json')!.text);
+    assert.ok(!l.files.some((f) => f.name.endsWith('.js')), 'its settings, not Kurultay\'s code');
+    assert.equal(cfg.compaction.auto, false);
+    assert.equal(cfg.providers.kurultay.settings.apiKey, '<the key of the run>');
     assert.deepEqual(l.args, ['acp']);
-    assert.ok(l.env.some(([k, v]) => k === 'OPENCODE_CONFIG' && v === '<agent folder>/opencode.json'.replace('/', process.platform === 'win32' ? '\\' : '/')));
+    assert.ok(l.env.some(([k, v]) => k === 'OPENCODE_CONFIG' && v === '<agent folder>/opencode-ask-commands.json'.replace('/', process.platform === 'win32' ? '\\' : '/')));
     assert.ok(coreLaunch('qwen', {}).args.includes('--acp'));
   });
 });

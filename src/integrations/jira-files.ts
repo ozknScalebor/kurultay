@@ -8,6 +8,7 @@ import { addAttachment, getAttachment, markOf, removeAttachment, renameAttachmen
 import { FileProblem } from '../attachments/extract.js';
 import { LIMITS } from '../attachments/limits.js';
 import { abortable, errorMessage, mapLimit } from '../util/async.js';
+import { brokeOff } from '../util/read-again.js';
 import { JiraError, type JiraClient, type JiraFile } from './jira.js';
 
 /** Kept with the issue's state, by Jira's id of the file: the attachment it is here, or `!` and why it cannot be read. */
@@ -112,7 +113,7 @@ async function twice<T>(get: () => Promise<T>, signal?: AbortSignal): Promise<T>
   try {
     return await get();
   } catch (e) {
-    if (signal?.aborted || (e instanceof JiraError ? e.status !== undefined || !/did not come whole/.test(e.message) : !(e instanceof TypeError))) throw e;
+    if (signal?.aborted || (e instanceof JiraError ? e.status !== undefined || !/did not come whole/.test(e.message) : !brokeOff(e))) throw e;
     return get();
   }
 }

@@ -13,6 +13,8 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { _electron } from 'playwright-core';
+import { agentsInPlace } from './agents-in-place.mjs';
+import { forged } from './atlassian.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '..');
@@ -148,6 +150,7 @@ function agentScript(r) {
   // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
   if (/HOLD ME A WHILE/.test(user)) return { content: 'Held a while.', after: pendingHeld };
   if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20, after: narrateHeld };
+  if (/WRITE BESIDE IT/.test(user)) return [call('write_file', { path: '../beside.js', content: 'export const a = 1;\n' })][step] ?? say('It was not written.');
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
@@ -225,6 +228,7 @@ async function fakeServers() {
     const url = req.url ?? '';
     await serverHeld?.(req.method, url);
     const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (url.startsWith('/rest/') && forged(req, res)) return;
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Test User' });
@@ -629,6 +633,8 @@ async function leftBehind(tree) {
 /** how the app is started (the same home: a second start sees what the first left) */
 function launchOptions(at = home) {
   const packaged = process.env.KURULTAY_APP_EXE;
+  // (the first folder gets them from the app itself)
+  if (at !== home) agentsInPlace(at);
   return {
     executablePath: packaged ?? electronExe,
     // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
@@ -1014,13 +1020,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await coreTabs.getByRole('tab').nth(1).waitFor();
   assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
-  assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6/);
+  assert.match(await coreCard.textContent(), /OpenCode 2\.7\.0/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
   await coreCard.locator('button.info[data-about="compaction.auto"]').hover();
-  assert.match(await tip.innerText(), /Enable automatic compaction when context is full[\s\S]*Default: true[\s\S]*agentCore\.opencode › "compaction\.auto"/);
+  assert.match(await tip.innerText(), /Conversation compaction behavior[\s\S]*agentCore\.opencode › "compaction\.auto"/);
   await coreCard.getByLabel('compaction.auto', { exact: true }).selectOption('false');
   // what Kurultay decides is not listed: one line says how many, its explanation why
-  assert.equal(await coreCard.locator('.corerow[data-key="provider"]').count(), 0);
+  assert.equal(await coreCard.locator('.corerow[data-key="providers"]').count(), 0);
   await coreCard.locator('.corefixed', { hasText: /^\d+ settings set by Kurultay/ }).hover();
   assert.match(await tip.innerText(), /cannot be changed here[\s\S]*local gateway[\s\S]*read from opencode serve/);
   // its head (version, buttons), the search and the groups do not touch: no border on another
@@ -1036,7 +1042,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // what it starts with: the file Kurultay writes for it, with the setting in it
   await coreCard.getByRole('button', { name: 'What it starts with' }).click();
   const launch = w.getByRole('alertdialog', { name: 'What OpenCode starts with' });
-  assert.match(await launch.textContent(), /opencode\.json[\s\S]*"compaction": \{\s*"auto": false\s*\}[\s\S]*OPENCODE_CONFIG=<agent folder>/);
+  assert.match(await launch.textContent(), /opencode-ask-commands\.json[\s\S]*"compaction": \{[\s\S]*?"auto": false,[\s\S]*OPENCODE_CONFIG=<agent folder>/);
   await launch.getByRole('button', { name: 'Close' }).first().click();
   await coreCard.getByRole('button', { name: 'Reset to defaults' }).click();
   const reset = w.getByRole('alertdialog', { name: 'Reset OpenCode?' });
@@ -2084,6 +2090,27 @@ test('the agent asks before it acts; the question is a message of the session an
   assert.ok(said.some((t) => /^You answered: Allow$/.test(t)), said.join(' | '));
   await discardLast(w.locator('.turn').last());
   await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
+});
+
+test('an edit the person refused: its step says "not done" and why, and is no change in the log, open or folded', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByLabel('Message').fill('WRITE BESIDE IT, please.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.getByRole('group', { name: 'The agent asks' }).getByRole('button', { name: 'Reject', exact: true }).click({ timeout: 60_000 });
+  const turn = w.locator('.turn').last();
+  await turn.getByText('It was not written.').waitFor({ timeout: 60_000 });
+  await turn.locator('.meta').first().waitFor();
+  const agent = turn.locator('.fstage[data-stage="agent"]');
+  assert.equal(await turn.locator('.ccard').count(), 0, 'folded: no card of a change');
+  await agent.locator('.sth').click();
+  if (await agent.locator('.fmore').count()) await agent.locator('.fmore').click();
+  const step = agent.locator('.fstep', { hasText: 'beside.js' }).filter({ hasText: 'not done' });
+  await step.waitFor();
+  assert.equal(await turn.locator('.ccard').count(), 0, 'open: none either');
+  await step.locator('button.fline').click();
+  await step.getByText('! failed').waitFor();
+  await shot('09g-edit-refused');
 });
 
 test('a select opens the app\'s own list: rounded, the hovered row grey (not blue), the chosen one checked; search, keys, click; every text box the same rounded field', async () => {
@@ -3589,6 +3616,7 @@ test('the bars fold to a rail and back; a session and a project are deleted from
     const card = b.closest('.scard')?.getBoundingClientRect();
     return { inRow: !!row, top: Math.round(r.top), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2), tabsMid: tabs ? Math.round(tabs.top + tabs.height / 2) : null, tabsRight: tabs ? Math.round(tabs.right) : null, cardRight: card ? Math.round(card.right) : null, pad: card ? Math.round(card.right - r.right) : null };
   });
+  await w.locator('.rbar button.rtoggle:visible').first().waitFor();
   const open = await top();
   assert.ok(open.inRow && Math.abs(open.mid - open.tabsMid) <= 1 && open.tabsRight < open.right - 20 && open.pad <= 20, `beside the tabs, at the bar's right (${JSON.stringify(open)})`);
   await w.getByRole('button', { name: 'Hide the details' }).click();
@@ -5174,6 +5202,23 @@ test('Ask: the answer comes as it is written; a model that only thinks is said �
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].startsWith(seen[i - 1]), `piece ${i}`);
   for (const x of seen) assert.ok(answer.startsWith(x), x.slice(-40));
   assert.equal(await w.locator('[data-ask-live]').count(), 0);
+  // the answer ends while the screen is still being read: what was read before is not drawn over it
+  const id = await w.evaluate(() => decodeURIComponent(location.hash.split('/')[2]));
+  await hold('ask.stream');
+  await qbox.fill('ASK SLOWLY once more');
+  await qbox.press('Control+Enter');
+  await held();
+  const answered = () => w.evaluate(async (i) => (await window.kurultay.call('ask.get', { id: i })).value, id);
+  let t;
+  for (const end = Date.now() + 30_000; (t = await answered()).running && Date.now() < end; ) await w.waitForTimeout(50);
+  assert.equal(t.running, false);
+  const said = t.turns.at(-1).a;
+  assert.ok(said);
+  await w.waitForTimeout(300);
+  await release();
+  await answered();
+  await w.locator('.turn').last().locator(':scope > .answer', { hasText: said.replace(/`/g, '') }).waitFor({ timeout: 10_000 });
+  assert.equal(await w.getByText('Thinking …').count(), 0);
   // a model that only thinks: said under the question, the box open again
   await qbox.fill('ASK THINKS ONLY');
   await qbox.press('Control+Enter');
@@ -7629,7 +7674,8 @@ test('what the screens say of a work that is done: its merge request and where t
 
     // Home: an issue worked on in the project's folder is one work – its conversation is not a second one
     const done = w.locator('.side .wgroup[data-group="done"] .wk .wt');
-    await done.filter({ hasText: 'ABC-70' }).first().waitFor({ timeout: 20_000 });
+    // (until the issues are read the conversation stands there by its own title, "ABC-70: …")
+    await done.filter({ hasText: 'ABC-70 Say' }).first().waitFor({ timeout: 20_000 });
     assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
     await snap('60-one-work');
     // …which is its row only while it goes on (a fix of a local review, the issue is done): in work, not under Done as well

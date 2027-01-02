@@ -1544,6 +1544,8 @@ async function openFolder() {
 /** the two lines above the first @@ of a diff name its file; any other one that begins with --- or +++ is a line of code (`-- a comment` that was taken out) */
 const namesFile = (logs, i) => (logs[i].startsWith('---') ? !!logs[i + 1]?.startsWith('+++') && !!logs[i + 2]?.startsWith('@@') : logs[i].startsWith('+++') && !!logs[i - 1]?.startsWith('---') && !!logs[i + 1]?.startsWith('@@'));
 const changesOf = (logs) => logs.filter((_, i) => !namesFile(logs, i));
+/** an edit that was made: one that was refused or failed has only the words why */
+const isEdit = (l) => /^(edit|write)$/.test(l.k) && !!l.logs?.some((g) => g.startsWith('@@'));
 function lineClass(l) {
   if (l.startsWith('+')) return 'ln add';
   if (l.startsWith('-')) return 'ln del';
@@ -2465,7 +2467,7 @@ function flowLog(opts = {}) {
     const shown = openStep.has(key);
     const had = drawn.get(l);
     if (had?.key === key && had.shown === shown) return had.node;
-    const diff = /^(edit|write)$/.test(l.k) ? changesOf(l.logs) : [];
+    const diff = isEdit(l) ? changesOf(l.logs) : [];
     const plus = diff.filter((g) => g.startsWith('+')).length;
     const minus = diff.filter((g) => g.startsWith('-')).length;
     const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
@@ -2498,7 +2500,7 @@ function flowLog(opts = {}) {
   const foldedOf = new Map();
   function folded(st) {
     const last = new Map();
-    for (const l of st.lines) if (/^(edit|write)$/.test(l.k) && l.logs?.length) last.set(l.what, l);
+    for (const l of st.lines) if (isEdit(l)) last.set(l.what, l);
     if (!last.size) return null;
     const shown = [...last.values()].slice(-3);
     const had = foldedOf.get(st.id);
@@ -2869,15 +2871,18 @@ function sessionScreen(id, projectArg, opts = {}) {
     back.addEventListener('remove', () => (picker = undefined));
     await fill().catch((e) => toast(e.message, true));
   }
+  // (once the answers are on their way the box is for a message again, also before the window has read that the question
+  // is over: a message that was put aside is in it, and Send sends that)
+  const answersIt = () => !!asking && !asking.aside && !asking.sent();
   input.addEventListener('keydown', (e) => {
-    if (asking && !asking.aside && e.key === 'Escape') {
+    if (answersIt() && e.key === 'Escape') {
       e.preventDefault();
       asking.aside = true;
       syncComposer();
       return;
     }
     // answering: Enter sends the answer (Shift+Enter is a new line)
-    if (asking && !asking.aside && e.key === 'Enter' && !e.shiftKey) {
+    if (answersIt() && e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void asking.answer();
       return;
@@ -2906,7 +2911,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   let wasTesting = testingNow();
   const here = stillHere(el);
   async function send() {
-    if (asking && !asking.aside) return asking.answer();
+    if (answersIt()) return asking.answer();
     const sent = await files.send(sendBtn, async (text) => {
       if (!id) {
         const project = projSelect.value;
@@ -3039,7 +3044,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         }),
         h('div', { class: 'qfoot muted' }, sent ? 'Sending your answers …' : !q ? '' : !q.options.length ? 'Write your answer in the box below.' : q.multiSelect ? 'Pick one or more and press Enter, or write your own answer in the box below.' : 'Pick an option, or write your own answer in the box below.'));
     }
-    asking = { key, el, paint, answer, aside: false, current: () => { const i = cur(); return i < 0 || sent ? undefined : { i, n: qs.length, q: qs[i], picked: picked[i].size }; } };
+    asking = { key, el, paint, answer, aside: false, sent: () => sent, current: () => { const i = cur(); return i < 0 || sent ? undefined : { i, n: qs.length, q: qs[i], picked: picked[i].size }; } };
     paint();
     return el;
   }
@@ -3543,7 +3548,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // (the turn at work counts too: its answers so far)
     const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? t.spent?.tokens ?? 0), 0);
     const requests = turnsOf.reduce((a, t) => a + (t.result?.requests ?? t.spent?.requests ?? 0), 0);
-    const ctx = [...turnsOf].reverse().find((t) => t.context)?.context;
+    const ctx = turnsOf.slice(turnsOf.findLastIndex((t) => t.anew) + 1).findLast((t) => t.context)?.context;
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
@@ -6059,7 +6064,8 @@ function askScreen(id) {
     // (not when the person went to another screen while a file was read)
     else if (here()) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
   }
-  async function refresh() {
+  // (one at a time: a look that began while the answer was on its way would draw "Thinking …" over the whole one)
+  const refresh = oneAtATime(async () => {
     if (!id) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Ask ', h('span', { class: 'brandtext' }, 'anything')), h('div', { class: 'ask' }, 'A question with no project'), h('div', { class: 'more' }, 'The model answers from what it knows – no project is read and nothing is changed. Questions about a project go in its session, with Ask.')));
       return;
@@ -6090,7 +6096,7 @@ function askScreen(id) {
     const live = turns.querySelector('[data-ask-live]:empty');
     if (live) streamInto(live, askStream.text);
     turns.scrollTop = turns.scrollHeight;
-  }
+  });
   // the answer so far of the question being answered (kept: a read that began before the last piece does not take it back)
   let askStream;
   const streamAsk = oneAtATime(async () => {

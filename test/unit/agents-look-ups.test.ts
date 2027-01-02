@@ -147,6 +147,22 @@ describe('the gateway limits what a conversation looks up', () => {
     assert.equal((await sub()).tools, 2);
   });
 
+  it('an agent that ends the turn itself, because nothing new is found in it: that is said', async () => {
+    const { bus, g } = await talk();
+    const k = g.issueKey({ purpose: 'session', label: 's' });
+    const ask = async (last: string, tools?: unknown[]): Promise<void> => { await (await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ model: 'auto', messages: [...found, user(last)], ...(tools ? { tools } : {}) }) })).text(); };
+    const ended = "<system-reminder>Tool use has ended for this turn. 10 consecutive rounds added nothing. Answer the user's original request now.</system-reminder>";
+    await ask('What is next?');
+    assert.deepEqual([bus.ofType('llm.repeated').length, g.repeated(k)], [0, false]);
+    await ask(ended);
+    assert.deepEqual(bus.ofType('llm.repeated').map((e) => e.data), [{ label: 's' }]);
+    assert.deepEqual([g.repeated(k), g.repeated(k), g.repeated('another')], [true, false, false], 'told once');
+    // (a sub-agent that ended so: the one that started it goes on, with its tools)
+    await ask(ended);
+    await ask('The sub-agent says: nothing found.', [tool('grep')]);
+    assert.equal(g.repeated(k), false);
+  });
+
   it('… but one that calls tools it does not have ends alone: its agent still answers from what there is', async () => {
     const { g, k, ask } = await talk();
     g.limitLooks(k, 's1', 2);

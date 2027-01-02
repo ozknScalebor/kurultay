@@ -225,6 +225,39 @@ describe('desktop sessions with a bundled agent', () => {
     assert.equal(s.turns[0].result?.files.length, 0);
   });
 
+  it('an answer of the person\'s own where a step or the plan only takes a yes or a no: it is not done, and the words are the next message (was: the agent never got them)', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const told: string[] = [];
+    const first: Record<string, MockReply> = {
+      'Run the tests': { toolCall: { name: 'run_command', args: { command: 'mvn test', stopOnReject: true } } },
+      'Run the tests and go on': { toolCall: { name: 'run_command', args: { command: 'mvn test' } } },
+      'Make a plan': { toolCall: { name: 'exit_plan_mode', args: { plan: '1. Remove it', stopOnReject: true } } },
+    };
+    kit.script = ({ step, user, last }) => {
+      // (what the agent is told of the project stands before its first message)
+      const words = user.split('\n').at(-1)!;
+      if (step === 0) told.push(words);
+      return step === 0 && first[words] ? first[words] : say(step === 0 ? `I do: ${words}` : `heard: ${last}`);
+    };
+    for (const [text, own, answer] of [
+      ['Run the tests', 'Take npm test, not Maven', 'You rejected `mvn test`: the agent did not run it and stopped there. What you wrote is the next message.'],
+      // (one that goes on by itself is asked nothing more; the words come after what it is at)
+      ['Run the tests and go on', 'Take npm test, not Maven', 'heard: the user refused to run it'],
+      ['Make a plan', 'Keep the column, hide it only', 'The plan was not started. What you wrote is the next message.'],
+      // (the button: nothing else to tell – it is no turn without an answer)
+      ['Make a plan', 'Keep planning', 'The plan was not started. Write what it should do differently.'],
+    ] as const) {
+      told.length = 0;
+      const { id } = (await svc.call('sessions.start', { project: root, text })) as { id: string };
+      await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+      await svc.call('sessions.reply', { id, answers: [own] });
+      const words = own !== 'Keep planning';
+      const s = await ended(id, words ? 2 : 1);
+      assert.deepEqual(s.turns.map((t) => [t.text, t.answer, t.result?.status]), [[text, answer, 'answered'], ...(words ? [[own, `I do: ${own}`, 'answered']] : [])]);
+      assert.deepEqual(told, words ? [text, own] : [text], 'nothing else is said to the agent');
+    }
+  });
+
   it('the agent\'s own question waits for the answer; Stop while it waits ends the turn', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     kit.script = ({ step, last }) => (step === 0 ? askUser('Should clamp swap min and max?') : say(`answer: ${last}`));
@@ -253,6 +286,38 @@ describe('desktop sessions with a bundled agent', () => {
     assert.deepEqual([s.status, t.result?.status, t.answer], ['failed', 'failed', undefined]);
     assert.match(t.result?.error ?? '', /tools are not supported by this server/);
     assert.ok(steps(t.log).some((l) => l.k === 'fail'));
+  });
+
+  it('an agent that connects its tools in the background has Kurultay\'s before the first message, also in a conversation that is resumed – and one that never gets them is not waited for', async () => {
+    const late = process.env.TEST_AGENT_MCP_LATE;
+    const tools = () => ((kit.turns.at(-1)!.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name).filter((n) => n.startsWith('kurultay'));
+    const open = async (text: string) => ((await svc.call('sessions.start', { project: kit.project({ 'a.txt': 'a\n' }, { git: false }), text, agent: 'qwen' })) as { id: string }).id;
+    kit.script = () => say('Hello.');
+    try {
+      process.env.TEST_AGENT_MCP_LATE = '600';
+      const id = await open('Hello');
+      await ended(id);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      // (another conversation in the same process has a server of its own)
+      await svc.call('sessions.send', { id, text: '/clear' });
+      await ended(id, 2);
+      await svc.call('sessions.send', { id, text: 'Hello again' });
+      await ended(id, 3);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      await svc.dispose();
+      svc = kit.service();
+      await svc.call('sessions.send', { id, text: 'And now?' });
+      await ended(id, 4);
+      assert.deepEqual(tools(), ['kurultay_ask_person']);
+      process.env.TEST_AGENT_MCP_LATE = '60000';
+      const t0 = Date.now();
+      await ended(await open('Hello'));
+      assert.ok(Date.now() - t0 < 15_000, `${Date.now() - t0} ms`);
+      assert.deepEqual(tools(), []);
+    } finally {
+      if (late === undefined) delete process.env.TEST_AGENT_MCP_LATE;
+      else process.env.TEST_AGENT_MCP_LATE = late;
+    }
   });
 
   it('a message written while the agent works is the next turn; after a stop nothing is left waiting', async () => {

@@ -173,7 +173,7 @@ describe('what a model without an agent is told (Ask)', () => {
 
 describe('an agent reads what was attached without asking', () => {
   const FAKE = fileURLToPath(new URL('../fake-acp-agent.js', import.meta.url));
-  const spec: AgentSpec = { id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, bin: () => FAKE, modelValue: (id) => id, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
+  const spec: AgentSpec = { id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, folder: [], bin: () => FAKE, modelValue: (id) => id, prepare: () => ({ command: process.execPath, args: [FAKE], env: {} }) };
   const runtime = (o: Partial<ConstructorParameters<typeof AgentRuntime>[0]> = {}) => new AgentRuntime({ agent: 'opencode', spec, cwd: dir, clientVersion: 't', installDir: '', home: dir, baseUrl: '', apiKey: '', models: [], fenceEnv: {}, permissions: 'ask-all', ...o });
   const run = async (o: { files?: string[]; policy?: 'ask-all' | 'read-only'; unattended?: boolean; mayRead?: string[] }, step: (inside: string) => { report?: Record<string, unknown>; call: Record<string, unknown> }, inside: string) => {
     let asked = 0;

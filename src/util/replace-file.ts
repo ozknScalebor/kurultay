@@ -1,4 +1,4 @@
-import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 /** codes Windows gives for a moment while another program has the file open (an antivirus, a reader) */
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -27,6 +27,27 @@ export function replaceFile(tmp: string, file: string, o: { rename?: (from: stri
         rmSync(tmp, { force: true });
         throw e;
       }
+      pause(o.waitMs ?? 50);
+    }
+  }
+}
+
+/**
+ * The text of a file (undefined: it is not there). While another program has it for itself Windows refuses it for a
+ * moment: it is asked for again, for about 2 seconds, before that is an error – what is in such a file is not taken for
+ * nothing, and written over.
+ */
+export function readHeld(file: string, o: { read?: (file: string) => string; tries?: number; waitMs?: number } = {}): string | undefined {
+  const read = o.read ?? ((f: string) => readFileSync(f, 'utf8'));
+  // (elsewhere a refusal does not go away by itself)
+  const tries = o.tries ?? (process.platform === 'win32' ? 40 : 1);
+  for (let i = 1; ; i++) {
+    try {
+      return read(file);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT' && !existsSync(file)) return undefined;
+      if (!BUSY.has(code) || i >= tries) throw e;
       pause(o.waitMs ?? 50);
     }
   }

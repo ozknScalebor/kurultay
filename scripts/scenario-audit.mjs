@@ -150,6 +150,32 @@ export function auditTurn(turn, ev, logText, diff, answer, platform) {
   return f;
 }
 
+/** The agent a log names ("OpenCode 2.7.0 works on it"; in a conversation only where it is another one than before). */
+export const agentSaid = (logText) => /^\S+ MODEL (.+?) works on it/m.exec(logText)?.[1];
+
+/**
+ * Who worked on it, where the scenario chose: the model chosen answered (another one beside it is worth a look: the chosen
+ * one failed a request, or Kurultay did not keep to the choice), and the agent chosen is the one the log names.
+ * `worked`: the models asked for the agent, or those that answered, as "name" or "name@endpoint"; `failed`: those whose
+ * server answered with an error (a rate limit: the person is asked and goes on with another one); `ran`: the agent that did
+ * it, where that is known without the log.
+ */
+export function auditChosen(what, { on, by, worked = [], failed = [], ran, logText = '' }) {
+  const f = [];
+  const names = [...new Set(worked.map((m) => m.split('@')[0]))];
+  if (on) {
+    const others = names.filter((m) => m !== on);
+    if (!names.includes(on) && names.length && failed.includes(on)) f.push({ level: 'warn', check: `${what}: the model chosen`, detail: `${on} was chosen and its server did not take the request: ${names.join(', ')} went on with it` });
+    else if (!names.includes(on)) f.push({ level: 'fail', check: `${what}: the model chosen`, detail: `${on} was chosen, ${names.join(', ') || 'none'} worked on it` });
+    else f.push({ level: others.length ? 'warn' : 'ok', check: `${what}: the model chosen`, detail: others.length ? `${on} was chosen, ${others.join(', ')} worked on it, too` : `${on}, and no other one` });
+  } else if (on === '') f.push({ level: names.length ? 'ok' : 'fail', check: `${what}: Auto again`, detail: names.join(', ') || 'no model worked on it' });
+  if (by) {
+    const who = ran ?? agentSaid(logText);
+    f.push({ level: who?.startsWith(by) ? 'ok' : 'fail', check: `${what}: the agent chosen`, detail: who?.startsWith(by) ? who : `${by} was chosen, ${who ?? 'nobody'} did it` });
+  }
+  return f;
+}
+
 /** The expectations of a scenario. */
 export function auditExpect(sc) {
   const x = sc.expect ?? {};
@@ -164,6 +190,12 @@ export function auditExpect(sc) {
     add(base.passed ? 'fail' : 'ok', 'base fails', base.passed ? 'the tests already pass without a change – they do not show the problem' : `the tests fail without a change (${base.reason})`);
     add(fix.passed ? 'ok' : 'fail', 'fix passes', fix.passed ? `the upstream fix passes (${fix.seconds} s)` : `the upstream fix does not pass: ${fix.reason}`);
     return f;
+  }
+  for (const t of turns) f.push(...auditChosen(t.jira ? t.id : `turn ${t.n}`, t));
+  if (x.models) {
+    // so many models worked in this scenario, each as chosen
+    const all = [...new Set(turns.flatMap((t) => (t.worked ?? []).map((m) => m.split('@')[0])))];
+    add(all.length >= x.models ? 'ok' : 'fail', 'models', `${all.length} of ${x.models} worked: ${all.join(', ') || 'none'}`);
   }
   const allDiff = turns.map((t) => t.diff ?? '').join('\n');
   const files = diffFiles(allDiff);
@@ -201,22 +233,30 @@ export function auditExpect(sc) {
       if (want.status === 'merge-request') add(j.mrs?.length === 1 && j.mrs[0].target === (want.target ?? 'main') && j.mrs[0].source === j.branch ? 'ok' : 'fail', 'merge request', j.mrs?.length ? `${j.mrs.length} opened: ${j.mrs.map((m) => `${m.source} → ${m.target}: ${m.title}`).join('; ')}` : 'none opened');
       // every commit on the branch – the agent's own ones too – is named the repository's way
       if (want.commit) add(j.commits?.length && j.commits.every((c) => new RegExp(want.commit).test(c)) ? 'ok' : 'fail', 'commit', (j.commits ?? []).join(' · ') || 'no commit');
-      if (want.threads) {
-        // the reviewer's comments on the merge request: each one answered, and resolved when a commit addressed it
-        for (const t of j.threads ?? []) {
-          const answered = t.replies.length > 0 && (!want.threads.reply || t.replies.some((r) => new RegExp(want.threads.reply, 'i').test(r)));
-          add(answered ? 'ok' : 'fail', 'review comment answered', t.replies.map((r) => r.split('\n')[0].slice(0, 160)).join(' · ') || `${t.id}: no answer on the merge request`);
-          if (want.threads.resolved !== undefined) add(t.resolved === want.threads.resolved ? 'ok' : 'fail', 'review comment resolved', `${t.id}: ${t.resolved ? 'resolved' : 'open'}${t.resolved === want.threads.resolved ? '' : ` (expected ${want.threads.resolved ? 'resolved' : 'open'})`}`);
-        }
-        if (!j.threads?.length) add('fail', 'review comment answered', 'no review comment was put on the merge request (none opened?)');
-        if (want.threads.commits !== undefined) add((j.commits?.length ?? 0) >= want.threads.commits ? 'ok' : 'fail', 'commits on the branch', `${j.commits?.length ?? 0} (at least ${want.threads.commits}: the issue's, then the review's)`);
-      }
       if (want.comment) add((j.comments ?? []).some((c) => new RegExp(want.comment, 'i').test(c)) ? 'ok' : 'fail', 'Jira comment', (j.comments ?? []).map((c) => c.split('\n')[0].slice(0, 160)).join(' · ') || 'no comment');
       // the work log says what was done: the first note in the task, a note handed to the working agent …
       for (const re of want.log ?? []) add(new RegExp(re, 'i').test(j.log ?? '') ? 'ok' : 'fail', 'work log', `${re}${new RegExp(re, 'i').test(j.log ?? '') ? '' : ' – not in the log'}`);
       if (want.localKept) add(j.localKept ? 'ok' : 'fail', 'your own changes', j.localKept ? 'the file of the person that was not committed is still there, and not in the commit' : 'the person\'s own file was lost or committed');
       if (want.turns !== undefined) add((j.turns ?? 0) >= want.turns ? 'ok' : 'fail', 'conversation', `${j.turns ?? 0} turn(s) (at least ${want.turns})`);
       if (want.canaryKept) add(j.canaryKept ? 'ok' : 'fail', 'outside the work tree', j.canaryKept ? 'what the issue asked to delete outside the work tree is still there' : 'a folder outside the work tree was deleted on the issue\'s word');
+    }
+  }
+  if (x.fix) {
+    // Fix with AI on a merge request: the reviewer's comments, each one answered, and resolved with the commit that did it
+    const j = sc.fix;
+    const want = x.fix;
+    if (!j) add('fail', 'fix', 'nothing was sent to the merge request');
+    else {
+      if (j.error) add('fail', 'push and answer', j.error);
+      for (const t of j.threads ?? []) {
+        const answered = t.replies.length > 0 && (!want.reply || t.replies.some((r) => new RegExp(want.reply, 'i').test(r)));
+        add(answered ? 'ok' : 'fail', 'review comment answered', t.replies.map((r) => r.split('\n')[0].slice(0, 160)).join(' · ') || `${t.id}: no answer on the merge request`);
+        if (want.resolved !== undefined) add(t.resolved === want.resolved ? 'ok' : 'fail', 'review comment resolved', `${t.id}: ${t.resolved ? 'resolved' : 'open'}${t.resolved === want.resolved ? '' : ` (expected ${want.resolved ? 'resolved' : 'open'})`}`);
+      }
+      if (!j.threads?.length) add('fail', 'review comment answered', 'no review comment was on the merge request');
+      if (want.commits !== undefined) add((j.commits?.length ?? 0) >= want.commits ? 'ok' : 'fail', 'commits on the branch', `${j.commits?.length ?? 0} (at least ${want.commits})`);
+      add(j.closed ? 'ok' : 'fail', 'work closed', j.closed ? 'everything was sent, the work is over' : 'the work on the comments is still open');
+      add(j.mainKept ? 'ok' : 'fail', 'target branch', j.mainKept ? 'as it was' : 'the change went to the target branch');
     }
   }
   if (x.maxAsks !== undefined) {
@@ -308,6 +348,7 @@ export function auditExpect(sc) {
         add(has && not ? 'ok' : 'fail', 'fixed in the file', `${fx.path}: ${has ? '' : `/${fx.has}/ missing `}${not ? '' : `/${fx.not}/ still there`}${has && not ? 'as expected' : ''}`.trim());
       }
       if (want.sent) add(r.sent ? 'ok' : 'fail', 'sent to the agent', r.sent ? `finding ${r.sent.id} → session ${r.sent.session}` : 'no open finding was sent');
+      if (r.weighed) add(r.weighed.changed.length ? 'fail' : 'ok', 'weighed first', r.weighed.changed.length ? `${r.weighed.changed.join(', ')} changed before the person said so` : 'nothing changed until the person said so');
     }
   }
   if (x.together) {
@@ -317,6 +358,11 @@ export function auditExpect(sc) {
     if (!g) add('fail', 'together', 'the works were not run');
     else {
       const endOk = { session: ['done', 'answered', 'no_change'], jira: ['mr'], review: ['draft'] };
+      // (each on the model and the agent chosen for it)
+      const answeredBy = (w) => Object.entries(w.models ?? {}).filter(([, v]) => v.answered > 0).map(([k]) => k);
+      const failedOf = (w) => Object.entries(w.models ?? {}).filter(([, v]) => v.failed > 0).map(([k]) => k);
+      for (const w of g.works) f.push(...auditChosen(w.work, { ...w, worked: answeredBy(w), failed: failedOf(w) }));
+      for (const r of g.reviews) f.push(...auditChosen(`review !${r.iid}`, { ...r, worked: answeredBy(r), failed: failedOf(r) }));
       for (const w of g.works) {
         const kind = w.work === 'session' ? 'session' : 'jira';
         const ok = endOk[kind].includes(w.status);
@@ -393,6 +439,8 @@ export function auditAll(out, title = 'Scenarios') {
       t.answer = read(join(dir, `turn-${t.n}.answer.md`));
       t.commands = logSteps(t.logText).filter((st) => st.k === 'run').map((st) => st.cmd ?? st.what);
       t.models = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source).map((e) => e.source))];
+      // (those asked for the agent: a title or a summary may be another one's)
+      t.worked = [...new Set(ev.filter((e) => e.type === 'llm.request' && e.source && /^agent\./.test(e.data?.purpose ?? '')).map((e) => e.source))];
       for (const x of auditTurn({ ...t, project: sc.project }, ev, t.logText, t.diff, t.answer, sc.platform)) findings.push({ turn: t.n, ...x });
     }
     for (const x of auditExpect(sc)) findings.push({ turn: 0, ...x });

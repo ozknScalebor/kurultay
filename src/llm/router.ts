@@ -1,6 +1,7 @@
 import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type LlmConfig, type ModelOverride, type Role } from '../config.js';
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
+import { brokeOff } from '../util/read-again.js';
 import { OpenAICompatClient, clientFor } from './client.js';
 import { IMAGE_TOKENS, NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, serverFailed, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
 import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut, type Out } from './picture-search.js';
@@ -821,7 +822,7 @@ export class Router {
         const backoff = Math.min(30_000, retryBaseMs * 2 ** (attempt - 1)) * (0.75 + Math.random() * 0.5);
         // honour Retry-After (OpenCode model-retry), but never wait more than 5 minutes per attempt
         // a reused keep-alive connection the server (or a proxy) already closed: retry at once
-        const dropped = err.kind === 'network' && attempt === 1 && /ECONNRESET|EPIPE|socket hang up|other side closed|UND_ERR_SOCKET/i.test(err.message);
+        const dropped = err.kind === 'network' && attempt === 1 && brokeOff(err);
         const wait = dropped ? 0 : err.retryAfterMs !== undefined ? Math.min(5 * 60_000, Math.max(backoff, err.retryAfterMs)) : err.kind === 'rate_limit' ? Math.max(backoff * 2, retryBaseMs * 5 * 2 ** (attempt - 1)) : backoff;
         if (err.kind === 'rate_limit') this.bus?.emitEvent('llm.wait', { source: h.caps.key, data: { reason: 'rate_limit', ms: Math.round(wait), purpose: req.purpose } });
         await sleep(wait, req.signal);

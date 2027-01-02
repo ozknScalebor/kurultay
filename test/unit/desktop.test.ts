@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { beginsAt } from '../../src/agents/driver.js';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { defaultCapabilities } from '../../src/llm/models.js';
 import { Router } from '../../src/llm/router.js';
@@ -201,30 +200,47 @@ describe('desktop: work log', () => {
     assert.deepEqual([line?.what, line?.logs[0]], ['running `javac -d out src/*.java`', '$ javac -d out src/*.java']);
   });
 
-  it('an edit whose texts are only the piece that was replaced (OpenCode) is shown at the file\'s own lines, as the code stands there; one with the whole file (Qwen Code) as before', () => {
-    const logs = (diff: { oldText: string; newText: string; line?: number }) => {
+  it('an edit is shown at the lines of the file: the agents give its text before and after', () => {
+    const logs = (diff: { oldText: string; newText: string }) => {
       const log = new WorkLog('session', () => 0);
       log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'a.sql', kind: 'edit', status: 'completed', paths: ['/p/a.sql'], diffs: [{ path: '/p/a.sql', ...diff }], output: 'Edit applied successfully.' } }, 'OpenCode', '/p');
       return log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'edit')!.logs.slice(2);
     };
-    // (as OpenCode 1.19.6 sends it: what all the lines have in front in common is taken off them)
-    const [oldText, newText] = ['    total = 0\n    -- old', '    total = 0\n    -- new\n    more'];
-    const patch = ['Index: /p/a.sql', '===', '--- /p/a.sql', '+++ /p/a.sql', '@@ -26,5 +26,6 @@', ' line 26', ' total = 0', '--- old', '+-- new', '+more', ' line 29', ' line 30', ''].join('\n');
-    assert.deepEqual(logs({ oldText, newText, line: beginsAt({ oldText, newText }, patch) }), ['@@ -28,1 +28,2 @@', '-    -- old', '+    -- new', '+    more']);
     assert.deepEqual(logs({ oldText: 'a\nb\nc\n', newText: 'a\nB\nc\n' }), ['@@ -2,1 +2,1 @@', '-b', '+B']);
-    // a piece that is less than a line, one that only adds a line, one that only takes one away, one at two places
-    assert.equal(beginsAt({ oldText: 'size', newText: 'length' }, '@@ -8,3 +8,3 @@\n a\n-return v.size();\n+return v.length();\n b'), 9);
-    assert.equal(beginsAt({ oldText: 'x\ny', newText: 'x\nadded\ny' }, '@@ -8,3 +8,4 @@\n a\n x\n+added\n y'), 9);
-    assert.equal(beginsAt({ oldText: 'x\ngone\ny', newText: 'x\ny' }, '@@ -8,4 +8,3 @@\n a\n x\n-gone\n y'), 9);
-    assert.equal(beginsAt({ oldText: 'v1', newText: 'v2' }, '@@ -3,1 +3,1 @@\n-v1\n+v2\n@@ -50,1 +50,1 @@\n-v1\n+v2'), 3);
-    // (a model's piece with other spaces in front than the file: OpenCode finds it all the same, and changes all its lines)
-    assert.equal(beginsAt({ oldText: 'if a:\n  b()', newText: 'if a:\n  c()' }, '@@ -4,3 +4,3 @@\n x\n-if a:\n-    b()\n+if a:\n+  c()'), 5);
-    assert.equal(beginsAt({ oldText: 'a', newText: 'b' }, ''), undefined);
     // a long one says that there is more of it – also one of so many lines that a list of them is no argument of a call any more
     for (const length of [300, 200_000]) {
       const long = logs({ oldText: '', newText: Array.from({ length }, (_, n) => `line ${n}`).join('\n') });
       assert.deepEqual([long.length, long[1], long.at(-1)], [199, '+line 0', '… (more in the session folder)']);
     }
+  });
+
+  it('a command that is said after the step began (OpenCode, Qwen Code) is in its detail all the same, every line of it – once, above what it printed', () => {
+    const log = new WorkLog('session', () => 0);
+    const step = { id: 'c1', title: 'shell', kind: 'execute' as const, paths: [] };
+    const line = () => log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'run');
+    log.onAgentEvent({ type: 'tool', step: { ...step, status: 'pending', input: {} } }, 'OpenCode');
+    assert.deepEqual([line()?.what, line()?.logs], ['running `shell`', []]);
+    // (also one that comes in pieces)
+    for (const command of ['npm ci', 'npm ci\nnpm run build\nnpm test']) log.onAgentEvent({ type: 'tool', step: { ...step, status: 'in_progress', input: { command } } }, 'OpenCode');
+    assert.deepEqual(line()?.logs, ['$ npm ci', 'npm run build', 'npm test']);
+    for (let i = 0; i < 2; i++) log.onAgentEvent({ type: 'tool', step: { ...step, status: 'completed', input: { command: 'npm ci\nnpm run build\nnpm test' }, output: '3 passed' } }, 'OpenCode');
+    assert.deepEqual(line()?.logs, ['$ npm ci', 'npm run build', 'npm test', '3 passed']);
+    // (told with its end only)
+    log.onAgentEvent({ type: 'tool', step: { ...step, id: 'c2', status: 'pending' } }, 'Qwen Code');
+    log.onAgentEvent({ type: 'tool', step: { ...step, id: 'c2', status: 'failed', input: { command: 'make' }, output: 'no rule' } }, 'Qwen Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).at(-1)?.logs, ['$ make', 'no rule', '! failed']);
+  });
+
+  it('an edit that was refused or failed says so, and why – it shows no change as if it were made', () => {
+    const log = new WorkLog('session', () => 0);
+    const diffs = [{ path: '/p/a.js', oldText: 'a\n', newText: 'b\n' }];
+    log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'edit', kind: 'edit', status: 'pending', paths: ['/p/a.js'], diffs } }, 'OpenCode', '/p');
+    for (let i = 0; i < 2; i++) log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'edit', kind: 'edit', status: 'failed', paths: ['/p/a.js'], diffs, output: 'File has not been read yet.\nRead it first.\n' } }, 'OpenCode', '/p');
+    log.onAgentEvent({ type: 'tool', step: { id: 'e2', title: 'write', kind: 'edit', status: 'failed', paths: ['/p/new.js'] } }, 'OpenCode', '/p');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what, l.logs]), [
+      ['edit', 'editing a.js – not done', ['! File has not been read yet.', '! Read it first.']],
+      ['write', 'writing new.js – not done', ['! failed']],
+    ]);
   });
 
   it('a step Kurultay refused without asking anyone is in the log as a warning, with why and the command', () => {
@@ -240,6 +256,12 @@ describe('desktop: work log', () => {
     assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what]), [['info', 'OpenCode shortens the conversation: it became too long for the model\'s window']]);
   });
 
+  it('what the agent\'s program says beside the work is a line of the log', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'note', text: 'Background shell "npm test" completed.\n' }, 'Qwen Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what]), [['info', 'Background shell "npm test" completed.']]);
+  });
+
   it('an agent that writes its todo list with a tool (OpenCode todowrite, no ACP plan) shows that list, once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const todos = [{ content: 'read src/cart.js', status: 'completed', priority: 'high' }, { content: 'fix total()', status: 'in_progress', priority: 'high' }];
@@ -251,6 +273,17 @@ describe('desktop: work log', () => {
     log.onAgentEvent({ type: 'tool', step: { id: 't2', title: 'todowrite', kind: 'other', status: 'failed', paths: [], input: { todos: [{ content: 'bogus', status: 'pending' }] } } }, 'OpenCode');
     log.onAgentEvent({ type: 'tool', step: { id: 't3', title: 'x', kind: 'other', status: 'completed', paths: [], input: { todos: 3 } } }, 'OpenCode');
     assert.deepEqual(log.todos.map((x) => x.content), ['read src/cart.js', 'fix total()']);
+  });
+
+  it('… and its step says how many there are and which, not the name of the tool', () => {
+    const log = new WorkLog('session', () => 0);
+    const input = { todos: [{ content: 'read it', status: 'completed' }, { content: 'fix it', status: 'in_progress' }, { content: 'test it', status: 'pending' }] };
+    const lines = () => log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what, l.logs]);
+    // (OpenCode 2 names the tool to the end)
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: 'todowrite', kind: 'other', status: 'pending', paths: [], input: {} } }, 'OpenCode');
+    assert.deepEqual(lines(), [['todo', 'todos', []]]);
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: 'todowrite', kind: 'other', status: 'completed', paths: [], input, output: JSON.stringify(input.todos) } }, 'OpenCode');
+    assert.deepEqual(lines(), [['todo', '3 todos', ['[x] read it', '[>] fix it', '[ ] test it']]]);
   });
 
   it('the agent\'s own question tool is a step that says what it asked, not the tool\'s name (Qwen Code: AskUserQuestion)', () => {
@@ -1014,6 +1047,9 @@ describe('connection errors say why', () => {
     assert.match(connectionText('jira GET https://jira.local/rest/api/2/search: net::ERR_NAME_NOT_RESOLVED'), /^Not connected – the server name is not found/);
     assert.match(connectionText('net::ERR_NETWORK_CHANGED'), /^Not connected – the network changed/);
     assert.doesNotMatch(connectionText('net::ERR_CONNECTION_TIMED_OUT'), /ERR_/);
+    for (const m of ['EMPTY_RESPONSE', 'INCOMPLETE_CHUNKED_ENCODING', 'CONTENT_LENGTH_MISMATCH', 'HTTP2_PING_FAILED']) assert.match(connectionText(`net::ERR_${m}`), /^Not connected – the connection was closed before the whole answer came/);
+    assert.match(connectionText('net::ERR_NO_BUFFER_SPACE'), /^Not connected – this computer had no free port/);
+    for (const m of ['TIMED_OUT', 'CONNECTION_ABORTED']) assert.match(connectionText(`net::ERR_${m}`), /^Not connected – no connection – a firewall/);
     assert.equal(connectionText('HTTP 401: unauthorised'), 'HTTP 401: unauthorised', 'other errors stay as they are');
   });
 

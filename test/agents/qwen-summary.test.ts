@@ -55,7 +55,8 @@ describe('Qwen Code: a conversation it shortens', { skip: installed ? false : 'Q
   const next = (all: string, listens = true): MockReply => {
     note(all);
     const told = listens ? /^- .*radio\.cpp: lines (\d+-\d+(?:, \d+-\d+)*)(?: – go on with offset=\d+(?:, limit=(\d+))?)?/m.exec(all) : undefined;
-    const has = new Set([...all.matchAll(/^void line_(\d+)\(/gm)].map((m) => Number(m[1])));
+    // (a line that is cut off is one it does not have)
+    const has = new Set([...all.matchAll(/^void line_(\d+)\(\); \/\/ x{30}/gm)].map((m) => Number(m[1])));
     for (const run of told?.[1]?.split(', ') ?? []) for (let [n, to] = run.split('-').map(Number) as [number, number]; n <= to; n++) has.add(n);
     let offset = 0;
     while (listens && has.has(offset + 1)) offset++;

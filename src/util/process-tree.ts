@@ -111,7 +111,7 @@ export async function endTree(pid: number, at: number, gently = false): Promise<
   }
   if (gently) {
     for (const signal of ['SIGTERM', 'SIGCONT'] as const) for (const p of all) send(p, signal);
-    for (const until = Date.now() + GENTLY_MS; Date.now() < until; await sleep(20)) if (!(all = all.filter((p) => alive(p))).length) return;
+    for (const until = Date.now() + GENTLY_MS; Date.now() < until; await sleep(20)) if (!(all = all.filter((p) => isRunning(p))).length) return;
     // (what they started meanwhile)
     const list = await processes();
     all = [...new Set(all.flatMap((p) => [p, ...descendants(list, p)]))];
@@ -120,7 +120,7 @@ export async function endTree(pid: number, at: number, gently = false): Promise<
 }
 
 /** still there (one that ended and that its parent did not look at yet is not) */
-function alive(pid: number): boolean {
+export function isRunning(pid: number): boolean {
   if (!send(pid, 0 as unknown as NodeJS.Signals)) return false;
   if (process.platform !== 'linux') return true;
   try {

@@ -18,7 +18,7 @@ class FakeHost extends AgentHost {
   readonly launches: LaunchContext[] = [];
   override spec(): AgentSpec {
     return {
-      id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, bin: () => FAKE, modelValue: (m) => m,
+      id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, folder: [], bin: () => FAKE, modelValue: (m) => m,
       prepare: (ctx) => { this.launches.push(ctx); return { command: process.execPath, args: [FAKE], env: {} }; },
       ...this.over,
     };
@@ -149,14 +149,6 @@ describe('agent host', () => {
     assert.equal((host as unknown as { gateway?: unknown }).gateway, undefined);
   });
 
-  it('an agent started again without its own interface keeps the run\'s key: it reaches the models', async () => {
-    const { host, run, get } = await setup();
-    host.over = { sideChannel: true, prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: ctx.side ? ['-e', 'process.exit(1)'] : [FAKE], env: {} }; } };
-    const h = await run('s');
-    assert.equal(host.launches.length, 3);
-    assert.equal((await get(h.key)).status, 200);
-  });
-
   it('a start that fails takes the key back and leaves nothing: the next run starts', async () => {
     const { host, run, get } = await setup({ prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: ['-e', 'process.exit(1)'], env: {} }; } });
     await assert.rejects(run('s'));
@@ -252,8 +244,10 @@ describe('agent host', () => {
     assert.equal(await host.interactive('opencode', root), 7);
     assert.deepEqual(keys.map((k) => k.ownScreen), [true]);
     assert.equal((await get(host.launches[0].apiKey)).status, 401);
-    host.over = { interactive: (a) => a, prepare: () => ({ command: join(root, 'gone'), args: [], env: {} }) };
+    let told: unknown;
+    host.over = { interactive: (a) => a, prepare: (ctx) => { told = ctx.ownScreen; return { command: join(root, 'gone'), args: [], env: {} }; } };
     await assert.rejects(host.interactive('opencode', root), /Fake is not installed/);
+    assert.equal(told, true, 'what comes after a turn is seen there');
     host.over = {};
     await assert.rejects(host.interactive('opencode', root), /Fake has no terminal interface/);
   });

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { removeNamed } from '../../src/agents/specs.js';
+import { AGENTS, removeNamed } from '../../src/agents/specs.js';
 import { ForgetTalks, type OverTalk } from '../../src/desktop/forget.js';
 
 /** Conversations that are over leave the agents' own records: one after another, never while a folder goes, and again at a later start when it did not work. */
@@ -137,4 +137,14 @@ it('the files of a conversation: named after it, wherever they are, and no other
   assert.deepEqual(readdirSync(join(p, 'y')), []);
   assert.deepEqual(readdirSync(join(p, 'x', 'a', 'b')), [`${id}.deep`], 'no deeper than asked');
   await removeNamed(join(dir, 'nowhere'), id, 3);
+});
+
+it('Qwen Code: what a deleted conversation left beside its record goes too – files before an edit, plans, commands in the background', async () => {
+  const home = join(dir, 'qwen-home');
+  const id = '6f1f6a8e-0000-4000-8000-000000000001';
+  const its = [`projects/x/chats/${id}.jsonl`, `projects/x/chats/${id}.cwd.json`, `file-history/${id}/ab@v2`, `plans/${id}.md`, `tmp/hash/background-shells/${id}/shell-1.output`];
+  const others = ['file-history/other/ab@v2', 'plans/other.md', 'tmp/hash/background-shells/other/shell-1.output'];
+  for (const f of [...its, ...others]) { mkdirSync(join(home, 'qwen', f, '..'), { recursive: true }); writeFileSync(join(home, 'qwen', f), 'text'); }
+  await AGENTS.qwen.forget!({ home, installDir: '', id });
+  assert.deepEqual([...its, ...others].filter((f) => existsSync(join(home, 'qwen', f))), others);
 });

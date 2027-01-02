@@ -65,6 +65,17 @@ describe('desktop: Settings › Agents', () => {
     assert.deepEqual(JSON.parse(readFileSync(log, 'utf8').trim()), { name: 'review_comment', arguments: { file: 'README.md', line: 1, body: 'from the session' } });
   });
 
+  it('on Windows the agent is told which shell its commands run in: its own bash, where its settings name one', async () => {
+    for (const [shell, note] of [['bash', /runs Windows\nCommands run in your own bash/], ['pwsh', /runs Windows\nCommands run on Windows: Unix tools/]] as const) {
+      settings({ agentCore: { opencode: { shell } } });
+      const svc = kit.service({ agentPlatform: 'win32' });
+      kit.script = () => say('Here.');
+      const { id } = (await svc.call('sessions.start', { project: kit.project(CLAMP_PROJECT), text: 'Hi' })) as { id: string };
+      await ended(svc, id);
+      assert.match(String(kit.turns.at(-1)!.messages.findLast((m) => m.role === 'user')?.content ?? ''), note, shell);
+    }
+  });
+
   it('an agent no longer in the package (Goose, Cline, Oh My Pi in 0.5.1) set in settings.json: its work goes to OpenCode', async () => {
     settings({ agents: { session: 'goose', jira: 'cline', review: 'omp' } });
     const svc = kit.service();

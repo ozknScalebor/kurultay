@@ -3,7 +3,6 @@
  * summary of it and goes on with that. ACP passes the summary on as if it were said to the person – it stood in the
  * answer, at a 16K window in almost every turn, and more than once. Kurultay knows it by its mark and leaves it out.
  * And the summary stood for the person's message, too: Kurultay gives the model their words again.
- * One that does not get short enough was shortened without end: Kurultay ends the turn.
  * A file larger than the window was begun anew after each summary, without end (seen with a real model: 11 minutes, 6568
  * lines): the model is told where it was – no line is left out –, and one that begins anew all the same is stopped, but
  * not one that changes the file meanwhile.
@@ -24,6 +23,12 @@ import { caps, config, routerFor } from '../helpers.js';
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const WINDOW = 16_384;
 const FILES = 8;
+/** the end of the message that asks for the summary */
+const SUMMARY = /Return only the structured summary in the requested format\.|did not fill in the required summary template\./;
+/** how often a request says something, but for what OpenCode shows of the last steps beside its summary, as history */
+const times = (r: MockRequest, words: string): number => JSON.stringify(r.messages).replace(/<recent-context>.*?<\/recent-context>/s, '').split(words).length - 1;
+/** where a part of a file says to go on */
+const GO_ON = /Continue reading with offset: (\d+)/g;
 
 export function agentShortened(id: AgentId): void {
   const spec = AGENTS[id];
@@ -46,17 +51,15 @@ export function agentShortened(id: AgentId): void {
     let big: ((req: MockRequest) => MockReply) | undefined;
 
     const answer = (req: MockRequest): MockReply => {
-      const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
-      if (!names.length) {
-        const summary = JSON.stringify(req.messages).includes('<conversation>');
-        if (summary) summaries++;
-        return { content: summary ? 'SUMMARY of what was done' : 'Title' };
+      if (SUMMARY.test(JSON.stringify(req.messages.at(-1)?.content))) {
+        summaries++;
+        return { content: '## Objective\n- SUMMARY of what was done' };
       }
       seen.push(req);
       if (big) return big(req);
       if (!left) return { content: 'All of them are read.' };
       left--;
-      return { content: `Reading part ${left}.`, toolCall: { name: 'read', args: { filePath: join(work, `part${left}.txt`) } } };
+      return { content: `Reading part ${left}.`, toolCall: { name: 'read', args: { path: join(work, `part${left}.txt`) } } };
     };
 
     before(async () => {
@@ -96,12 +99,9 @@ export function agentShortened(id: AgentId): void {
         assert.doesNotMatch(said.join(''), /SUMMARY/);
         assert.match(said.join(''), /Reading part 7\..*Reading part 0\..*All of them are read\.$/s);
         assert.equal(shortened, summaries);
-        // … in every request of the turn: in the message itself (OpenCode sends it again in some cases), else given again
-        const all = seen.map((r) => JSON.stringify(r.messages));
-        assert.deepEqual(all.filter((m) => !m.includes(words)), []);
-        const again = all.filter((m) => m.includes('The conversation was shortened'));
-        assert.ok(n > 1 || again.length > 0, 'the first message was not left in the shortened conversation');
-        assert.deepEqual(again.filter((m) => m.split(words).length !== 2), [], 'once');
+        // … in every request of the turn: in the message itself, else given again, once
+        assert.deepEqual(seen.map((r) => times(r, words)).filter((x) => x !== 1), []);
+        assert.ok(seen.some((r) => JSON.stringify(r.messages).includes('The conversation was shortened')), 'given again');
       }
       await host.end(id, 'shortened');
     });
@@ -123,7 +123,7 @@ export function agentShortened(id: AgentId): void {
         summaries = seen.length = 0;
         assert.equal(await h.rt.prompt(sid, 'Go on.', undefined, undefined, 'Go on.'), 'end_turn');
         assert.ok(summaries > 0, `the conversation became too long: ${seen.length} requests`);
-        assert.deepEqual(seen.map((r) => JSON.stringify(r.messages).split(words).length - 1).filter((n) => n !== 1), [], 'once in each request');
+        assert.deepEqual(seen.map((r) => times(r, words)).filter((n) => n !== 1), [], 'once in each request');
       }
       await host.end(id, 'go on');
     });
@@ -145,32 +145,25 @@ export function agentShortened(id: AgentId): void {
       });
       assert.equal(r.status, 'completed');
       assert.ok(at[1] > 0 && seen.length > at[0] + 1, `shortened before the note: ${at}, ${seen.length} requests`);
-      const all = seen.map((x) => JSON.stringify(x.messages));
-      assert.equal(all.filter((m) => m.split(task).length === 2).length, all.length, 'once in every request');
-      assert.equal(all.slice(at[0]).filter((m) => m.split(note).length === 2).length, all.length - at[0]);
+      assert.deepEqual(seen.map((x) => times(x, task)).filter((n) => n !== 1), [], 'once in every request');
+      assert.deepEqual(seen.slice(at[0]).map((x) => times(x, note)).filter((n) => n !== 1), []);
     });
 
-    it('a long message after others: the turn goes on once the conversation is shortened; one that never fits ends it, and it does not shorten without end', async () => {
-      // (whether the agent sums the long message up as well, or sends it once more, depends on how much stood before it: the
-      // system prompt is longer on Windows, or with rules of the project)
-      const [goesOn, tooLong] = [/^end_turn$/, /^The model's context window is 16K tokens, /];
-      const either = new RegExp(`${goesOn.source}|${tooLong.source}`);
+    it('a long message after others: the turn goes on once the conversation is shortened, also with one that never fits – the model has its beginning and its end then, and is told that it is cut', async () => {
       const rules = join(work, 'AGENTS.md');
       for (const more of [0, 600]) {
         if (more) writeFileSync(rules, 'A rule. '.repeat(more / 8));
         const h = await host.run(id, 'long', { cwd: work, purpose: 'session', label: 'long' });
-        for (const [length, ends] of [[16_000, goesOn], [24_000, either], [60_000, tooLong]] as const) {
+        for (const length of [16_000, 24_000, 60_000]) {
           const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
           const say = (text: string) => h.rt.prompt(sid, text, undefined, undefined, text);
           left = 0;
           for (let i = 0; i < 6; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
           summaries = 0;
           const end = await say(`Look at this: ${'the limit holds '.repeat(length / 16)}`).catch((e: Error) => e.message);
-          assert.match(end, ends, `${length} characters`);
-          assert.ok(summaries > 0 && summaries <= 4, `${length} characters: ${summaries} summaries`);
-          if (ends === tooLong) continue;
-          // (the window has no room for the whole of it beside the tools: the model is told that it is cut)
-          if (length > 16_000 && goesOn.test(end)) assert.match(JSON.stringify(seen.at(-1)!.messages), /as far as there was room for it[^:]*:\\n\\nLook at this: the limit holds .*…\[\d+ characters cut\]…/);
+          assert.equal(end, 'end_turn', `${length} characters`);
+          assert.ok(summaries > 0 && summaries <= 2, `${length} characters: ${summaries} summaries`);
+          assert.match(JSON.stringify(seen.at(-1)!.messages), /as far as there was room for it[^:]*:\\n\\nLook at this: the limit holds .*…\[\d+ characters cut\]…/);
           assert.equal(await say('And a short one.'), 'end_turn');
         }
         await host.end(id, 'long');
@@ -188,14 +181,14 @@ export function agentShortened(id: AgentId): void {
       /** a model that only knows what stands in the conversation: the last part it was given, or what it is told of those that are gone */
       const reader = (listens: boolean) => (req: MockRequest): MockReply => {
         const all = JSON.stringify(req.messages);
-        const at = [...all.matchAll(/Use offset=(\d+) to continue/g)].at(-1)?.[1];
+        const at = [...all.matchAll(GO_ON)].at(-1)?.[1];
         if (all.includes(`line_${LINES}(`)) return { content: `It has ${LINES} functions.` };
         const told = listens ? /go on with offset=(\d+)/.exec(all)?.[1] : undefined;
         const offset = Number(at ?? told ?? 1);
         offsets.push(offset);
         // (the test ends, whatever the agent does)
         if (offsets.length > 60) return { content: 'It never ended.' };
-        return { content: '', toolCall: { name: 'read', args: { filePath: file, offset } } };
+        return { content: '', toolCall: { name: 'read', args: { path: file, offset } } };
       };
       try {
         for (const listens of [true, false]) {
@@ -235,7 +228,7 @@ export function agentShortened(id: AgentId): void {
       /** an answer with several calls, as a model gives them */
       const call = (req: MockRequest, ...all: Array<[string, Record<string, unknown>]>): MockReply => {
         const prompt_tokens = Math.ceil(JSON.stringify([req.messages, req.tools]).length / 3.6);
-        const tool_calls = all.map(([name, args], index) => ({ index, id: `p${++calls}`, type: 'function', function: { name, arguments: JSON.stringify({ filePath: file, ...args }) } }));
+        const tool_calls = all.map(([name, args], index) => ({ index, id: `p${++calls}`, type: 'function', function: { name, arguments: JSON.stringify({ path: file, ...args }) } }));
         return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }, { choices: [], usage: { prompt_tokens, completion_tokens: 60, total_tokens: prompt_tokens + 60 } }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };
       };
       let whole = false;
@@ -248,11 +241,11 @@ export function agentShortened(id: AgentId): void {
         if (place === PLACES) {
           const last = req.messages.at(-1);
           const part = last?.role === 'tool' ? JSON.stringify(last.content) : '';
-          checked = part.includes(`line_${LINES}(`) ? LINES : Number(/Use offset=(\d+)/.exec(part)?.[1] ?? checked);
+          checked = part.includes(`line_${LINES}(`) ? LINES : Number([...part.matchAll(GO_ON)].at(-1)?.[1] ?? checked);
           if (checked === LINES) return { content: 'Done.' };
           return call(req, ['read', { offset: checked }]);
         }
-        if (!whole) return call(req, ['read', { offset: Number([...all.matchAll(/(?:Use|go on with) offset=(\d+)/g)].at(-1)?.[1] ?? 1) }]);
+        if (!whole) return call(req, ['read', { offset: Number([...all.matchAll(/(?:Continue reading|go on) with offset[:=] ?(\d+)/g)].at(-1)?.[1] ?? 1) }]);
         if (!all.includes(`${at(place)}: void line_${at(place)}();`)) return call(req, ['read', { offset: at(place) }]);
         const change: [string, Record<string, unknown>] = ['edit', { oldString: `void line_${at(place)}();`, newString: `int line_${at(place)}();` }];
         place++;
@@ -282,7 +275,7 @@ export function agentShortened(id: AgentId): void {
       big = (req) => {
         const all = JSON.stringify(req.messages);
         for (const [, n, line] of all.matchAll(/f(\d)_line_(\d+)\(/g)) if (Number(line) === read[Number(n)]! + 1) read[Number(n)]!++;
-        const left = files.map((filePath, n) => ({ filePath, offset: read[n]! + 1 })).filter((x) => x.offset <= LINES);
+        const left = files.map((path, n) => ({ path, offset: read[n]! + 1 })).filter((x) => x.offset <= LINES);
         if (!left.length || calls > 60) return { content: 'Read.' };
         const tool_calls = left.map((args, index) => ({ index, id: `s${++calls}`, type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }));
         return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };

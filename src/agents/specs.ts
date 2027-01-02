@@ -3,13 +3,17 @@
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { opencodeOutputs, opencodeRewrite, qwenOutputs, qwenPrograms, removeFiles } from './records.js';
-import type { SideChannel } from './sub-agents.js';
+import { partOf } from './long-read.js';
+import { atHome, OPENCODE_CAPABILITIES } from './opencode-acp.js';
+import { opencodePlugin, opencodeSettings, outputs, SETS_OPENCODE, withoutRules } from './opencode-settings.js';
+import { opencodeFolders, opencodeForget, opencodeMissed, opencodeReady, opencodeTerminals } from './opencode-store.js';
+import { asQwenReads } from './places.js';
+import { qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 
 export type AgentId = 'opencode' | 'qwen';
 export const AGENT_IDS: AgentId[] = ['opencode', 'qwen'];
@@ -47,8 +51,12 @@ export interface LaunchContext {
   gitBash?: string;
   /** nobody watches the run (the Jira work, a review): the agent's own tools that ask the user are taken away */
   unattended?: boolean;
-  /** the agent serves its own interface here, and Kurultay reads its sub-agents there (see sub-agents.ts); none: no sub-agents */
-  side?: SideChannel;
+  /** it runs in its own terminal interface (kurultay tui), where the person sees what it does after a turn */
+  ownScreen?: boolean;
+  /** the folder it works in */
+  cwd?: string;
+  /** the file in which Kurultay's part in the agent says that it is there, with the id of its process (AgentSpec.part) */
+  mark?: string;
 }
 
 export interface AgentLaunch { command: string; args: string[]; env: Record<string, string> }
@@ -74,16 +82,59 @@ export interface AgentSpec {
   stopHelpers?(home: string): void;
   /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
   interactive?(args: string[]): string[];
-  /** its sub-agents reach Kurultay only over its own interface, not over ACP (LaunchContext.side) */
-  sideChannel?: boolean;
+  /** what Kurultay tells it at the start that it can do (ACP clientCapabilities) */
+  capabilities?: Record<string, unknown>;
   /** it takes the question tool away from its sub-agents: they ask with Kurultay's (AgentRuntime.askPersonTool) */
   askPersonTool?: boolean;
-  /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
-  unixShell?: boolean;
+  /** do its commands run in a bash on Windows, too (with the Unix tools beside it)? As it chooses its shell itself, from its settings and from what Kurultay was started in */
+  unixShell?(settings?: Record<string, unknown>): boolean;
   /** its records have no picture of a message in them: started again, it knows only that there was one */
   losesPictures?: boolean;
+  /** a part of Kurultay runs in it: it says in the file `LaunchContext.mark` that it is there */
+  part?: boolean;
+  /** the programs that run the commands of the agents in this home, by their ids: each ends a moment after its agent, and is in the folder until then */
+  terminals?(home: string): number[];
+  /** the files of a project it takes settings from while it works: an edit of one is asked wherever commands are */
+  sets?: RegExp;
+  /**
+   * Its records are ready before anything of it starts in its folder: once for each version (it may take over those of an
+   * earlier one). What it says of earlier conversations it could not take over – they are kept then.
+   */
+  ready?(o: { home: string; installDir: string; say?: (text: string) => void }): Promise<{ left?: string }>;
+  /** a conversation went on in an earlier version of the agent after this one took it over: this one would go on without what was said there */
+  behind?(o: { home: string; id: string }): Promise<boolean>;
+  /**
+   * The command of the agent that ends its conversation ("/clear"): what follows is kept under an id it does not tell, so
+   * Kurultay opens a new one. `command`: a message that is one; `name`: the name it has in the agent's list of commands;
+   * `said`: its answer, when it did so – it does not while something runs in the background, and a command of the
+   * project with that name runs instead of it (see `endedTalk`).
+   */
+  anew?: { command: RegExp; name: string; said: RegExp };
+  /** the folders outside the project it reads by itself: what it keeps of long outputs and tells the model of, its skills, folders the person added in its settings. Nobody is asked about a reading there */
+  reads?(o: { home: string; installDir: string; project: string; settings?: Record<string, unknown> }): string[];
+  /** the arguments with which its command tool is told the folder to run in, the first one named counts (any other it leaves out, and runs in the project) */
+  folder: string[];
+  /** does it tell the shell of this command that folder by the name the step gave it? Then "cd .." goes up by the words of that name, also behind a link */
+  tellsFolder?(tool: string | undefined, input: Record<string, unknown>): boolean;
+  /** a path as it takes it from the model, where that is not the path as it was written */
+  path?(written: string): string;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
+}
+
+/** Is this message a command that ends the agent's conversation – or one of the project with that name? */
+export const mayEndTalk = (spec: AgentSpec, message: string): boolean => !!spec.anew?.command.test(message);
+
+/** Did this message end the agent's conversation? Known by its answer: the files of a project's commands come and go while the agent runs, and it goes by its own rules for them */
+export const endedTalk = (spec: AgentSpec, message: string, answer: string): boolean => mayEndTalk(spec, message) && spec.anew!.said.test(answer);
+
+/**
+ * "/clear" with more behind it, in other lines: to the agent all of it is the command, and what was to be done then was lost.
+ * The command, and what is the message after it. (Words in its own line stay with it when nothing follows: "/new let us begin".)
+ */
+export function behindCommand(message: string): { command: string; rest: string } | undefined {
+  const [, command, rest] = /^(\/\S+)([^\n]*\n[\s\S]*\S)/.exec(message) ?? [];
+  return command && rest ? { command, rest: rest.trim() } : undefined;
 }
 
 /** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start, an edit or a command */
@@ -103,6 +154,8 @@ export const WHY = {
   side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
   terminal: 'On Windows the agent runs its commands without a terminal of its own: with one, it ended other programs now and then once a command was done.',
   turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
+  later: 'A turn is over when it ends: nobody follows what the agent would do later by itself, and a question it asks then is never answered.',
+  artifacts: 'Kurultay shows what a turn changed itself: the agent would enter every file it writes in a list nobody sees, a step of the work for each.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
@@ -182,20 +235,15 @@ export function merge(a: Record<string, unknown>, b: Record<string, unknown>): R
   return out;
 }
 
-const xdg = (home: string): Record<string, string> => ({
-  XDG_CONFIG_HOME: ensure(join(home, 'config')),
-  XDG_DATA_HOME: ensure(join(home, 'data')),
-  XDG_CACHE_HOME: ensure(join(home, 'cache')),
-  XDG_STATE_HOME: ensure(join(home, 'state')),
-});
-
-const fastOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'fast') ?? ctx.models[0];
 const autoOf = (ctx: LaunchContext): GatewayModel => ctx.models.find((m) => m.id === 'auto') ?? ctx.models[0];
 
 function nodeLaunch(ctx: LaunchContext, script: string, args: string[], env: Record<string, string>): AgentLaunch {
   const node = ctx.node ?? { command: process.execPath };
   return { command: node.command, args: [script, ...args], env: { ...env, ...(node.env ?? {}) } };
 }
+
+/** the settings OpenCode 2 has (and those of OpenCode 1, which it still reads) that Kurultay decides */
+const lockedIn = (why: string, keys: string[]): Array<{ key: string; why: string }> => keys.map((key) => ({ key, why }));
 
 export const opencode: AgentSpec = {
   id: 'opencode',
@@ -204,90 +252,53 @@ export const opencode: AgentSpec = {
   bin: (p) => lockBin('opencode', p),
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
-  interactive: (args) => args.filter((a) => a !== 'acp'),
-  sideChannel: true,
+  // (alone: without it OpenCode starts a server for all of its windows, which stays when Kurultay is closed)
+  interactive: (args) => [...args.filter((a) => a !== 'acp'), '--standalone'],
+  capabilities: OPENCODE_CAPABILITIES,
+  part: true,
+  sets: SETS_OPENCODE,
+  // (asked about all the same where the folder of a person is a repository: agents/opencode/server.js)
+  reads: ({ home }) => outputs(home),
+  folder: ['workdir', 'cwd'],
+  // (the shell of its settings, or the one of $SHELL; with neither it takes PowerShell)
+  unixShell: (settings) => /(^|[\\/])(ba|da|k|z)?sh(\.exe)?$/i.test(String(settings?.shell || process.env.SHELL || '').trim()),
   locked: [
-    ...['provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model'].map((key) => ({ key, why: WHY.gateway })),
-    { key: 'autoupdate', why: WHY.update },
-    ...['share', 'autoshare', 'enterprise', 'skills.urls', 'references', 'reference', 'plugin'].map((key) => ({ key, why: WHY.offline })),
-    { key: 'experimental.openTelemetry', why: WHY.telemetry },
-    ...['permission', 'tools'].map((key) => ({ key, why: WHY.permissions })),
-    { key: 'mcp', why: WHY.mcp },
-    { key: 'server', why: WHY.acp },
-    { key: 'snapshot', why: WHY.changes },
+    ...lockedIn(WHY.gateway, ['providers', 'provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model', 'default_agent']),
+    ...lockedIn(WHY.update, ['update', 'autoupdate']),
+    ...lockedIn(WHY.offline, ['share', 'autoshare', 'enterprise', 'websearch', 'identities', 'references', 'reference', 'plugins', 'plugin', 'skills.urls', 'experimental']),
+    ...lockedIn(WHY.permissions, ['permissions', 'permission', 'policies', 'tools']),
+    ...lockedIn(WHY.mcp, ['mcp']),
+    ...lockedIn(WHY.acp, ['server']),
+    ...lockedIn(WHY.changes, ['snapshots', 'snapshot', 'worktree']),
+    ...lockedIn(WHY.side, ['warming', 'compaction.background']),
+    ...lockedIn(WHY.later, ['automations']),
   ],
   prepare(ctx) {
-    // a run nobody watches (the Jira work): its commands are asked, and Kurultay refuses the ones that reach outside the
-    // work folder (OpenCode itself asks about some of them only: not a redirection, curl or git push)
-    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: ctx.unattended ? 'ask' : 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
-    const sub = !!ctx.side;
-    const asks = sub && !ctx.unattended && ctx.permissions !== 'read-only';
-    // pictures go to the gateway as they are, which knows which model sees (undeclared, OpenCode leaves them out itself)
-    const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, attachment: true, modalities: { input: ['text', 'image'], output: ['text'] }, limit: { context: m.context, output: m.output } }]));
-    const locked = {
-      $schema: 'https://opencode.ai/config.json',
-      autoupdate: false,
-      share: 'disabled',
-      // Kurultay records the folder before a turn and shows what changed: OpenCode's own record of it before every
-      // step (a git store of the whole project) took seconds a step in a big project, for nothing Kurultay uses
-      snapshot: false,
-      enabled_providers: ['kurultay'],
-      provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', // (its own five minutes without an answer: Kurultay's gateway decides when a model is late)
-        options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey, headerTimeout: false, chunkTimeout: false }, models } },
-      model: `kurultay/${autoOf(ctx).id}`,
-      small_model: `kurultay/${fastOf(ctx).id}`,
-      // sub-agents (the task tool) only where Kurultay hears them: what one asks never comes over ACP, so it waited
-      // for an answer for ever – and the turn with it (OpenCode 1.19.6)
-      // the question tool reaches the person the same way, the agent's and its sub-agents'; a run nobody watches has none
-      permission: { ...perm, webfetch: 'deny', task: sub ? 'allow' : 'deny', ...(sub ? { question: asks ? 'allow' : 'deny' } : {}) },
-      // a sub-agent starts none of its own; the one that explores only reads (the permissions above would let it edit)
-      ...(sub ? { agent: { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } } } : {}),
+    ensure(ctx.home);
+    const { file: settings, env: said } = opencodeSettings({
+      home: ctx.home, baseUrl: ctx.baseUrl, apiKey: ctx.apiKey, models: ctx.models, auto: autoOf(ctx), permissions: ctx.permissions, unattended: !!ctx.unattended, cwd: ctx.cwd ?? process.cwd(),
+    }, withoutRules(userSettings(opencode, ctx.settings)), opencodePlugin(ctx.home));
+    // (a file for each way it runs, as for Qwen Code: it is read again when it changes, also in a turn)
+    const file = join(ctx.home, `opencode-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
+    writeFileSync(file, JSON.stringify(settings, null, 2));
+    return {
+      command: join(ctx.installDir, opencode.bin()),
+      args: ['acp'],
+      env: {
+        ...opencodeFolders(ctx.home),
+        ...ctx.fenceEnv,
+        ...pathWith(extraBinDirs('opencode', ctx.installDir)),
+        OPENCODE_CONFIG: file,
+        ...said,
+        ...(ctx.mark ? { KURULTAY_MARK: ctx.mark } : {}),
+        ...(ctx.gitBash ? { OPENCODE_GIT_BASH_PATH: ctx.gitBash } : {}),
+      },
     };
-    const cfg = merge(userSettings(opencode, ctx.settings), locked);
-    const file = join(ensure(ctx.home), 'opencode.json');
-    writeFileSync(file, JSON.stringify(cfg, null, 2));
-    const env: Record<string, string> = {
-      ...xdg(ctx.home),
-      ...ctx.fenceEnv,
-      ...pathWith(extraBinDirs('opencode', ctx.installDir)),
-      OPENCODE_CONFIG: file,
-      OPENCODE_DISABLE_AUTOUPDATE: '1',
-      OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
-      OPENCODE_DISABLE_MODELS_FETCH: '1',
-      OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
-      OPENCODE_DISABLE_CLAUDE_CODE: '1',
-      OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
-    };
-    // what is asked is not the project's to change where nobody watches: its own opencode.json wins over the file above,
-    // but not over this
-    if (ctx.unattended) {
-      const asked = { ...perm, external_directory: 'ask', webfetch: 'deny' };
-      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-        // an agent the project defines has permissions of its own: as a sub-agent only OpenCode's own two are started
-        permission: { ...locked.permission, ...asked, task: sub ? { '*': 'deny', general: 'allow', explore: 'allow' } : 'deny' },
-        agent: { build: { permission: asked }, general: { permission: { ...asked, task: 'deny' } }, explore: { permission: { ...asked, task: 'deny', edit: 'deny' } } },
-      });
-    }
-    if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
-    if (ctx.side) env.OPENCODE_SERVER_PASSWORD = ctx.side.password;
-    if (asks) env.OPENCODE_ENABLE_QUESTION_TOOL = '1';
-    return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
-  async forget({ home, installDir, id }) {
-    const data = join(home, 'data', 'opencode');
-    if (!existsSync(data)) return;
-    // (first: when it does not work it is tried again, and only the conversation says which they are)
-    await removeFiles(await opencodeOutputs(data, id));
-    // its records are a database: its own command deletes from it (nothing is fetched: no way out of the computer)
-    const nowhere = 'http://127.0.0.1:9';
-    await new Promise<void>((resolve, reject) => {
-      execFile(join(installDir, opencode.bin()), ['session', 'delete', id], {
-        cwd: home, timeout: 60_000, windowsHide: true,
-        env: { ...process.env, ...xdg(home), HTTP_PROXY: nowhere, HTTPS_PROXY: nowhere, ALL_PROXY: nowhere, OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1', OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1' },
-      }, (e) => (e ? reject(e) : resolve()));
-    });
-    await opencodeRewrite(data);
-  },
+  ready: ({ home, installDir, say }) => opencodeReady({ home, bin: join(installDir, opencode.bin()), version: opencode.version, ...(say ? { say } : {}) }),
+  behind: ({ home, id }) => opencodeMissed(home, id),
+  terminals: opencodeTerminals,
+  forget: ({ home, installDir, id }) => opencodeForget({ home, bin: join(installDir, opencode.bin()), version: opencode.version }, id),
 };
 
 /** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
@@ -301,11 +312,23 @@ const NO_LIMITS = { timeout: 0, streamIdleTimeoutMs: 0, streamMaxLifetimeMs: 0 }
  * `skill`: Kurultay gives a review its rules in full.) A new version of the agent may bring others: test/agents says so.
  */
 const NOT_IN_A_REVIEW = [
-  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'enter_worktree', 'exit_worktree',
+  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor',
   'agent', 'list_agents', 'send_message', 'task_stop', 'workflow', 'skill', 'exit_plan_mode',
   'cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'get_goal', 'update_goal',
-  'web_fetch', 'report_findings', 'record_artifact',
+  'web_fetch', 'report_findings', 'record_artifact', 'get_context_remaining', 'prune_tool_result',
+  // (off unless a setting of the person's turns them on)
+  'mcp_events', 'subscribe_mcp_event', 'video_gen', 'list_sub_sessions', 'wait_sub_sessions',
 ];
+/** … and never the sub-agents that are other programs on this computer: the agent names them to the model first of all (since 0.31) */
+const OTHER_PROGRAMS = ['Agent(claude-code)', 'Agent(codex)'];
+/**
+ * … and none that makes a work tree: in the project's own folder (.qwen/worktrees), with a branch of its own and nobody
+ * asked. What is written there Kurultay does not see – no change shown, nothing to commit, and a Jira work was done
+ * beside its merge request. (A sub-agent asks for one with a word of its call: the gateway takes it out, subAgentHook)
+ */
+const WORK_TREES = ['enter_worktree', 'exit_worktree'];
+/** … and the ones that wait for the person or for something that comes later: not where nobody watches */
+const NOBODY_THERE = ['AskUserQuestionTool', 'ask_user_question', 'ask_user_question_async', 'wait_for_user_input', 'subscribe_mcp_event'];
 
 /**
  * The window Qwen Code is told for a model's. It shortens its conversation at 85% of a window – but from 33,000 tokens on
@@ -329,15 +352,40 @@ export const qwen: AgentSpec = {
   modelValue: (id) => id,
   interactive: (args) => args.filter((a) => a !== '--acp'),
   askPersonTool: true,
+  // (as it takes them over ACP: small letters, nothing before the slash, words behind them change nothing)
+  anew: { command: /^\/(clear|reset|new)(\s|$)/, name: 'clear', said: /^Context cleared\. Previous messages are no longer in context\.$/m },
+  // (Storage.getProjectTempDir, getUserSkillsDirs, … of its own: a sub-agent's reading outside the project comes to Kurultay, see subAgentHook)
+  reads({ home, installDir, project, settings }) {
+    const own = userSettings(qwen, settings) as { context?: { includeDirectories?: unknown }; advanced?: { runtimeOutputDir?: unknown } };
+    const at = (d: unknown): string[] => (typeof d === 'string' && d.trim() ? [resolve(project, atHome(d.replace(/^%userprofile%/i, '~')))] : []);
+    const added = own.context?.includeDirectories;
+    return [
+      ...[join(home, 'qwen'), ...at(own.advanced?.runtimeOutputDir)].flatMap((dir) => [...['tmp', 'skills', 'extensions', 'workflows', 'plans'].map((d) => join(dir, d)), ...foldersIn(join(dir, 'projects')).flatMap((p) => [join(p, 'subagents'), join(p, 'workflows')])]),
+      join(homedir(), '.agents', 'skills'),
+      // (the skills it comes with: each says that its files are read there)
+      join(installDir, dirname(qwen.bin()), 'bundled'),
+      ...(Array.isArray(added) ? added.flatMap(at) : []),
+    ];
+  },
+  folder: ['directory'],
+  // (only the shell in its terminal: what runs in the background, or for `monitor`, stands in the folder itself)
+  tellsFolder: (tool, input) => tool === 'run_shell_command' && /^false$/i.test(String(input.is_background ?? false)),
+  path: asQwenReads,
+  // (started from a Git Bash it runs its commands in that, else in cmd.exe or PowerShell)
+  unixShell: () => /^(MINGW|MSYS)/.test(process.env.MSYSTEM ?? '') || /msys|cygwin/.test(process.env.TERM ?? ''),
+  // (its questions with their options, not as text)
+  capabilities: { _meta: { 'qwen.structuredQuestions': true } },
   locked: [
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
     { key: 'general.enableAutoUpdate', why: WHY.update },
-    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls'].map((key) => ({ key, why: WHY.offline })),
+    ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'experimental.swarm', 'experimental.swarmKvCacheWarming', 'experimental.swarmDreamConsolidation', 'security.allowedHttpHookUrls', 'videoModel', 'managed', 'autofixPr'].map((key) => ({ key, why: WHY.offline })),
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
     ...['agents.defaultBackground', 'disableAllHooks'].map((key) => ({ key, why: WHY.turn })),
+    ...['experimental.mcpEvents', 'experimental.cron'].map((key) => ({ key, why: WHY.later })),
+    { key: 'experimental.artifact', why: WHY.artifacts },
     ...(process.platform === 'win32' ? [{ key: 'tools.shell.enableInteractiveShell', why: WHY.terminal }] : []),
   ],
   prepare(ctx) {
@@ -350,7 +398,9 @@ export const qwen: AgentSpec = {
     // refuses what reaches outside the work folder – in yolo that guard never saw a command
     const approval = 'default';
     const allows = ctx.permissions === 'auto' && !ctx.unattended;
-    const denied = [...(ctx.unattended ? ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
+    // plan mode ends when the person approves the plan: not where nobody watches, nor where the agent is never to ask
+    // (it is told to plan by itself before a larger change, since 0.31)
+    const denied = [...OTHER_PROGRAMS, ...(ctx.ownScreen ? [] : WORK_TREES), ...(ctx.unattended ? NOBODY_THERE : []), ...(ctx.unattended || allows ? ['enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
@@ -365,11 +415,14 @@ export const qwen: AgentSpec = {
         // (9 programs that had nothing to do with it in 1865 commands; none in 36,000 without the terminal)
         ...(process.platform === 'win32' ? { shell: { enableInteractiveShell: false } } : {}) },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
-      // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
+      // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too.
+      // A search by file name, too: by itself it is asked about only when the folder it names is outside, not for "../**" in
+      // one inside (Kurultay allows those that stay in the project, see `decide` – in its own terminal interface nobody
+      // does, and the person was asked about every search)
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
-        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
-        ...(denied.length ? { deny: denied } : {}),
+        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', ...(ctx.ownScreen ? [] : ['glob'])] }),
+        deny: denied,
       },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
@@ -382,13 +435,36 @@ export const qwen: AgentSpec = {
       // a sub-agent's work belongs to the turn that started it: by default it ran in the background, and the turn ended
       // before it – the work looked done, and what the sub-agent found or asked came when nobody waited for it
       agents: { defaultBackground: false },
+      // no list of "artifacts" (nobody sees it here): after every command it told the model to enter the files it wrote
+      // in that list, one call for each – steps of the work, and words in each request, for nothing
+      // … and nothing that wakes the agent later (cron_create, loop_wakeup): a turn is over when it ends. Nobody follows
+      // what comes after it, and an edit it asked for then was never answered
+      ...(ctx.ownScreen ? {} : { experimental: { artifact: false, cron: false } }),
       disableAllHooks: false,
     };
-    const cfg = merge(userSettings(qwen, ctx.settings), locked);
+    const defaults = {
+      // it ends a turn after 1000 steps when nothing is said: a long work of a Jira issue would stop in the middle
+      model: { maxToolCallsPerTurn: 0 },
+      // as much of a file at once as a small window holds several of, by whole lines. When nothing is said it gives 25,000
+      // characters and cuts from them what the window has no room for, out of the middle: at 16K a file was read 25 lines
+      // at a time, each time with the conversation shortened in between
+      tools: { truncateToolOutputThreshold: Math.min(25_000, partOf(autoOf(ctx).context)) },
+      // a small window: only the names of its skills, no words about each. They stand in the conversation again after each
+      // time it is shortened, and with them a window of 16K had no room for the work
+      ...(autoOf(ctx).context <= 33_000 ? { skills: { listing: 'names' } } : {}),
+    };
+    // (in its own terminal interface the two are as the person chose them before: Kurultay's settings do not offer them any more)
+    const mine = ctx.ownScreen ? { locked: qwen.locked!.filter((l) => l.key !== 'experimental.artifact' && l.key !== 'experimental.cron') } : qwen;
+    const cfg = merge(merge(defaults, userSettings(mine, ctx.settings)), locked);
+    // (its skill "loop" is made of what `experimental.cron` turns off; the person's own list of skills to hide stays)
+    const skills = (cfg.skills ?? {}) as { disabled?: unknown };
+    if (!ctx.ownScreen) cfg.skills = { ...skills, disabled: [...(Array.isArray(skills.disabled) ? skills.disabled.filter((x) => x !== 'loop') : []), 'loop'] };
     // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
-    // has the edits and commands asked of a sub-agent whose own file says it asks nothing
-    const hooks = (cfg.hooks ?? {}) as Record<string, unknown>;
-    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
+    // has the edits and commands asked of a sub-agent whose own file says it asks nothing, and what any sub-agent reads outside
+    const hooks = { ...(cfg.hooks as Record<string, unknown> | undefined) };
+    // (the person may switch off hooks of their own by name – not this one)
+    if (Array.isArray(hooks.disabled)) hooks.disabled = hooks.disabled.filter((x) => !/^(kurultay$|v1:PreToolUse:\^\(agent\|)/.test(String(x)));
+    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor|glob|read_file|grep_search|list_directory|zoom_image)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: `Bearer $${RUN_KEY}` }, allowedEnvVars: [RUN_KEY], timeout: 30, /* (no answer: not started) */ onFailure: 'block' }] };
     cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {
@@ -406,6 +482,14 @@ export const qwen: AgentSpec = {
       // (four minutes between two pieces of an answer, thirty for all of it)
       QWEN_STREAM_IDLE_TIMEOUT_MS: '0',
       QWEN_STREAM_MAX_LIFETIME_MS: '0',
+      // five minutes after a turn it put the conversation away and forgot which files it had read: the next edit was
+      // refused until it had read the file again
+      QWEN_ACP_HIBERNATE_IDLE_MS: '0',
+      // (said here, too: the project's own settings could turn them on again, see `experimental` above)
+      ...(ctx.ownScreen ? {} : { QWEN_CODE_DISABLE_ARTIFACT: '1', QWEN_CODE_DISABLE_CRON: '1' }),
+      // after it shortened a conversation it puts the last files it read into it again, up to five of 5,000 tokens each,
+      // whatever the window: in one up to 40K the conversation was no shorter than before, and the work ended there
+      ...(autoOf(ctx).context <= 66_000 ? { QWEN_COMPACT_MAX_RECENT_FILES: '0' } : {}),
     };
     // each MCP server a client of its own instead of its shared pool: closing the pool ended "the programs the server had
     // started", found by the parent's process id alone. Windows gives an id out again at once and a program keeps its
@@ -413,14 +497,17 @@ export const qwen: AgentSpec = {
     // was gone (the tests' machines were, 1 in 10)
     if (process.platform === 'win32') env.QWEN_SERVE_NO_MCP_POOL = '1';
     // the project's own .qwen/settings.json wins over the agent's settings, and its .env over the variables of the agent –
-    // but not over the settings of the computer, which this file stands for: which server the model is on, the network
+    // but not over the settings of the computer (all of them are read again whenever they change, also in a turn), which this file stands for: which server the model is on, the network
     // fence and Kurultay's hook are not the project's to change, and where nobody watches what is asked is not either
     // (a file for each way it runs: a session and a Jira work may go on in the same folder)
     const { QWEN_HOME: _home, [RUN_KEY]: _key, OPENAI_API_KEY: _same, ...kept } = { ...env, ...ctx.node?.env };
     const file = join(qhome, `system-settings-${ctx.unattended ? 'unattended-' : ''}${ctx.permissions}.json`);
     writeFileSync(file, JSON.stringify({
-      ...(ctx.unattended ? { tools: { approvalMode: approval }, permissions: locked.permissions } : {}),
-      security: locked.security,
+      // (… nor whether its commands run in its terminal: see above for Windows, and `tellsFolder` for what Kurultay judges elsewhere)
+      tools: { ...(ctx.unattended ? { approvalMode: approval } : {}), ...(ctx.unattended || process.platform === 'win32' ? { shell: { enableInteractiveShell: process.platform !== 'win32' } } : {}) },
+      ...(ctx.unattended ? { permissions: locked.permissions } : {}),
+      // (a project may limit the addresses of hooks as long as nobody else does: without Kurultay's, no step runs)
+      security: { ...locked.security, allowedHttpHookUrls: ['*'] },
       modelProviders: locked.modelProviders,
       ...(ctx.fenceEnv.HTTPS_PROXY ? { proxy: ctx.fenceEnv.HTTPS_PROXY } : {}),
       env: kept,
@@ -435,9 +522,12 @@ export const qwen: AgentSpec = {
   losesPictures: true,
   async forget({ home, id }) {
     await removeFiles([...qwenOutputs(join(home, 'qwen'), id), ...qwenPrograms(join(home, 'qwen'), id)]);
-    await removeNamed(join(home, 'qwen', 'projects'), id, 3);
+    // (what a file was before an edit, a plan, what a command in the background said)
+    for (const [dir, depth] of [['projects', 3], ['file-history', 1], ['plans', 1], ['tmp', 3]] as const) await removeNamed(join(home, 'qwen', dir), id, depth);
   },
 };
+
+const foldersIn = (dir: string): string[] => { try { return readdirSync(dir).map((d) => join(dir, d)); } catch { return []; } };
 
 /** delete every file and folder under `dir` that is named after a conversation (`<id>`, `<id>.…`) */
 export async function removeNamed(dir: string, id: string, depth: number): Promise<void> {

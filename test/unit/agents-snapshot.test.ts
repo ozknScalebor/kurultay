@@ -16,18 +16,19 @@ describe('folder snapshot', () => {
     const busy = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end); };
     const paths = Array.from({ length: 400 }, (_, i) => `f${i}.txt`);
     const out: string[] = [];
-    let last = performance.now();
-    let longest = 0;
+    // (counted in files, not by the clock: a machine that stands still for a moment is no fault of the reading)
+    let read = 0;
+    let most = 0;
     let ticks = 0;
-    const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; ticks++; }, 1);
-    last = performance.now();
+    const timer = setInterval(() => { read = 0; ticks++; }, 1);
     await streamBlobs(paths, (rel) => {
       busy(1);
+      most = Math.max(most, ++read);
       return rel === 'f3.txt' ? undefined : rel === 'f5.txt' ? (() => { throw new Error('gone'); })() : Buffer.from(rel);
     }, async (b) => void out.push(String(b)));
     clearInterval(timer);
     // the timers ran all along: no stretch much longer than a slice (the whole reading takes 400 ms)
-    assert.ok(longest < SLICE_MS * 4, `the longest stretch without the event loop: ${Math.round(longest)} ms`);
+    assert.ok(most < SLICE_MS * 4, `${most} files read without the event loop`);
     assert.ok(ticks >= 10, `${ticks} timer ticks`);
     // every file that could be read, as a blob; the ones that could not are left out
     assert.equal(out.length, 398 * 3);

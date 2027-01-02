@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -366,6 +366,35 @@ describe('files in a session', () => {
     await until(() => records(project).length === 1, 20_000, 'the record of the second gone');
     await svc.call('sessions.remove', { id: plain.id });
     assert.ok(!existsSync(join(kit.home, 'forget.json')), 'nothing waits to be deleted');
+  });
+
+  it('an update of the agent could not take over the conversation: the person reads what it does first and why it went wrong, it goes on with what was said before, and the old one goes at a later start', async () => {
+    const d = await add('eski.txt', 'ESKI');
+    kit.script = () => say('ok');
+    const { s, project } = await start(`bak ${d.mark}`);
+    await svc.dispose();
+    const its = join(agentHomeFor(project, 'opencode'), 'test-agent');
+    const [record] = records(project);
+    fs.renameSync(join(its, 'sessions', record!), join(its, record!));
+    writeFileSync(join(its, 'ready.json'), JSON.stringify({ says: ['it takes over the earlier conversations (1 of 9)', 'it takes over the earlier conversations (5 of 9)'], left: 'the disk is full' }));
+    svc = kit.service();
+    let told = '';
+    kit.script = ({ user }) => { told = user; return say('tamam'); };
+    await svc.call('sessions.send', { id: s.id, text: 'devam et' });
+    const { turns } = await kit.ended(svc, s.id);
+    assert.equal(turns[1].answer, 'tamam');
+    assert.match(told, /bak .*eski\.txt/s, 'what was said before');
+    const log = JSON.stringify(turns[1].log);
+    assert.equal(log.split('it takes over the earlier conversations').length, 2, 'said once');
+    assert.match(log, /could not resume the conversation – it starts a new one with what was said before.*could not take over the earlier conversations of this project: the disk is full/);
+    assert.deepEqual((JSON.parse(readFileSync(join(kit.home, 'forget.json'), 'utf8')) as Array<{ id: string }>).map((t) => `${t.id}.json`), [record]);
+    await svc.dispose();
+    rmSync(join(its, 'ready.json'));
+    fs.renameSync(join(its, record!), join(its, 'sessions', record!));
+    svc = kit.service();
+    await until(() => !records(project).includes(record!), 20_000, 'the old conversation gone');
+    assert.equal(records(project).length, 1, 'the new one stays');
+    await svc.call('sessions.remove', { id: s.id });
   });
 
   it('deleted while another program holds a file of it: the agent\'s record goes all the same, the file at a later start', async () => {

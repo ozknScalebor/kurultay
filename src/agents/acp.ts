@@ -19,9 +19,9 @@ export interface AcpContent { type: string; text?: string; [k: string]: unknown 
 export interface AcpUpdate {
   sessionUpdate: string;
   content?: AcpContent | AcpContent[];
-  /** the message a text belongs to (OpenCode) */
-  messageId?: string;
   toolCallId?: string;
+  /** the tool's own name (OpenCode) */
+  name?: string;
   title?: string;
   kind?: string;
   status?: string;
@@ -38,6 +38,11 @@ export interface AcpPermissionRequest { sessionId: string; toolCall: AcpUpdate; 
 export type AcpPermissionOutcome = { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
 /** the outcome, with the person's answers when the request was the agent's question (Qwen Code's ask_user_question: answers by question index) */
 export type AcpPermissionReply = AcpPermissionOutcome & { answers?: Record<string, string> };
+
+/** the agent asks the person to fill in a form (OpenCode's questions): the fields of `requestedSchema` */
+export interface AcpFormRequest { sessionId: string; toolCallId?: string; message?: string; requestedSchema: { properties?: Record<string, Record<string, unknown>> } }
+/** what was filled in; without `content`: declined */
+export interface AcpFormReply { action: 'accept' | 'decline'; content?: Record<string, unknown> }
 
 export interface AcpConfigOption { id: string; name?: string; category?: string; type?: string; currentValue?: unknown; options?: Array<{ value: string; name?: string }> }
 export interface AcpSessionInfo {
@@ -71,12 +76,17 @@ export class AcpError extends Error {
 export function acpErrorText(message: string | undefined, data: unknown): string {
   const d = data as { details?: unknown; message?: unknown } | null | undefined;
   const why = [data, d?.details, d?.message].find((x): x is string => typeof x === 'string' && !!x.trim())?.trim().slice(0, 2000);
-  const said = message?.trim() ?? '';
+  // (it may put the same words before what the agent itself says)
+  const said = message?.trim().replace(/^internal error: (?=\S)/i, '') ?? '';
   if (!why || said.includes(why)) return said || 'ACP error';
   return !said || /^internal error\.?$/i.test(said) ? why : `${said}: ${why}`;
 }
 
-export interface AcpLaunch { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }
+export interface AcpLaunch {
+  command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv;
+  /** what Kurultay can do for this agent beside asking for permission (told to it at the start) */
+  capabilities?: Record<string, unknown>;
+}
 
 export interface AcpClientEvents {
   update: [sessionId: string, update: AcpUpdate];
@@ -101,11 +111,15 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   private pending = new Map<number, Pending>();
   private exited = false;
   private stderrTail = '';
-  /** answers a permission request; default: refuse (no UI attached) */
-  onPermission: (req: AcpPermissionRequest) => Promise<AcpPermissionReply> = async (req) => {
+  /** requests of the agent that wait for their answer: it may take one back ($/cancel_request) */
+  private readonly asked = new Map<number | string, AbortController>();
+  /** answers a permission request (`gone`: the agent took it back); default: refuse (no UI attached) */
+  onPermission: (req: AcpPermissionRequest, gone: AbortSignal) => Promise<AcpPermissionReply> = async (req) => {
     const reject = req.options.find((o) => o.kind === 'reject_once');
     return reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' };
   };
+  /** answers the agent's questions to the person; default: nobody to ask */
+  onForm: (req: AcpFormRequest, gone: AbortSignal) => Promise<AcpFormReply> = async () => ({ action: 'accept', content: {} });
   init?: AcpInitResult;
 
   constructor(private readonly launch: AcpLaunch) {
@@ -177,25 +191,27 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
       if (m.method === 'session/update') {
         const prm = m.params as { sessionId: string; update: AcpUpdate };
         if (prm?.update) this.emit('update', prm.sessionId, prm.update);
-      } else this.emit('notification', m.method, m.params);
+      } else if (m.method === '$/cancel_request') this.asked.get((m.params as { requestId?: number | string } | undefined)?.requestId ?? '')?.abort();
+      else this.emit('notification', m.method, m.params);
       return;
     }
     void this.answer(m.id, m.method, m.params);
   }
 
   private async answer(id: number | string, method: string, params: unknown): Promise<void> {
-    if (method === 'session/request_permission') {
-      let reply: AcpPermissionReply;
-      try {
-        reply = await this.onPermission(params as AcpPermissionRequest);
-      } catch {
-        reply = { outcome: 'cancelled' };
-      }
-      const { answers, ...outcome } = reply;
-      this.write({ jsonrpc: '2.0', id, result: { outcome, ...(answers ? { answers } : {}) } });
-      return;
+    const ctl = new AbortController();
+    this.asked.set(id, ctl);
+    try {
+      if (method === 'session/request_permission') {
+        const { answers, ...outcome } = await this.onPermission(params as AcpPermissionRequest, ctl.signal).catch((): AcpPermissionReply => ({ outcome: 'cancelled' }));
+        this.write({ jsonrpc: '2.0', id, result: { outcome, ...(answers ? { answers } : {}) } });
+      } else if (method === 'elicitation/create') {
+        // (a form nobody fills in: OpenCode ends the whole turn when one is declined – without answers the agent goes on)
+        this.write({ jsonrpc: '2.0', id, result: await this.onForm(params as AcpFormRequest, ctl.signal).catch((): AcpFormReply => ({ action: 'accept', content: {} })) });
+      } else this.write({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
+    } finally {
+      this.asked.delete(id);
     }
-    this.write({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
   }
 
   private write(msg: unknown): void {
@@ -226,7 +242,7 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   async initialize(clientVersion: string): Promise<AcpInitResult> {
     this.init = await this.request<AcpInitResult>('initialize', {
       protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...this.launch.capabilities },
       clientInfo: { name: 'kurultay', title: 'Kurultay', version: clientVersion },
     }, 60_000);
     return this.init;
