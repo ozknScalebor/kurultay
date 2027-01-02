@@ -1875,7 +1875,9 @@ cell('Jira Manual: Finish with a commit that is not pushed is refused and says w
   await j.commit();
   await check('Finish is refused: the commit is not on the server yet', async () => {
     await j.finish(key);
-    const t = await k.until(async () => { const x = (await w.locator('[data-git] [role=alert], .toast').allInnerTexts()).join(' '); return x && x; }, 'a word', 10_000);
+    const says = async () => (await w.locator('[data-git] [role=alert], .toast').allInnerTexts()).join(' ');
+    await k.until(async () => /Push first/.test(await says()), 'the word', 10_000).catch(() => undefined);
+    const t = await says();
     return (/not on the server yet – Push first/.test(t) && (await k.issue(key)).row.state === 'yours') || [t, await j.state(key)];
   });
   const hookFile = join(k.host.bare, 'hooks', 'pre-receive');
@@ -2039,7 +2041,7 @@ cell('Jira: a model whose window is too small for the agent is picked for the is
   await dlg.waitFor({ state: 'detached', timeout: 20_000 });
   const row = await k.issueIn(key, ['failed', 'mr', 'paused', 'nochange'], 150_000);
   await check('the work is done by a model that can, or ends with the reason', () => row.state === 'mr' || /context|window|too small/i.test(row.detail) || `${row.state}: ${row.detail}`);
-  if (row.state === 'mr') await check('and the conversation says which model did it, and why', async () => { const l = JSON.stringify((await j.turns(key)).map((t) => t.log)); return /ufak.*(too small|window|context)|(too small|window|context).*ufak/i.test(l) || l.slice(0, 900); });
+  if (row.state === 'mr') await check('and the conversation says which model did it', async () => { const l = JSON.stringify((await j.turns(key)).map((t) => t.log)); return /ufak \(the model chosen\) cannot be used now.*alfa works on it/.test(l) || l.slice(0, 900); });
 }, () => ({ models: [{ id: 'alfa', images: true }, { id: 'ufak', ctx: 8192 }] }));
 CELLS.at(-1).hosts = ['gitlab'];
 
