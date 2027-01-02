@@ -150,6 +150,7 @@ function agentScript(r) {
   // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
   if (/HOLD ME A WHILE/.test(user)) return { content: 'Held a while.', after: pendingHeld };
   if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20, after: narrateHeld };
+  if (/WRITE BESIDE IT/.test(user)) return [call('write_file', { path: '../beside.js', content: 'export const a = 1;\n' })][step] ?? say('It was not written.');
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
@@ -227,8 +228,8 @@ async function fakeServers() {
     const url = req.url ?? '';
     await serverHeld?.(req.method, url);
     const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
     if (url.startsWith('/rest/') && forged(req, res)) return;
+    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Test User' });
     if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
@@ -2089,6 +2090,27 @@ test('the agent asks before it acts; the question is a message of the session an
   assert.ok(said.some((t) => /^You answered: Allow$/.test(t)), said.join(' | '));
   await discardLast(w.locator('.turn').last());
   await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
+});
+
+test('an edit the person refused: its step says "not done" and why, and is no change in the log, open or folded', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByLabel('Message').fill('WRITE BESIDE IT, please.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.getByRole('group', { name: 'The agent asks' }).getByRole('button', { name: 'Reject', exact: true }).click({ timeout: 60_000 });
+  const turn = w.locator('.turn').last();
+  await turn.getByText('It was not written.').waitFor({ timeout: 60_000 });
+  await turn.locator('.meta').first().waitFor();
+  const agent = turn.locator('.fstage[data-stage="agent"]');
+  assert.equal(await turn.locator('.ccard').count(), 0, 'folded: no card of a change');
+  await agent.locator('.sth').click();
+  if (await agent.locator('.fmore').count()) await agent.locator('.fmore').click();
+  const step = agent.locator('.fstep', { hasText: 'beside.js' }).filter({ hasText: 'not done' });
+  await step.waitFor();
+  assert.equal(await turn.locator('.ccard').count(), 0, 'open: none either');
+  await step.locator('button.fline').click();
+  await step.getByText('! failed').waitFor();
+  await shot('09g-edit-refused');
 });
 
 test('a select opens the app\'s own list: rounded, the hovered row grey (not blue), the chosen one checked; search, keys, click; every text box the same rounded field', async () => {

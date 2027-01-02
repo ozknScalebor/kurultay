@@ -459,6 +459,27 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('what a step is about is known from its request where the agent did not say it before (Qwen Code), also when it is refused; what it said itself stays', async () => {
+    const rt = runtime({ askPermission: async () => 'reject' });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const last = new Map<string, unknown>();
+    rt.on('event', (_sid, e) => { if (e.type === 'tool') last.set(e.step.id, [e.step.title, e.step.status, e.step.input, e.step.paths, e.step.output]); });
+    const begun = (toolCallId: string, title: string, kind: string, more = {}) => ({ update: { sessionUpdate: 'tool_call', toolCallId, title, kind, status: 'pending', locations: [], rawInput: {}, ...more } });
+    const failed = (toolCallId: string) => ({ update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'canceled by the user' } }] } });
+    await rt.prompt(s.sessionId, `script ${JSON.stringify([
+      begun('c1', 'Shell', 'execute'), { ask: [{ toolCallId: 'c1', title: 'mvn test (the tests)', kind: 'execute', locations: [], rawInput: { command: 'mvn test' } }] }, failed('c1'),
+      begun('c2', 'WriteFile', 'edit'), { ask: [{ toolCallId: 'c2', title: 'Writing to /x/b.js', kind: 'edit', locations: [{ path: '/x/b.js' }], rawInput: { file_path: '/x/b.js' } }] }, failed('c2'),
+      begun('c3', 'shell', 'execute', { rawInput: { command: 'ls /x' } }), { ask: [{ toolCallId: 'c3', title: 'external_directory', kind: 'other', locations: [{ path: '/x' }], rawInput: {} }] }, failed('c3'),
+    ])}`);
+    await rt.close();
+    assert.deepEqual(Object.fromEntries(last), {
+      c1: ['Shell', 'failed', { command: 'mvn test' }, [], 'canceled by the user'],
+      c2: ['WriteFile', 'failed', { file_path: '/x/b.js' }, ['/x/b.js'], 'canceled by the user'],
+      c3: ['shell', 'failed', { command: 'ls /x' }, [], 'canceled by the user'],
+    });
+  });
+
   it('… and a command is read as the shell of the agent reads it: in a bash on Windows ` runs one, in PowerShell it is a sign as any other', async () => {
     for (const [shell, want] of [['bash', 'chose:no'], ['pwsh', 'chose:yes']]) {
       const rt = runtime({ unattendedRoot: 'C:\\work\\p', settings: { shell }, spec: { ...fakeSpec, unixShell: (s) => s?.shell === 'bash' }, askPermission: async () => { throw new Error('must not ask'); } });

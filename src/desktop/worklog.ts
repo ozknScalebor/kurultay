@@ -526,7 +526,7 @@ export class WorkLog {
   }
 
   /** steps of a ready-made agent's tool calls, by its call id (an update changes the same step) */
-  private readonly agentSteps = new Map<string, LogStep>();
+  private readonly agentSteps = new Map<string, { line: LogStep; /** the command its lines begin with */ cmd?: string; ended?: boolean }>();
 
   /**
    * A ready-made agent's event (ACP): every tool call is one step – updated as it runs and ends,
@@ -573,33 +573,48 @@ export class WorkLog {
     const cmd = commandIn(input);
     const files = [...new Set(st.paths.map(rel))];
     const created = st.diffs?.length ? st.diffs.some((d) => d.oldText === null || d.oldText === undefined) : /^(write|create)/i.test(st.title);
-    const k = st.kind === 'edit' ? (created ? 'write' : 'edit') : st.kind === 'execute' ? 'run' : st.kind === 'read' ? 'read' : st.kind === 'search' ? 'search' : st.kind === 'think' ? 'info' : 'tool';
+    const k = list || TODO_TOOL.test(st.title) ? 'todo' : st.kind === 'edit' ? (created ? 'write' : 'edit') : st.kind === 'execute' ? 'run' : st.kind === 'read' ? 'read' : st.kind === 'search' ? 'search' : st.kind === 'think' ? 'info' : 'tool';
     const title = clip(st.title.split('\n')[0]);
     // the agent's own question tool (Qwen Code's AskUserQuestion): what it asked, not the tool's name
     const asked = questionIn(input);
-    const what = asked ? `asked you: ${clip(asked)}` : k === 'write' && files.length ? `writing ${files.join(', ')}`
-      : k === 'edit' && files.length ? `editing ${files.join(', ')}`
-        : k === 'run' ? `running \`${clip(cmd ?? title).replace(/`/g, "'")}\``
-          : k === 'read' && files.length ? `reading ${files.join(', ')}`
-            : k === 'search' ? `searching: ${title}`
-              : title;
-    let step = this.agentSteps.get(st.id);
-    if (!step) {
+    const edit = k === 'edit' || k === 'write';
+    const failed = st.status === 'failed';
+    const doing = asked ? `asked you: ${clip(asked)}` : k === 'todo' ? (list ? plural(list.length, 'todo') : 'todos')
+      : k === 'write' && files.length ? `writing ${files.join(', ')}`
+        : k === 'edit' && files.length ? `editing ${files.join(', ')}`
+          : k === 'run' ? `running \`${clip(cmd ?? title).replace(/`/g, "'")}\``
+            : k === 'read' && files.length ? `reading ${files.join(', ')}`
+              : k === 'search' ? `searching: ${title}`
+                : title;
+    const what = edit && failed ? `${doing} – not done` : doing;
+    let at = this.agentSteps.get(st.id);
+    if (!at) {
       this.begin('agent');
-      step = this.step(k, what, k === 'run' && cmd ? [`$ ${cmd}`] : [], { stage: 'agent' });
-      this.agentSteps.set(st.id, step);
-    } else if (step.what !== what && (st.title || files.length)) {
-      step.k = k;
-      this.retitle(step, what);
+      at = { line: this.step(k, what, [], { stage: 'agent' }) };
+      this.agentSteps.set(st.id, at);
+    } else if (at.line.what !== what && (st.title || files.length)) {
+      at.line.k = k;
+      this.retitle(at.line, what);
     }
-    const done = st.status === 'completed' || st.status === 'failed';
-    if (done && !(step as LogStep & { ended?: boolean }).ended) {
-      (step as LogStep & { ended?: boolean }).ended = true;
+    // (OpenCode and Qwen Code say the command only after they said that there is one)
+    if (k === 'run' && cmd && cmd !== at.cmd && !at.ended) {
+      at.cmd = cmd;
+      at.line.logs.length = 0;
+      this.add(at.line, [`$ ${cmd}`]);
+    }
+    if ((st.status === 'completed' || failed) && !at.ended) {
+      at.ended = true;
       const lines: string[] = [];
-      for (const d of st.diffs ?? []) lines.push(...diffLines(rel(d.path), d.oldText ?? '', d.newText));
-      if (st.output && k !== 'edit' && k !== 'write') lines.push(...st.output.split('\n').slice(0, 60));
-      if (st.status === 'failed') lines.push('! failed');
-      if (lines.length) this.add(step, lines);
+      const said = st.output ? st.output.trimEnd().split('\n').slice(0, 60) : [];
+      // an edit that was not made changed nothing: why not, in place of what it was to be
+      if (edit && failed) lines.push(...(said.length ? said : ['failed']).map((l) => `! ${l}`));
+      else {
+        for (const d of st.diffs ?? []) lines.push(...diffLines(rel(d.path), d.oldText ?? '', d.newText));
+        if (list && !failed) lines.push(...list.map((t) => `${t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[>]' : '[ ]'} ${t.content}`));
+        else if (!edit) lines.push(...said);
+        if (failed) lines.push('! failed');
+      }
+      if (lines.length) this.add(at.line, lines);
     }
     this.changed();
   }
@@ -659,6 +674,9 @@ function questionIn(input: Record<string, unknown>): string | undefined {
   const text = q && typeof q === 'object' && typeof q.question === 'string' ? q.question.trim() : '';
   return text ? text.split('\n')[0] : undefined;
 }
+
+/** the tool an agent writes its todo list with, before its list is known (OpenCode: todowrite) */
+const TODO_TOOL = /^todo_?write$/i;
 
 /** a todo list given as a tool's input ({todos: [{content, status}]}), or none */
 function todosIn(input: Record<string, unknown>): Array<{ content: string; status: string }> | undefined {

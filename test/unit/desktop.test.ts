@@ -214,6 +214,35 @@ describe('desktop: work log', () => {
     }
   });
 
+  it('a command that is said after the step began (OpenCode, Qwen Code) is in its detail all the same, every line of it – once, above what it printed', () => {
+    const log = new WorkLog('session', () => 0);
+    const step = { id: 'c1', title: 'shell', kind: 'execute' as const, paths: [] };
+    const line = () => log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'run');
+    log.onAgentEvent({ type: 'tool', step: { ...step, status: 'pending', input: {} } }, 'OpenCode');
+    assert.deepEqual([line()?.what, line()?.logs], ['running `shell`', []]);
+    // (also one that comes in pieces)
+    for (const command of ['npm ci', 'npm ci\nnpm run build\nnpm test']) log.onAgentEvent({ type: 'tool', step: { ...step, status: 'in_progress', input: { command } } }, 'OpenCode');
+    assert.deepEqual(line()?.logs, ['$ npm ci', 'npm run build', 'npm test']);
+    for (let i = 0; i < 2; i++) log.onAgentEvent({ type: 'tool', step: { ...step, status: 'completed', input: { command: 'npm ci\nnpm run build\nnpm test' }, output: '3 passed' } }, 'OpenCode');
+    assert.deepEqual(line()?.logs, ['$ npm ci', 'npm run build', 'npm test', '3 passed']);
+    // (told with its end only)
+    log.onAgentEvent({ type: 'tool', step: { ...step, id: 'c2', status: 'pending' } }, 'Qwen Code');
+    log.onAgentEvent({ type: 'tool', step: { ...step, id: 'c2', status: 'failed', input: { command: 'make' }, output: 'no rule' } }, 'Qwen Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).at(-1)?.logs, ['$ make', 'no rule', '! failed']);
+  });
+
+  it('an edit that was refused or failed says so, and why – it shows no change as if it were made', () => {
+    const log = new WorkLog('session', () => 0);
+    const diffs = [{ path: '/p/a.js', oldText: 'a\n', newText: 'b\n' }];
+    log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'edit', kind: 'edit', status: 'pending', paths: ['/p/a.js'], diffs } }, 'OpenCode', '/p');
+    for (let i = 0; i < 2; i++) log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'edit', kind: 'edit', status: 'failed', paths: ['/p/a.js'], diffs, output: 'File has not been read yet.\nRead it first.\n' } }, 'OpenCode', '/p');
+    log.onAgentEvent({ type: 'tool', step: { id: 'e2', title: 'write', kind: 'edit', status: 'failed', paths: ['/p/new.js'] } }, 'OpenCode', '/p');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what, l.logs]), [
+      ['edit', 'editing a.js – not done', ['! File has not been read yet.', '! Read it first.']],
+      ['write', 'writing new.js – not done', ['! failed']],
+    ]);
+  });
+
   it('a step Kurultay refused without asking anyone is in the log as a warning, with why and the command', () => {
     const log = new WorkLog('session', () => 0);
     log.onAgentEvent({ type: 'refused', step: { id: 'c9', title: 'shell', kind: 'execute', status: 'pending', paths: [], input: { command: 'rm -rf ~/projects' } }, why: 'not run – nobody watches this work and the command rm on something outside the work folder' }, 'OpenCode');
@@ -244,6 +273,17 @@ describe('desktop: work log', () => {
     log.onAgentEvent({ type: 'tool', step: { id: 't2', title: 'todowrite', kind: 'other', status: 'failed', paths: [], input: { todos: [{ content: 'bogus', status: 'pending' }] } } }, 'OpenCode');
     log.onAgentEvent({ type: 'tool', step: { id: 't3', title: 'x', kind: 'other', status: 'completed', paths: [], input: { todos: 3 } } }, 'OpenCode');
     assert.deepEqual(log.todos.map((x) => x.content), ['read src/cart.js', 'fix total()']);
+  });
+
+  it('… and its step says how many there are and which, not the name of the tool', () => {
+    const log = new WorkLog('session', () => 0);
+    const input = { todos: [{ content: 'read it', status: 'completed' }, { content: 'fix it', status: 'in_progress' }, { content: 'test it', status: 'pending' }] };
+    const lines = () => log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what, l.logs]);
+    // (OpenCode 2 names the tool to the end)
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: 'todowrite', kind: 'other', status: 'pending', paths: [], input: {} } }, 'OpenCode');
+    assert.deepEqual(lines(), [['todo', 'todos', []]]);
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: 'todowrite', kind: 'other', status: 'completed', paths: [], input, output: JSON.stringify(input.todos) } }, 'OpenCode');
+    assert.deepEqual(lines(), [['todo', '3 todos', ['[x] read it', '[>] fix it', '[ ] test it']]]);
   });
 
   it('the agent\'s own question tool is a step that says what it asked, not the tool\'s name (Qwen Code: AskUserQuestion)', () => {

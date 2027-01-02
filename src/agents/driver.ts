@@ -761,10 +761,23 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+    this.fill(req);
     const reply = await this.decide(req);
     const refused = reply.outcome === 'cancelled' || req.options.find((o) => o.optionId === reply.optionId)?.kind.startsWith('reject');
     if (refused) this.refusals.set(req.sessionId, new Set([...(this.openSteps.get(req.sessionId) ?? [])].filter((id) => id !== req.toolCall.toolCallId)));
     return reply;
+  }
+
+  /**
+   * What a step is about, where its request says it first: Qwen Code begins one without a word of it and tells the rest
+   * only once the step runs – one that is refused stayed "Shell" in the log.
+   */
+  private fill(req: AcpPermissionRequest): void {
+    const step = this.steps.get(req.toolCall.toolCallId ?? '');
+    if (!step || step.paths.length || Object.keys((step.input as object | undefined) ?? {}).length) return;
+    const now: ToolStep = { ...step, input: req.toolCall.rawInput ?? step.input, paths: stepPaths(req.toolCall) };
+    this.steps.set(step.id, now);
+    this.emit('event', req.sessionId, { type: 'tool', step: now });
   }
 
   /** the folders the command of a step may run in */

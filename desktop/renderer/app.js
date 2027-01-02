@@ -1544,6 +1544,8 @@ async function openFolder() {
 /** the two lines above the first @@ of a diff name its file; any other one that begins with --- or +++ is a line of code (`-- a comment` that was taken out) */
 const namesFile = (logs, i) => (logs[i].startsWith('---') ? !!logs[i + 1]?.startsWith('+++') && !!logs[i + 2]?.startsWith('@@') : logs[i].startsWith('+++') && !!logs[i - 1]?.startsWith('---') && !!logs[i + 1]?.startsWith('@@'));
 const changesOf = (logs) => logs.filter((_, i) => !namesFile(logs, i));
+/** an edit that was made: one that was refused or failed has only the words why */
+const isEdit = (l) => /^(edit|write)$/.test(l.k) && !!l.logs?.some((g) => g.startsWith('@@'));
 function lineClass(l) {
   if (l.startsWith('+')) return 'ln add';
   if (l.startsWith('-')) return 'ln del';
@@ -2465,7 +2467,7 @@ function flowLog(opts = {}) {
     const shown = openStep.has(key);
     const had = drawn.get(l);
     if (had?.key === key && had.shown === shown) return had.node;
-    const diff = /^(edit|write)$/.test(l.k) ? changesOf(l.logs) : [];
+    const diff = isEdit(l) ? changesOf(l.logs) : [];
     const plus = diff.filter((g) => g.startsWith('+')).length;
     const minus = diff.filter((g) => g.startsWith('-')).length;
     const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
@@ -2498,7 +2500,7 @@ function flowLog(opts = {}) {
   const foldedOf = new Map();
   function folded(st) {
     const last = new Map();
-    for (const l of st.lines) if (/^(edit|write)$/.test(l.k) && l.logs?.length) last.set(l.what, l);
+    for (const l of st.lines) if (isEdit(l)) last.set(l.what, l);
     if (!last.size) return null;
     const shown = [...last.values()].slice(-3);
     const had = foldedOf.get(st.id);
