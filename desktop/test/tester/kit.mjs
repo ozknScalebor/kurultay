@@ -123,7 +123,7 @@ export async function openKit(opts) {
       args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
       env: { ...process.env, ...(process.platform === 'linux' ? { LC_ALL: 'C.UTF-8' } : {}), KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', CONFLUENCE_TOKEN: 'conf-token', ...opts.env },
     }));
-    const w = (kit.w = await app.firstWindow());
+    const w = (kit.w = await app.firstWindow({ timeout: 120_000 }));
     w.on('pageerror', (e) => kit.errors.push(e.message));
     w.on('console', (m) => m.type() === 'error' && kit.errors.push(m.text()));
     await w.setViewportSize({ width: 1440, height: 900 });

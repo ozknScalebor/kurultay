@@ -93,6 +93,15 @@ async function askBefore(k, value) {
 /** the same step in each agent's words, where the stand-in has none for it */
 const edit = (agent, path, from, to) => (agent === 'opencode' ? call('edit', { path, oldString: from, newString: to }) : call(agent === 'qwen' ? 'edit' : 'Edit', { file_path: path, old_string: from, new_string: to }));
 const sub = (agent, prompt, description = 'bir parça') => (agent === 'opencode' ? { name: 'subagent', args: { agent: 'general', description, prompt } } : agent === 'qwen' ? { name: 'agent', args: { description, prompt, subagent_type: 'general-purpose' } } : { name: 'Agent', args: { description, prompt, subagent_type: 'general-purpose' } });
+/** Qwen Code keeps some of its tools, and those of a person's server, behind a search: looked for first, then called by another one */
+const searched = (k) => k.mock.log.at(-1).body.messages.some((m) => m.tool_calls?.some((c) => c.function.name === 'tool_search'));
+/** the sub-agents of a turn, all asked for at once */
+const subs = (k, parts) => {
+  const all = parts.map(([prompt, description]) => sub(k.agent, prompt, description));
+  if (k.agent === 'qwen' && !searched(k)) return call('tool_search', { query: 'select:agent' });
+  const [first, ...rest] = k.agent === 'qwen' ? all.map((a) => ({ name: 'tool_call', args: { name: a.name, arguments: a.args } })) : all;
+  return { content: '', toolCall: first, also: rest };
+};
 const MCP = join(repo, 'dist', 'test', 'fake-mcp-server.js');
 
 const cells_ = [];
@@ -352,13 +361,12 @@ cell('A tool of the person\'s MCP server (its name has a space and Turkish lette
   await check('the server is kept in the settings', () => !r.problems?.length || JSON.stringify(r.problems));
   await askBefore(k, 'ask-commands');
   const note = (body) => ({ file: 'README.md', line: 1, body });
-  let looked = 0;
-  /** (Qwen Code looks for such a tool first, and calls it by another one) */
   const tool = (o, body) => {
     if (k.agent !== 'qwen') return call('kurultay_review_comment', note(body));
-    const name = /mcp__[^\s"'\\,`<)]*review_comment/.exec(JSON.stringify(k.mock.log.slice(-2).map((r) => r.body.messages)))?.[0] ?? 'mcp__tak_m_notlar___review_comment';
+    if (!searched(k)) return call('tool_search', { query: 'review comment' });
+    const name = /mcp__[^\s"'\\,`<)]*review_comment/.exec(JSON.stringify(k.mock.log.at(-1).body.messages))?.[0];
     k.trace.push({ name });
-    return looked++ ? call('tool_call', { name, arguments: note(body) }) : call('tool_search', { query: `select:${name}` });
+    return name ? call('tool_call', { name, arguments: note(body) }) : say('araç yok');
   };
   plays(k, { 'NOT AL': (o) => (o.step < 2 ? tool(o, `not ${o.step + 1}`) : say(`Yazıldı: ${o.last.slice(0, 60)}`)), 'NOT YAZ': (o) => (o.step ? say('Yazmadım.') : tool(o, 'not 3')) }, () => say('Yazmadım.'));
   const id = await k.start('NOT AL');
@@ -418,9 +426,9 @@ cell('The todo list: waiting, in work, done; it changes while it works and stays
 cell('Two sub-agents: a command of one is asked, a question of the other reaches the person, an edit is shown; the turn ends after both', ['session-subagents', 'session-streaming'], async (k, check) => {
   clean(k);
   await askBefore(k, 'ask-commands');
-  const subs = [sub(k.agent, 'ALT-BİR: src/bir.js yaz ve komutu çalıştır', 'birinci parça'), sub(k.agent, 'ALT-İKİ: kişiye sor', 'ikinci parça')];
+  const parts = [['ALT-BİR: src/bir.js yaz ve komutu çalıştır', 'birinci parça'], ['ALT-İKİ: kişiye sor', 'ikinci parça']];
   plays(k, {
-    'BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? { content: '', toolCall: subs[0], also: [subs[1]] } : say('İki parça bitti.')),
+    'BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? subs(k, parts) : say('İki parça bitti.')),
     'ALT-BİR': [write('src/bir.js', 'export const bir = 1;\n'), run('echo bir > bir.txt'), say('GİZLİ ALT METİN bir')],
     'ALT-İKİ': ({ step, last }) => (step ? say(`GİZLİ ALT METİN ${last.slice(-40)}`) : askPerson('Hangi ad?', ['elma', 'armut'])),
   });
@@ -438,7 +446,7 @@ cell('Two sub-agents: a command of one is asked, a question of the other reaches
 cell('A sub-agent\'s command rejected: the other goes on and the turn ends; Stop while one waits for an answer: nothing runs', ['session-subagents', 'session-stop', 'session-permission-reject'], async (k, check) => {
   clean(k);
   plays(k, {
-    'BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? { content: '', toolCall: sub(k.agent, 'ALT-BİR komut', 'birinci parça'), also: [sub(k.agent, 'ALT-İKİ dosya', 'ikinci parça')] } : say('Parçalar bitti.')),
+    'BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? subs(k, [['ALT-BİR komut', 'birinci parça'], ['ALT-İKİ dosya', 'ikinci parça']]) : say('Parçalar bitti.')),
     'ALT-BİR': ({ step }) => (step ? say('bir yapılmadı') : run('echo bir > bir.txt')), 'ALT-İKİ': [write('src/iki.js', 'export const iki = 2;\n'), say('iki yazıldı')],
   }, () => say('Tamam.'));
   const id = await k.start('BÖL reddet');
@@ -541,7 +549,12 @@ cell('A turn that writes, edits, deletes, moves, runs a command that writes, and
   await q.getByRole('button', { name: 'Discard', exact: true }).click();
   await bar.getByText(/^Discarded – /).waitFor({ timeout: T(30_000) });
   await check('every file is as it was, byte for byte', () => { const no = Object.keys(before).filter((f) => !existsSync(join(k.project, f)) || readFileSync(join(k.project, f)).toString('base64') !== before[f]); return !no.length || no.join(); });
-  await check('what it made is gone', () => ['src/yeni.js', 'deneme.js', 'komut.txt', 'resim.bin'].every((f) => !existsSync(join(k.project, f))) || git(k.project, 'status', '--short'));
+  await check('what it made is gone', () => ['src/yeni.js', 'deneme.js', 'komut.txt'].every((f) => !existsSync(join(k.project, f))) || git(k.project, 'status', '--short'));
+  // (what was in a binary file is not kept: it stays, and the bar says so)
+  await check('the binary file: said that it is not put back', async () => (existsSync(join(k.project, 'resim.bin')) && /1 file could not be put back \(binary, or too large\)/.test(await bar.innerText())) || bar.innerText());
+  await k.sideTab('Git');
+  await check('nothing of the agent\'s move is left in git: the Git tab has the person\'s own file and the binary one only', async () => { await k.w.locator('aside.details .gfile').first().waitFor(); await wait(1500); const l = (await k.w.locator('aside.details .gfile').evaluateAll((x) => x.map((e) => e.dataset.path))).sort().join(); return l === 'resim.bin,satir.txt' || `${l} – ${git(k.project, 'status', '--short').replace(/\n/g, ' | ')}`; });
+  await k.sideTab('Session');
   await check('the sidebar says discarded', () => homeRow(k, id, /discarded/));
   await check('CHANGES says there is none', async () => /none – the last changes were discarded/.test(await k.w.locator('aside.details').innerText()) || k.w.locator('aside.details').innerText());
   await k.send('SONRA ne oldu?');
@@ -1606,7 +1619,7 @@ cell('The conversation keeps its place while a real agent works: read further up
   plays(k, {
     'UZUN ANLAT': () => say(long('Birinci', 40)),
     'ÇOK ADIM': ({ step }) => (step < 12 ? { ...read(['README.md', 'package.json', 'src/math.js'][step % 3]), ...(step === 3 ? { after: up.p } : step === 8 ? { after: end.p } : { delayMs: 200 }) } : say(long('İkinci', 30), { chunkMs: 12 })),
-    'İKİYE BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? { content: '', toolCall: sub(k.agent, 'ALT-SOR: komutu çalıştır', 'soran parça'), also: [sub(k.agent, 'ALT-OKU: dosyaları oku', 'okuyan parça')] } : say('Bitti.')),
+    'İKİYE BÖL': ({ step }) => (step < 2 && !k.asked.some((a) => a.user.includes('ALT-')) ? subs(k, [['ALT-SOR: komutu çalıştır', 'soran parça'], ['ALT-OKU: dosyaları oku', 'okuyan parça']]) : say('Bitti.')),
     'ALT-SOR': [run('echo bir > bir.txt'), say('bir')],
     'ALT-OKU': ({ step }) => (step < 8 ? { ...read(['README.md', 'package.json'][step % 2]), ...(step ? { after: down.p.then(() => wait(250 * step)) } : {}) } : say('iki')),
   });
